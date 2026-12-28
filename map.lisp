@@ -64,7 +64,11 @@
                        :swamp :village :city)
               :beside (:sea)
               :admits (:sea)
-              :trains (:ship :paper-ship)))
+              :trains (:ship :paper-ship))
+    (:defense-tower :cost (:wood 100 :stone 150) :seconds 35 :life 1200
+                    :ground (:meadow :hills :desert :stoney-plain)
+                    :needs (:barracks)
+                    :attacks (:catapult :ballista)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it.
@@ -75,6 +79,8 @@
           and resources, that have been harvested at least once.
 :ADMITS   list like :BESIDE: the owner's actors, that can move there, can enter
           the tile of the finished building as well.
+:ATTACKS  list of names of +ATTACKS+, the finished building uses all of them by
+          itself against hostile actors in reach.
 :TRAINS   list of the kinds of actors, that can be trained there.
 :HARVESTS what each actor working there harvests per minute. If there are several
           resources, it is one at a time: the chosen one, else the first one left.
@@ -101,6 +107,8 @@
           :documentation "List of the kinds of actors to train, the current one first.")
    (training-seconds :initform 0 :accessor training-seconds
                      :documentation "Time still needed for the first of QUEUE.")
+   (recharging :initform nil :accessor recharging
+               :documentation "Plist: attack -> seconds until it is possible again.")
    (product :initform nil :accessor product
             :documentation "The resource, the owner has chosen to harvest here, or
 nil, see CURRENT-PRODUCT."))

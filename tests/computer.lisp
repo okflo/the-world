@@ -80,7 +80,8 @@ Wood and gold are enough for a long game."
                                  :key (lambda (actor) (first (task actor))))))
                (advance world 1))
       (is equal '() refused)
-      (is equal '(:barracks :farm :farm :mine :mine :sawmill :wizards-tower)
+      (is equal '(:barracks :defense-tower :farm :farm :mine :mine :sawmill
+                  :wizards-tower)
           (building-kinds world))
       (is equal '() (missing-buildings world player))
       (is = +computer-farmers+
@@ -227,7 +228,7 @@ Wood and gold are enough for a long game."
             do
                (finished-building world player kind x y))
       (setf (gethash '(8 6) (searched player)) t)
-      (false (saved-for-building world player) "Gold hasn't been mined yet")
+      (false (getf (saved-for-building world player) :gold) "Gold hasn't been mined yet")
       (push :gold (harvested player))
       (is = 50 (getf (saved-for-building world player) :gold))
       (set-stock player :gold 59)

@@ -712,3 +712,12 @@
       (is equal '(:gold) (names 0))
       (is equal '(:harvest) (names 1) "Only mines have a choice")
       (is equal '(:harvest) (names 2) "It doesn't tell, that he has found gold"))))
+
+(define-test health-of-buildings
+  :parent gui
+  (let* ((world (draw-world "w"))
+         (sawmill (finished-building world (anna world) :sawmill 0 0)))
+    (is string= "Health 600 / 600" (health-text sawmill))
+    (setf (life sawmill) 449.5)
+    (is string= "Health 450 / 600" (health-text sawmill))
+    (is string= "Farmers working: 0" (building-activity world sawmill))))

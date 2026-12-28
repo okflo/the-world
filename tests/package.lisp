@@ -65,4 +65,5 @@
                 #:actions #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
-                #:actor-text #:building-text #:entry-text))
+                #:actor-text #:building-text #:entry-text #:health-text
+                #:building-activity))

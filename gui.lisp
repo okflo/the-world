@@ -58,6 +58,8 @@ nil           a continuous line")
     (:fireball    :shape :ball  :color (240 80 20) :size 26)
     (:lightning   :shape :bolt  :color (250 190 0) :size 12)
     (:frost       :shape :ball  :color (90 190 250) :size 24)
+    (:catapult    :shape :ball  :color (50 50 50) :size 24)
+    (:ballista    :shape :arrow :color (20 20 20) :size 90)
     (:heal        :shape :glow  :color (40 190 90) :size 70))
   "Kind of attack -> how it is drawn, direct attacks don't need it:
 :SHAPE  :arrow, :ball, :bolt (from the actor to the target) or :glow (around the
@@ -659,7 +661,7 @@ An action is a list of its name and arguments."
   (ecase (first action)
     ((:search :harvest :attack :produce) 30)
     ;; with an image and the cost
-    ((:build :train) 52)))
+    ((:build :train) 48)))
 
 (defun buttons-height (view)
   "Return the height of all buttons and the gaps above them."
@@ -670,8 +672,8 @@ An action is a list of its name and arguments."
   "Return the height of the box showing the selected actors or building or 0."
   (if (or (selected-actors view) (selected-building view))
       (+ (if (selected-building view)
-             ;; the building and what it is doing
-             (* 2 +actor-row-height+)
+             ;; the building, its health and what it is doing
+             (* 3 +actor-row-height+)
              (multiple-value-call #'rows-height (selection-box-actors view)))
          (buttons-height view)
          (* 2 +menu-padding+))
@@ -2090,10 +2092,10 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
 (defun draw-image-button (texture size label info problem x y)
   "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and below INFO.
 If there is a PROBLEM, it is shown as not possible."
-  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size) :white)
-  (raylib:draw-text label (+ x 58) (+ y 5) +menu-font-size+
+  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 3)) 0.0 (/ 42.0 size) :white)
+  (raylib:draw-text label (+ x 58) (+ y 3) +menu-font-size+
                     (if problem :gray :black))
-  (raylib:draw-text info (+ x 58) (+ y 28) +menu-font-size+
+  (raylib:draw-text info (+ x 58) (+ y 25) +menu-font-size+
                     (if problem :maroon :darkgray)))
 
 (defun active-action-p (view action)
@@ -2160,13 +2162,31 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                                                            :cost))))
                             problem x y))))))
 
+(defun health-text (object)
+  "Return the current and the full life of OBJECT, f.e. \"Health 450 / 600\"."
+  (format nil "Health ~D / ~D" (ceiling (life object)) (max-life object)))
+
+(defun building-activity (world building)
+  "Return, what is going on in BUILDING, if nobody is trained there."
+  (cond
+    ((kind-property +overlays+ (kind building) :harvests)
+     (format nil "Farmers working: ~D" (length (workers world building))))
+    ((kind-property +overlays+ (kind building) :attacks)
+     (if (some (lambda (shot) (eq (attacker shot) building)) (shots world))
+         "Firing"
+         "On guard"))
+    (t "Nothing to do")))
+
 (defun draw-selected-building (view x y)
-  "Draw the rows for the selected building and what it is doing at X, Y."
+  "Draw the rows for the selected building, its health and what it is doing at X, Y."
   (let* ((building (selected-building view))
          (queue (queue building))
-         (next-y (+ y +actor-row-height+)))
+         (next-y (+ y (* 2 +actor-row-height+))))
     (draw-row (texture-of building) +tile-width+
               (building-text (world view) building) x y)
+    (raylib:draw-text (health-text building) x (+ y +actor-row-height+ 8)
+                      +menu-font-size+ :black)
+    (draw-life building (+ x 210) (+ y +actor-row-height+ 13) 80)
     (if queue
         (draw-row (actor-texture (first queue) (owner building)) +actor-size+
                   (format nil "~A ~D s~[~:;  +~:*~D~]"
@@ -2174,12 +2194,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                           (ceiling (training-seconds building))
                           (length (rest queue)))
                   x next-y)
-        (draw-row-info
-         (if (kind-property +overlays+ (kind building) :harvests)
-             (format nil "Farmers working: ~D"
-                     (length (workers (world view) building)))
-             "Nothing to do")
-         x next-y))))
+        (draw-row-info (building-activity (world view) building) x next-y))))
 
 (defun draw-selection-box (view)
   "Draw a box with the selected actors or building and their actions."
@@ -2218,6 +2233,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
              (cond
                ((queue entry) "training")
                ((exhausted-p (world view) entry) "exhausted")
+               ((kind-property +overlays+ (kind entry) :attacks) "on guard")
                ((harvestable-kinds entry)
                 (string-downcase
                  (current-product (owner entry)

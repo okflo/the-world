@@ -22,6 +22,20 @@ of the sea but also rivers.  (not if the tile is mountain or hills).
 
 Harbours can train ships and paperships.
 
+** DONE show absolute health points and current health points of buildings
+CLOSED: [2026-12-28 Mon]
+show absolute health points and current health points of buildings, if
+they are selected, in the left menue.
+
+** DONE add a new building: defense tower
+CLOSED: [2026-12-28 Mon]
+add a new building, a defense tower. create a image in the style of
+the other buildings. give it a big catapult and big crossbow at the
+top. The defense tower is placed, and then, whenever a hostile actor
+is in reach, it fires at it. like the other buildings, it has
+healthpoints. add for the farmers, as soon as one barrack is built,
+the capability to build the tower.
+
 ** DONE wizards
 CLOSED: [2026-12-28 Mon]
 having barracks, sawmill, farms, and found and mined gold, give the

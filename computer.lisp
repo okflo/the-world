@@ -9,7 +9,7 @@
 
 (defparameter +computer-plan+
   '((:sawmill :wood) (:farm :grain) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain) (:wizards-tower))
+    (:farm :grain) (:wizards-tower) (:defense-tower))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
 nothing left of the resource, the building has to be replaced by a new one.")
@@ -368,15 +368,7 @@ It is enough to reach a tile beside them."
                          (buildings world))))
 
 (defun closest-object (objects coords)
-  (loop with best = nil
-        for object in objects
-        when (or (null best)
-                 (< (distance (coords object) coords)
-                    (distance (coords best) coords)))
-          do
-             (setf best object)
-        finally
-           (return best)))
+  (closest-object-if (constantly t) objects coords))
 
 (defun attack-order (attackers object)
   (list :attack (mapcar #'id attackers)

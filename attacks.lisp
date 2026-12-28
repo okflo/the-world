@@ -27,7 +27,11 @@
     (:lightning   :damage 40 :seconds 1.5 :recharge 9 :range 5 :buildings 0.5)
     (:frost       :damage 5  :seconds 1.0 :recharge 10 :range 4 :speed 6
                   :radius 1 :slows 2.5 :lasts 6 :buildings 0)
-    (:heal        :heals 25  :seconds 1.0 :recharge 5 :range 3))
+    (:heal        :heals 25  :seconds 1.0 :recharge 5 :range 3)
+    ;; attacks of buildings, only :RECHARGE counts for them
+    (:catapult    :damage 35 :seconds 1.0 :recharge 6 :range 6 :closest 2
+                  :speed 4 :radius 1)
+    (:ballista    :damage 22 :seconds 1.0 :recharge 2.5 :range 5 :speed 12))
   "All kinds of attacks with their properties:
 :DAMAGE    how much life the target loses.
 :SECONDS   time needed, before the actor can do anything else in the fight.
@@ -188,6 +192,19 @@ If one was chosen by an order, only this one counts."
   (when (target actor)
     (clear-target actor)))
 
+(defun closest-object-if (test objects coords)
+  "Return the one of OBJECTS closest to COORDS, for which TEST returns true, or nil."
+  (loop with best = nil
+        for object in objects
+        when (and (funcall test object)
+                  (or (null best)
+                      (< (distance (coords object) coords)
+                         (distance (coords best) coords))))
+          do
+             (setf best object)
+        finally
+           (return best)))
+
 (defun closest-enemy (world actor distance)
   "Return the enemy of ACTOR closest to it, up to DISTANCE, or nil.
 Actors are more important than buildings."
@@ -284,26 +301,30 @@ Actors are more important than buildings."
   (dolist (object (hit-objects world shot))
     (hit world (attacker shot) (attack shot) object)))
 
-(defun use-attack (world actor attack object)
-  "Let ACTOR use ATTACK for OBJECT."
+(defun shoot (world attacker from attack object)
+  "Let the actor or building ATTACKER use ATTACK for OBJECT from the position FROM."
   (let* ((speed (attack-property attack :speed))
-         (from (location actor))
          (to (position-of object))
          (shot (make-instance 'shot :attack attack
-                                    :attacker actor
+                                    :attacker attacker
                                     :target object
                                     :from from
                                     :to to
                                     :seconds (if speed
                                                  (/ (distance from to) speed)
                                                  0))))
-    (setf (busy-seconds actor) (attack-property attack :seconds 1)
-          (last-attack actor) attack
-          (last-place actor) to
-          (getf (recharging actor) attack) (attack-property attack :recharge 0))
+    (setf (getf (recharging attacker) attack)
+          (attack-property attack :recharge 0))
     (push shot (shots world))
     (unless speed
       (land-shot world shot))))
+
+(defun use-attack (world actor attack object)
+  "Let ACTOR use ATTACK for OBJECT."
+  (setf (busy-seconds actor) (attack-property attack :seconds 1)
+        (last-attack actor) attack
+        (last-place actor) (position-of object))
+  (shoot world actor (location actor) attack object))
 
 (defun advance-shots (world seconds)
   "Let everything fly for SECONDS."
@@ -318,6 +339,41 @@ Actors are more important than buildings."
   (setf (shots world)
         (remove-if (lambda (shot) (< (seconds-left shot) (- +shot-rest+)))
                    (shots world))))
+
+;;; Buildings with weapons
+
+(defparameter +building-top+ 0.35
+  "How far above the center of its tile the shots of a building start, in tiles.")
+
+(defun recharge (attacker seconds)
+  "Let SECONDS pass for the attacks ATTACKER, an actor or a building, waits for."
+  (loop for place on (recharging attacker) by #'cddr
+        when (plusp (second place))
+          do
+             (decf (second place) seconds)))
+
+(defun defend (world building seconds)
+  "Let all weapons of BUILDING, that are ready, fire at the closest hostile actors."
+  (recharge building seconds)
+  (dolist (attack (kind-property +overlays+ (kind building) :attacks))
+    (when (recharged-p building attack)
+      (let ((enemy (closest-object-if
+                    (lambda (actor)
+                      (and (enemy-p (owner building) actor)
+                           (attack-reaches-p attack (coords building)
+                                             (coords actor))))
+                    (loop for actor being the hash-values of (actors world)
+                          collect actor)
+                    (coords building))))
+        (when enemy
+          (destructuring-bind (x y) (coords building)
+            (shoot world building (list x (- y +building-top+)) attack enemy)))))))
+
+(defun advance-defenses (world seconds)
+  (dolist (building (buildings world))
+    (when (and (finished-p building)
+               (kind-property +overlays+ (kind building) :attacks))
+      (defend world building seconds))))
 
 ;;; Fighting
 
@@ -407,11 +463,7 @@ Return the coords, if it needs a new way to it, or nil."
   "Let everything pass, ACTOR has to wait for."
   ;; who is slowed down, also attacks slower
   (decf (busy-seconds actor) (/ seconds (slowness actor)))
-  (loop for (nil rest) on (recharging actor) by #'cddr
-        for place on (recharging actor) by #'cddr
-        when (plusp rest)
-          do
-             (decf (second place) seconds))
+  (recharge actor seconds)
   (when (plusp (slow-seconds actor))
     (when (<= (decf (slow-seconds actor) seconds) 0)
       (setf (slowness actor) 1))))
@@ -451,6 +503,7 @@ The same kind on the same tile shares a way. As this takes time, there are only
 (defun advance-fights (world seconds)
   "Let everybody fight for SECONDS."
   (advance-shots world seconds)
+  (advance-defenses world seconds)
   (let ((chasing nil))
     (dolist (actor (loop for actor being the hash-values of (actors world)
                          collect actor))
