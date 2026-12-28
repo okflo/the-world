@@ -20,23 +20,27 @@
 is not part of it, see the class view."))
 
 (defun reachable-coords (world actor &optional limit)
-  "Return a hash-table with the coords, ACTOR is able to reach, as keys.
+  "Return a hash-table: coords, ACTOR is able to reach -> number of steps to them.
 Stop, if there are at least LIMIT."
-  (let ((seen (make-hash-table :test 'equal))
-        (open (list (coords actor))))
-    (setf (gethash (coords actor) seen) t)
-    (loop while (and open
-                     (or (null limit) (< (hash-table-count seen) limit)))
-          for (x y) = (pop open)
+  (let ((steps (make-hash-table :test 'equal))
+        (border (list (coords actor))))
+    (setf (gethash (coords actor) steps) 0)
+    ;; BORDER are all coords with the same number of steps
+    (loop for number from 1
+          while (and border
+                     (or (null limit) (< (hash-table-count steps) limit)))
           do
-             (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
-                   for next = (list (+ x dx) (+ y dy))
-                   when (and (not (gethash next seen))
-                             (accessible-p world actor next))
-                     do
-                        (setf (gethash next seen) t)
-                        (push next open)))
-    seen))
+             (setf border
+                   (loop for (x y) in border
+                         append
+                         (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
+                               for next = (list (+ x dx) (+ y dy))
+                               when (and (not (gethash next steps))
+                                         (accessible-p world actor next))
+                                 do
+                                    (setf (gethash next steps) number)
+                                 and collect next))))
+    steps))
 
 (defun spacious-p (world actor size)
   "Return true, if ACTOR is able to reach at least SIZE tiles."
@@ -66,14 +70,15 @@ There is space around and the other actors are far away."
                          best-distance distance))))
     (or best (error "There is no place to start for ~S." kind))))
 
-(defun make-world (&optional (player-names '("Player" "Computer")))
-  "Return a new world with a generated map. Each player starts with one farmer."
+(defun make-world (&optional (player-names '("Player" "Computer")) seed)
+  "Return a new world with a generated map. Each player starts with one farmer.
+The same SEED (an integer) results in the same map, see GENERATE-MAP."
   (let ((world (make-instance 'world
                               :players (make-players player-names)
                               :playfield
                               (make-instance 'playfield
                                              :size '(200 200)
-                                             :field  (generate-map '(200 200))
+                                             :field  (generate-map '(200 200) :seed seed)
                                              ;;(load-map "~/the-world.map" '(100 100))
                                              :arena (make-array '(200 200)
                                                                 :initial-element nil)))))

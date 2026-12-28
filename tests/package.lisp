@@ -1,0 +1,44 @@
+(in-package :cl-user)
+
+;;; The world exports nothing, so everything the tests need is listed here.
+
+(defpackage :net.diesenbacher.the-world-tests
+  (:use :cl)
+  (:nicknames :the-world-tests)
+  (:import-from :parachute
+                #:define-test #:true #:false #:is #:isnt #:fail)
+  (:import-from :the-world
+                ;; resources
+                #:+resources+ #:+hidden-resources+ #:resource #:resources
+                #:affordable-p #:pay #:vary-resources
+                ;; map
+                #:+tiles+ #:+overlays+ #:kind-property #:playfield #:field #:size
+                #:make-tile #:get-tile #:change-tile #:height-in-feet
+                #:save-map #:load-map #:kind #:coords #:height #:overlay
+                #:owner #:seconds-left #:finished-p #:queue
+                ;; players and actors
+                #:make-players #:color #:id #:hungry-p
+                #:+actors+ #:actor #:status #:location #:previous-location #:way
+                #:task #:task-seconds #:can-enter-p #:seconds-to-cross
+                #:get-actors #:place-actor #:standing-actors #:move-actor
+                ;; world
+                #:world #:players #:actors #:buildings #:moving-actors
+                #:make-world #:step-world #:advance-world #:+seconds-per-step+
+                #:reachable-coords #:clamp
+                ;; movement
+                #:+directions+ #:distance #:accessible-p #:legal-step-p
+                #:find-way #:send-actors #:advance-actors
+                ;; buildings and tasks
+                #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
+                #:+tasks+ #:buildable-kinds #:build-problem #:known-resource
+                #:searched-p
+                ;; economy
+                #:harvest-rates #:workers #:paused-p
+                ;; orders
+                #:execute-order
+                ;; computer
+                #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
+                #:add-computer #:think #:land #:player-actors #:player-buildings
+                #:missing-buildings #:warriors
+                ;; gui
+                #:+task-symbols+ #:kind-name #:height-text))

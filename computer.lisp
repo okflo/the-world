@@ -33,7 +33,9 @@ nothing left of the resource, the building has to be replaced by a new one.")
    (home :initarg :home :accessor home
          :documentation "Coords, where the player has started.")
    (land :initform nil :accessor land
-         :documentation "List of the tiles around HOME, that farmers can reach.")
+         :documentation "List of lists: a tile, that farmers can reach, and the
+number of steps to it from HOME, the closest first. (The straight distance would
+be misleading, there may be a river between.)")
    (seconds-left :initform 0 :accessor seconds-left
                  :documentation "Time until it thinks the next time."))
   (:documentation "Controls a player by giving orders."))
@@ -52,26 +54,22 @@ nothing left of the resource, the building has to be replaced by a new one.")
   (get-tile (playfield world) (coords building)))
 
 (defun explore-land (world computer actor)
-  "Remember the tiles around the home of COMPUTER, that ACTOR can reach."
-  (let ((tiles (loop for coords being the hash-keys
-                       of (reachable-coords world actor)
-                     collect (get-tile (playfield world) coords))))
-    (setf tiles (sort tiles #'<
-                      :key (lambda (tile)
-                             (distance (coords tile) (home computer)))))
-    (setf (land computer)
-          (subseq tiles 0 (min (length tiles) +computer-tiles+)))))
+  "Remember the tiles around ACTOR, that it can reach. It has to be at home."
+  (let ((land (loop for coords being the hash-keys
+                      of (reachable-coords world actor)
+                        using (hash-value steps)
+                    collect (list (get-tile (playfield world) coords) steps))))
+    (setf land (sort land #'< :key #'second)
+          (land computer) (subseq land 0 (min (length land) +computer-tiles+)))))
 
-(defun best-tile (computer from value)
-  "Return the tile with the highest VALUE, that is close to the coords FROM.
+(defun best-tile (computer value)
+  "Return the tile with the highest VALUE, that is close to the home of COMPUTER.
 VALUE is a function of a tile, returning a positive number or nil."
   (let ((best nil)
         (best-score 0))
-    (loop for tile in (land computer)
+    (loop for (tile steps) in (land computer)
           for number = (funcall value tile)
-          for score = (if number
-                          (/ number (+ 3 (distance from (coords tile))))
-                          0)
+          for score = (if number (/ number (+ 3 steps)) 0)
           when (> score best-score)
             do
                (setf best tile
@@ -128,7 +126,7 @@ VALUE is a function of a tile, returning a positive number or nil."
 (defun find-site (computer kind resource)
   "Return the best tile to build a building of KIND for RESOURCE or nil."
   (let ((ground (kind-property +overlays+ kind :ground)))
-    (best-tile computer (home computer)
+    (best-tile computer
                (lambda (tile)
                  (when (and (member (kind tile) ground)
                             (null (overlay tile)))
@@ -172,7 +170,7 @@ That's only needed, if the next building can't be built without."
                  (< (length searching) +computer-searchers+)
                  (not (find-site computer kind resource)))
         (let ((tile (best-tile
-                     computer (home computer)
+                     computer
                      (lambda (tile)
                        (and (null (overlay tile))
                             (member (kind tile)
@@ -205,7 +203,8 @@ That's only needed, if the next building can't be built without."
           collect resource)))
 
 (defun find-harvest (world computer farmers resource from)
-  "Return the best tile to harvest RESOURCE or nil, preferably in a building."
+  "Return the best tile to harvest RESOURCE or nil, preferably in a building.
+If there are several of them, it is the one closest to the coords FROM."
   (let* ((player (player computer))
          (buildings
            (remove-if-not
@@ -226,7 +225,7 @@ That's only needed, if the next building can't be built without."
                                    :key (lambda (building)
                                           (distance (coords building) from))))))
       ((getf +harvest-by-hand+ resource)
-       (best-tile computer from
+       (best-tile computer
                   (lambda (tile)
                     (let ((amount (resource tile resource)))
                       (when (and (null (overlay tile)) (>= amount 20))

@@ -149,14 +149,16 @@ It is negative below the level of the sea."
       (aref (field pf) (first coords) (second coords))
       +unknown-tile+))
 
-(defun generate-map (size &key (cities 3) (villages 10))
+(defun generate-map (size &key (cities 3) (villages 10) seed)
   "Generates a playfield of SIZE (width height).
-CITIES and VILLAGES are the maximum numbers per continent."
+CITIES and VILLAGES are the maximum numbers per continent. The same SEED (an
+integer) results in the same map, without it is a random one."
   (let ((playfield (make-array size))
-        (genmap (map-generation:generate-map (first size) (second size)
-                                             :islands 20
-                                             :cities cities
-                                             :villages villages)))
+        (genmap (apply #'map-generation:generate-map (first size) (second size)
+                       :islands 20
+                       :cities cities
+                       :villages villages
+                       (when seed (list :seed seed)))))
     (loop for ix from 0 to (1- (first size))
           do
              (loop for iy from 0 to (1- (second size))

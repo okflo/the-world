@@ -3,7 +3,8 @@
 (asdf:defsystem
     :the-world
   :version "0.1"
-  :depends-on (:cl-raylib :cffi) 
+  :depends-on (:cl-raylib :cffi)
+  :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
   :components ((:file "packages")
                (:file "map-generation" :depends-on ("packages"))
                (:file "resources" :depends-on ("packages"))
@@ -34,4 +35,24 @@
                 :depends-on ("packages" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "tasks" "economy" "orders"
                              "computer"))))
-
+;; Run them with (asdf:test-system :the-world). A single one can be run with
+;; (parachute:test 'the-world-tests::hunger).
+(asdf:defsystem
+    :the-world/tests
+  :depends-on (:the-world :parachute)
+  :pathname "tests/"
+  :serial t
+  :components ((:file "package")
+               (:file "helpers")
+               (:file "resources")
+               (:file "map")
+               (:file "movement")
+               (:file "orders")
+               (:file "tasks")
+               (:file "buildings")
+               (:file "economy")
+               (:file "world")
+               (:file "computer")
+               (:file "gui"))
+  :perform (asdf:test-op (operation system)
+             (uiop:symbol-call :parachute :test :the-world-tests)))
