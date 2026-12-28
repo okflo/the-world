@@ -1,0 +1,87 @@
+(in-package :the-world)
+
+;;; The actors: their kinds, where and how fast they move.
+
+(defparameter +terrains+
+  '((:land :meadow :hills :desert :light-wood :dense-wood :stoney-plain :swamp
+     :village :city)
+    (:sea :water :seamonster))
+  "Named sets of kinds of tiles, to be used as :TERRAIN in +ACTORS+.")
+
+;; The order has to be the same as in the sheet of the actors.
+(defparameter +actors+
+  '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain))
+    (:elf        :seconds-per-tile 1.5 :terrain (:land))
+    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain))
+    (:swordsman  :seconds-per-tile 2.0 :terrain (:land))
+    (:farmer     :seconds-per-tile 2.5 :terrain (:land))
+    (:paper-ship :seconds-per-tile 2.0 :terrain (:sea))
+    (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
+    (:goose      :seconds-per-tile 0.8 :terrain :any)
+    (:colibri    :seconds-per-tile 0.6 :terrain :any)
+    (:dragon     :seconds-per-tile 0.5 :terrain :any)
+    (:amazon     :seconds-per-tile 1.5 :terrain (:land))
+    (:ship       :seconds-per-tile 1.0 :terrain (:sea)))
+  "All kinds of actors with their properties:
+:SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
+:TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor
+                   is allowed to enter. :ANY is for flying actors: they may
+                   enter every tile and aren't slowed down by its :COST.")
+
+(defclass actor (world-object)
+  ((id :initarg :id :accessor id
+       :documentation "Distinct id of an actor.")
+   (status :initform :idle :initarg :status :accessor status
+           :documentation "The status of an actor: :idle, :moving, :fighting.")
+   (location :initarg :location :accessor location
+             :documentation "Exact position x,y in tiles, see movement.lisp.")
+   (way :initform nil :accessor way
+        :documentation "List of the coords, the actor still has to pass.")))
+
+(defun actor-seconds-per-tile (actor)
+  "Return the seconds ACTOR needs to move through a normal tile."
+  (kind-property +actors+ (kind actor) :seconds-per-tile))
+
+(defun actor-terrain (actor)
+  (kind-property +actors+ (kind actor) :terrain))
+
+(defun flying-p (actor)
+  (eq (actor-terrain actor) :any))
+
+(defun can-enter-p (actor tile)
+  "Return true, if ACTOR is allowed to move to TILE."
+  (or (flying-p actor)
+      (loop for name in (actor-terrain actor)
+              thereis (or (eq name (kind tile))
+                          (member (kind tile) (rest (assoc name +terrains+)))))))
+
+(defun seconds-to-cross (actor tile)
+  "Return the seconds ACTOR needs to move through TILE."
+  (* (actor-seconds-per-tile actor)
+     (if (flying-p actor) 1 (tile-cost tile))))
+
+(defun get-actors (world coords)
+  "Returns a list of actors at coords."
+  (aref (arena (playfield world)) (first coords) (second coords)))
+
+(defun (setf get-actors) (actors world coords)
+  (setf (aref (arena (playfield world)) (first coords) (second coords))
+        actors))
+
+(defun place-actor (world kind coords)
+  "Place a new actor of KIND at COORDS."
+  (push (make-instance 'actor :kind kind :coords coords
+                              :location (mapcar #'float coords))
+        (get-actors world coords)))
+
+(defun move-actor (world actor coords)
+  "Change the tile of ACTOR to COORDS and return true, or nil, if it can't enter it.
+COORDS is kept in the actor and in the arena, so only change it here. To let an
+actor go somewhere, use SEND-ACTORS."
+  (let ((tile (get-tile (playfield world) coords)))
+    (when (and tile (can-enter-p actor tile))
+      (setf (get-actors world (coords actor))
+            (remove actor (get-actors world (coords actor))))
+      (setf (coords actor) coords)
+      (push actor (get-actors world coords))
+      t)))
