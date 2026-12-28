@@ -62,6 +62,22 @@
                  :height height
                  :overlay overlay))
 
+(defparameter +highest-feet+ 10000
+  "Feet above the sea of the height 1.")
+(defparameter +deepest-feet+ 10000
+  "Feet below the sea of the height 0.")
+
+(defun height-in-feet (tile)
+  "Return the height of TILE in feet, rounded to tens, or nil, if unknown.
+It is negative below the level of the sea."
+  (when (height tile)
+    (let* ((sea-level map-generation:*sea-level*)
+           (difference (- (height tile) sea-level)))
+      (* 10 (round (if (plusp difference)
+                       (* +highest-feet+ (/ difference (- 1 sea-level)))
+                       (* +deepest-feet+ (/ difference sea-level)))
+                   10)))))
+
 (defun change-tile (tile new-kind)
   (setf (kind tile) new-kind))
 

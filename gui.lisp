@@ -17,6 +17,11 @@
   "Shift between the images of several actors of the same kind on a tile.")
 (defparameter +actor-stack-max+ 5
   "Maximum number of images drawn for actors of the same kind on a tile.")
+(defparameter +selection-box-rows+ 5
+  "Maximum number of rows in the box showing the selected actors.")
+
+(defvar +views+ (make-hash-table :test 'eq)
+  "Actor -> (dx dy scale), how it is currently drawn relative to its location.")
 
 (defun menu-area ()
   "Return x, y, width and height of the menu in screen coordinates as values."
@@ -163,30 +168,121 @@ Moving actors may reach into the window from the tiles around."
      (tile-box-image-size)
      (* 3 +menu-padding+)))
 
+(defun limit-rows (actors rows)
+  "Return the ACTORS to show in at most ROWS rows and the number of the others.
+If there is not enough space, the last row is left for this number."
+  (let ((number (length actors)))
+    (if (<= number rows)
+        (values actors 0)
+        (values (subseq actors 0 (1- rows))
+                (- number (1- rows))))))
+
+(defun rows-height (actors hidden)
+  "Return the height of the rows for ACTORS and the number of HIDDEN ones."
+  (* +actor-row-height+
+     (max 1 (+ (length actors) (if (plusp hidden) 1 0)))))
+
+(defun selection-box-actors (world)
+  "Return the selected actors to show and the number of the others."
+  (limit-rows (reverse (selected-actors world)) +selection-box-rows+))
+
+(defun selection-box-height (world)
+  "Return the height of the box showing the selected actors, 0 without any."
+  (if (selected-actors world)
+      (+ (multiple-value-call #'rows-height (selection-box-actors world))
+         (* 2 +menu-padding+))
+      0))
+
 (defun tile-box-actors (world)
-  "Return the actors to list for the selected tile, the oldest first.
+  "Return the standing actors to list for the selected tile, the oldest first.
 The second value is the number of actors, there is no space for."
   (multiple-value-bind (x y width height) (menu-area)
     (declare (ignore x width))
-    (let* ((actors (reverse (get-actors world (coords (selected-tile world)))))
-           (space (- (+ y height) (* 2 +menu-padding+) (tile-box-actors-y)))
-           (rows (max 1 (floor space +actor-row-height+)))
-           (number (length actors)))
-      (if (<= number rows)
-          (values actors 0)
-          ;; the last row shows the number of the others
-          (values (subseq actors 0 (1- rows))
-                  (- number (1- rows)))))))
+    (let ((space (- (+ y height)
+                    (tile-box-actors-y)
+                    (selection-box-height world)
+                    (* 3 +menu-padding+))))
+      (limit-rows (reverse (standing-actors world
+                                            (coords (selected-tile world))))
+                  (max 1 (floor space +actor-row-height+))))))
+
+(defun tile-box-height (world)
+  "Return the height of the box describing the selected tile."
+  (+ (- (tile-box-actors-y) (nth-value 1 (tile-box-area)))
+     (multiple-value-call #'rows-height (tile-box-actors world))
+     +menu-padding+))
+
+(defun selection-box-area (world)
+  "Return x, y, width and height of the box showing the selected actors as values.
+It is below the box of the selected tile, if there is one."
+  (multiple-value-bind (x y width) (tile-box-area)
+    (values x
+            (if (selected-tile world)
+                (+ y (tile-box-height world) +menu-padding+)
+                y)
+            width
+            (selection-box-height world))))
+
+(defun row-under-pointer (actors x y width)
+  "Return the one of ACTORS, whose row is under the mouse-pointer or nil.
+The first row is at X, Y."
+  (loop for actor in actors
+        for row-y from y by +actor-row-height+
+        when (mouse-over-area-p x row-y width +actor-row-height+)
+          return actor))
 
 (defun tile-box-actor-under-pointer (world)
   "Return the actor under the mouse-pointer in the box of the selected tile or nil."
   (when (selected-tile world)
     (multiple-value-bind (x y width) (tile-box-area)
       (declare (ignore y))
-      (loop for actor in (tile-box-actors world)
-            for row-y from (tile-box-actors-y) by +actor-row-height+
-            when (mouse-over-area-p x row-y width +actor-row-height+)
-              return actor))))
+      (row-under-pointer (values (tile-box-actors world))
+                         x (tile-box-actors-y) width))))
+
+(defun selection-box-actor-under-pointer (world)
+  "Return the actor under the mouse-pointer in the box of selected actors or nil."
+  (multiple-value-bind (x y width) (selection-box-area world)
+    (row-under-pointer (values (selection-box-actors world))
+                       x (+ y +menu-padding+) width)))
+
+(defun actor-center (actor)
+  "Return x and y of the center of ACTOR, as it is drawn on the map, as values."
+  (destructuring-bind (dx dy scale) (gethash actor +views+ '(0 0 1.0))
+    (declare (ignore scale))
+    (values (+ (* (+ (first (location actor)) 0.5) +tile-width+) dx)
+            (+ (* (+ (second (location actor)) 0.5) +tile-height+) dy))))
+
+(defun moving-actor-under-pointer (world)
+  "Return the moving actor under the mouse-pointer or nil.
+If there are several, it is the one, whose center is the closest."
+  (let* ((pointer (raylib:get-screen-to-world-2d (raylib:get-mouse-position)
+                                                 (camera world)))
+         (closest nil)
+         (closest-distance nil))
+    (loop for actor in (moving-actors world)
+          for view = (gethash actor +views+)
+          when view
+            do
+               (multiple-value-bind (x y) (actor-center actor)
+                 (let ((dx (abs (- (vx pointer) x)))
+                       (dy (abs (- (vy pointer) y)))
+                       ;; the images have an empty border
+                       (reach (* 0.4 +actor-size+ (third view))))
+                   (when (and (<= dx reach)
+                              (<= dy reach)
+                              (or (null closest)
+                                  (< (+ dx dy) closest-distance)))
+                     (setf closest actor
+                           closest-distance (+ dx dy))))))
+    closest))
+
+(defun center-map (world actor)
+  "Move the map, so that ACTOR is in the center of the window."
+  (setf (raylib:camera2d-offset (camera world))
+        (vec (/ (raylib:get-screen-width) 2)
+             (/ (raylib:get-screen-height) 2)))
+  (setf (raylib:camera2d-target (camera world))
+        (multiple-value-call #'vec (actor-center actor))))
 
 (defun toggle-actor-selection (world actor)
   (setf (selected-actors world)
@@ -200,6 +296,20 @@ The second value is the number of actors, there is no space for."
     (setf (selected-actors world) nil))
   (setf (selected-tile world) tile))
 
+(defun handle-map-click (world)
+  "Select the moving actor under the mouse-pointer or else the tile.
+If this actor is already selected, a second click selects the tile below."
+  (let ((actor (moving-actor-under-pointer world)))
+    (cond
+      ((null actor)
+       ;; a click outside of the map clears the selection
+       (select-tile world (tile-under-pointer world)))
+      ((equal (selected-actors world) (list actor))
+       (setf (selected-actors world) nil)
+       (select-tile world (tile-under-pointer world)))
+      (t
+       (setf (selected-actors world) (list actor))))))
+
 (defun send-selected-actors (world)
   "Send the selected actors to the tile under the mouse-pointer."
   (let ((tile (tile-under-pointer world)))
@@ -207,9 +317,11 @@ The second value is the number of actors, there is no space for."
       (send-actors world (selected-actors world) (coords tile)))))
 
 (defun handle-menu-click (world)
-  "Fold or unfold the actors-menu, place an actor or select one of the tile."
+  "Fold or unfold the actors-menu, place an actor, select one of the tile or
+center the map on a selected one."
   (let ((kind (actor-under-pointer world))
-        (actor (tile-box-actor-under-pointer world)))
+        (actor (tile-box-actor-under-pointer world))
+        (selected-actor (selection-box-actor-under-pointer world)))
     (cond
       (kind
        (place-actor-on-selected-tile world kind))
@@ -217,7 +329,9 @@ The second value is the number of actors, there is no space for."
        (setf (actors-menu-open-p world)
              (not (actors-menu-open-p world))))
       (actor
-       (toggle-actor-selection world actor)))))
+       (toggle-actor-selection world actor))
+      (selected-actor
+       (center-map world selected-actor)))))
 
 (defun handle-input (world)
   (let ((wheel (raylib:get-mouse-wheel-move))
@@ -278,8 +392,7 @@ The second value is the number of actors, there is no space for."
        (when (mouse-button-pressed-p :mouse-button-left)
          (handle-menu-click world)))
       ((mouse-button-pressed-p :mouse-button-left)
-       ;; a click outside of the map clears the selection
-       (select-tile world (tile-under-pointer world))))))
+       (handle-map-click world)))))
 
 (defun draw-compass ()
   (raylib:draw-circle (- (raylib:get-screen-width) 100)
@@ -325,9 +438,6 @@ The second value is the number of actors, there is no space for."
                       (- center-x (floor text-width 2))
                       (- center-y (floor font-size 2))
                       font-size :black)))
-
-(defvar +views+ (make-hash-table :test 'eq)
-  "Actor -> (dx dy scale), how it is currently drawn relative to its location.")
 
 (defun update-view (actor dx dy scale)
   "Let the view of ACTOR glide towards DX, DY and SCALE and return it.
@@ -445,68 +555,91 @@ Different kinds are spread in a grid over a tile, the same kinds are stacked."
           do
              (draw-actor-row kind (kind-name kind) (+ x +menu-padding+) row-y))))
 
+(defun draw-box (x y width height)
+  (raylib:draw-rectangle x y width height :white)
+  (raylib:draw-rectangle-lines-ex
+   (raylib:make-rectangle :x x :y y :width width :height height)
+   2.0 :darkgray))
+
+(defun draw-row-info (text x y)
+  "Draw TEXT in the row for an actor at X, Y."
+  (raylib:draw-text text x
+                    (+ y (floor (- +actor-row-height+ +menu-font-size+) 2))
+                    +menu-font-size+ :gray))
+
+(defun draw-hidden-number (actors hidden x y)
+  "Draw the number of HIDDEN actors in the row below ACTORS, starting at X, Y."
+  (when (plusp hidden)
+    (draw-row-info (format nil "+~D more" hidden)
+                   x (+ y (* (length actors) +actor-row-height+)))))
+
+(defun height-text (tile)
+  "Return the height of TILE to display, f.e. \"250 ft above sea\"."
+  (let ((feet (height-in-feet tile)))
+    (cond
+      ((null feet) "Height unknown")
+      ((zerop feet) "At sea level")
+      (t (format nil "~D ft ~:[below~;above~] sea" (abs feet) (plusp feet))))))
+
 (defun draw-tile-box (world)
-  "Draw a box with the properties of the selected tile and the actors on it."
+  "Draw a box with the properties of the selected tile and its standing actors."
   (multiple-value-bind (x y width) (tile-box-area)
     (multiple-value-bind (actors hidden) (tile-box-actors world)
-      (let* ((tile (selected-tile world))
-             (inner-x (+ x +menu-padding+))
-             (inner-y (+ y +menu-padding+))
-             (image-size (tile-box-image-size))
-             (actors-y (tile-box-actors-y))
-             (rows (+ (length actors) (if (plusp hidden) 1 0)))
-             (height (- (+ actors-y
-                           (* (max 1 rows) +actor-row-height+)
-                           +menu-padding+)
-                        y)))
-        (flet ((draw-info (text row)
-                 (raylib:draw-text text inner-x
-                                   (+ actors-y
-                                      (* row +actor-row-height+)
-                                      (floor (- +actor-row-height+
-                                                +menu-font-size+)
-                                             2))
-                                   +menu-font-size+ :gray)))
-          (raylib:draw-rectangle x y width height :white)
-          (raylib:draw-rectangle-lines-ex
-           (raylib:make-rectangle :x x :y y :width width :height height)
-           2.0 :darkgray)
-          ;; the tile
-          (raylib:draw-texture-ex (texture-of tile) (vec inner-x inner-y) 0.0
-                                  (/ image-size +tile-width+ 1.0) :white)
-          (raylib:draw-rectangle-lines inner-x inner-y image-size image-size
-                                       :darkgray)
-          (loop for text in (list (kind-name (kind tile))
-                                  (if (height tile)
-                                      (format nil "Height ~,2F" (height tile))
-                                      "Height unknown")
-                                  (format nil "At ~{~D, ~D~}" (coords tile)))
-                for text-y from inner-y by (menu-line-height)
-                for color in '(:black :darkgray :darkgray)
-                do
-                   (raylib:draw-text text (+ inner-x image-size +menu-padding+)
-                                     text-y +menu-font-size+ color))
-          (raylib:draw-rectangle inner-x (- actors-y +menu-padding+)
-                                 (- width (* 2 +menu-padding+)) 1 :darkgray)
-          ;; the actors
-          (loop for actor in actors
-                for row-y from actors-y by +actor-row-height+
-                do
-                   (when (member actor (selected-actors world))
-                     (raylib:draw-rectangle (+ x 4) row-y
-                                            (- width 8) +actor-row-height+
-                                            (raylib:make-rgba 255 190 0 200)))
-                   (draw-actor-row (kind actor) (kind-name (kind actor))
-                                   inner-x row-y))
-          (cond
-            ((plusp hidden)
-             (draw-info (format nil "+~D more" hidden) (length actors)))
-            ((null actors)
-             (draw-info "No actors" 0))))))))
+      (let ((tile (selected-tile world))
+            (inner-x (+ x +menu-padding+))
+            (inner-y (+ y +menu-padding+))
+            (image-size (tile-box-image-size))
+            (actors-y (tile-box-actors-y)))
+        (draw-box x y width (tile-box-height world))
+        ;; the tile
+        (raylib:draw-texture-ex (texture-of tile) (vec inner-x inner-y) 0.0
+                                (/ image-size +tile-width+ 1.0) :white)
+        (raylib:draw-rectangle-lines inner-x inner-y image-size image-size
+                                     :darkgray)
+        (loop for text in (list (kind-name (kind tile))
+                                (height-text tile)
+                                (format nil "At ~{~D, ~D~}" (coords tile)))
+              for text-y from inner-y by (menu-line-height)
+              for color in '(:black :darkgray :darkgray)
+              do
+                 (raylib:draw-text text (+ inner-x image-size +menu-padding+)
+                                   text-y +menu-font-size+ color))
+        (raylib:draw-rectangle inner-x (- actors-y +menu-padding+)
+                               (- width (* 2 +menu-padding+)) 1 :darkgray)
+        ;; the actors
+        (loop for actor in actors
+              for row-y from actors-y by +actor-row-height+
+              do
+                 (when (member actor (selected-actors world))
+                   (raylib:draw-rectangle (+ x 4) row-y
+                                          (- width 8) +actor-row-height+
+                                          (raylib:make-rgba 255 190 0 200)))
+                 (draw-actor-row (kind actor) (kind-name (kind actor))
+                                 inner-x row-y))
+        (draw-hidden-number actors hidden inner-x actors-y)
+        (when (and (null actors) (zerop hidden))
+          (draw-row-info "No actors" inner-x actors-y))))))
+
+(defun draw-selection-box (world)
+  "Draw a box with the selected actors and where they currently are."
+  (multiple-value-bind (x y width height) (selection-box-area world)
+    (multiple-value-bind (actors hidden) (selection-box-actors world)
+      (let ((inner-x (+ x +menu-padding+))
+            (inner-y (+ y +menu-padding+)))
+        (draw-box x y width height)
+        (loop for actor in actors
+              for row-y from inner-y by +actor-row-height+
+              do
+                 (draw-actor-row (kind actor)
+                                 (format nil "~A at ~{~D, ~D~}"
+                                         (kind-name (kind actor))
+                                         (coords actor))
+                                 inner-x row-y))
+        (draw-hidden-number actors hidden inner-x inner-y)))))
 
 (defun draw-menu (world)
   "Draw the menu on the left side: the line to unfold the actors-menu and below it
-a box describing the selected tile."
+a box describing the selected tile and one with the selected actors."
   (multiple-value-bind (x y width height) (menu-area)
     (draw-menu-background x y width height)
     ;; clip everything, that is too long for the menu
@@ -516,6 +649,8 @@ a box describing the selected tile."
                       +menu-font-size+ :black)
     (when (selected-tile world)
       (draw-tile-box world))
+    (when (selected-actors world)
+      (draw-selection-box world))
     (raylib:end-scissor-mode)
     (when (actors-menu-open-p world)
       (draw-actors-menu))))

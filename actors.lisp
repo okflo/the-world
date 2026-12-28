@@ -64,6 +64,10 @@
   "Returns a list of actors at coords."
   (aref (arena (playfield world)) (first coords) (second coords)))
 
+(defun standing-actors (world coords)
+  "Return a list of the actors at COORDS, that are not moving."
+  (remove-if #'way (get-actors world coords)))
+
 (defun (setf get-actors) (actors world coords)
   (setf (aref (arena (playfield world)) (first coords) (second coords))
         actors))
