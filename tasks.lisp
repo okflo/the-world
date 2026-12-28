@@ -4,7 +4,8 @@
 
 (defparameter +tasks+
   '((:search :seconds 10)
-    (:build))
+    (:build)
+    (:harvest))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
 Which actors are able to do them is defined by :TASKS in +ACTORS+.")
@@ -34,19 +35,39 @@ Return true, if it is finished."))
   (unless (way actor)
     (setf (status actor) :idle)))
 
+(defun next-task (world actor name coords)
+  "Return the task to do for ACTOR after the task NAME at COORDS or nil.
+After building or searching it goes on with the own building there: finish it or
+harvest in it."
+  (let ((building (overlay (get-tile (playfield world) coords))))
+    (when (and (member name '(:build :search))
+               building
+               (eq (owner building) (owner actor)))
+      (cond
+        ((and (not (finished-p building))
+              (able-p actor :build))
+         (list :build coords (kind building)))
+        ((and (kind-property +overlays+ (kind building) :harvests)
+              (able-p actor :harvest)
+              (task-possible-p world (owner actor) :harvest coords))
+         (list :harvest coords))))))
+
 (defun advance-task (world actor seconds)
   "Let ACTOR work on its task for SECONDS."
   (destructuring-bind (name coords &rest arguments) (task actor)
     (cond
-      ;; the place is not reachable or somebody else was faster
-      ((not (and (equal (coords actor) coords)
-                 (apply #'task-possible-p world (owner actor) name coords
-                        arguments)))
+      ;; the place is not reachable
+      ((not (equal (coords actor) coords))
        (stop-task actor))
-      (t
-       (setf (status actor) :working)
-       (when (apply #'work-on-task world actor seconds name coords arguments)
-         (stop-task actor))))))
+      ;; it is finished or somebody else was faster
+      ((or (not (apply #'task-possible-p world (owner actor) name coords
+                       arguments))
+           (progn
+             (setf (status actor) :working)
+             (apply #'work-on-task world actor seconds name coords arguments)))
+       (stop-task actor)
+       (setf (task actor) (next-task world actor name coords)
+             (task-seconds actor) 0)))))
 
 (defun advance-tasks (world seconds)
   "Let all actors, that have arrived, work on their tasks for SECONDS."

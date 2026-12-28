@@ -80,8 +80,9 @@ It is attached to the right side of the menu."
       (- 1 (/ (seconds-left building)
               (kind-property +overlays+ (kind building) :seconds)))))
 
-(defun draw-building (building x y)
-  "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished."
+(defun draw-building (view building x y)
+  "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished.
+The bar is red, if nobody is working on it."
   (cond
     ((finished-p building)
      (raylib:draw-texture (texture-of building) x y :white))
@@ -91,15 +92,17 @@ It is attached to the right side of the menu."
      (raylib:draw-rectangle (+ x 28) (+ y 226) 200 16 :white)
      (raylib:draw-rectangle (+ x 28) (+ y 226)
                             (round (* 200 (building-progress building))) 16
-                            :darkgray)
+                            (if (paused-p (world view) building)
+                                :maroon
+                                :darkgray))
      (raylib:draw-rectangle-lines (+ x 28) (+ y 226) 200 16 :black))))
 
-(defun repaint-tile (tile)
+(defun repaint-tile (view tile)
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
     (raylib:draw-texture (texture-of tile) x y :white)
     (when (overlay tile)
-      (draw-building (overlay tile) x y))))
+      (draw-building view (overlay tile) x y))))
 
 (defun draw-known-gold (view tile)
   "Mark TILE, if the player has found gold there."
@@ -274,13 +277,15 @@ An action is a list of its name and arguments."
                   collect (list :train kind)))
           (when (able-actors view :search)
             (list '(:search)))
+          (when (able-actors view :harvest)
+            (list '(:harvest)))
           (when (able-actors view :build)
             (loop for kind in (buildable-kinds)
                   collect (list :build kind)))))
 
 (defun button-height (action)
   (ecase (first action)
-    (:search 30)
+    ((:search :harvest) 30)
     ;; with an image and the cost below
     ((:build :train) 74)))
 
@@ -497,7 +502,7 @@ If this actor is already selected, a second click selects the tile below."
        (give-order view :train (coords (selected-building view))
                    (second action)))
       ;; each one on its own tile
-      (:search
+      ((:search :harvest)
        (loop for actor in actors
              do
                 (order-action view action (list actor) (coords actor))))
@@ -563,6 +568,14 @@ center the map on a selected one."
        (action-at-pointer view '(:search)))
       (:key-b
        (action-at-pointer view '(:build :barracks)))
+      (:key-w
+       (action-at-pointer view '(:build :sawmill)))
+      (:key-n
+       (action-at-pointer view '(:build :mine)))
+      (:key-f
+       (action-at-pointer view '(:build :farm)))
+      (:key-h
+       (action-at-pointer view '(:harvest)))
       (:key-t
        (print
         (mapcar (lambda (x)
@@ -826,6 +839,9 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
       (draw-box x y width height)
       (raylib:draw-text (name player) inner-x inner-y +menu-font-size+
                         (player-color player))
+      (when (hungry-p player)
+        (raylib:draw-text "Hungry!" (+ x (floor width 2)) inner-y
+                          +menu-font-size+ :maroon))
       (draw-resources inner-x (+ inner-y (menu-line-height))
                       (- width (* 2 +menu-padding+))
                       (lambda (resource) (resource player resource))))))
@@ -864,10 +880,11 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
             (when (eq building (selected-building view))
               (draw-row-selection x (tile-box-building-y) width))
             (draw-row (texture-of building) +tile-width+
-                      (format nil "~A~:[ ~D%~;~]"
+                      (format nil "~A~:[ ~D%~:[~; paused~]~;~]"
                               (kind-name (kind building))
                               (finished-p building)
-                              (floor (* 100 (building-progress building))))
+                              (floor (* 100 (building-progress building)))
+                              (paused-p (world view) building))
                       inner-x (tile-box-building-y))))
         ;; the actors
         (loop for actor in actors
@@ -903,15 +920,27 @@ If there is a PROBLEM, it is shown as not possible."
   (raylib:draw-rectangle-lines x y width height :darkgray)
   (destructuring-bind (name &optional kind) action
     (ecase name
-      (:search
-       (raylib:draw-text "Search for gold" (+ x 8) (+ y 5)
-                         +menu-font-size+ :black))
+      ((:search :harvest)
+       (raylib:draw-text (if (eq name :search) "Search for gold" "Harvest")
+                         (+ x 8) (+ y 5) +menu-font-size+
+                         (if (some (lambda (actor)
+                                     (task-possible-p (world view) (player view)
+                                                      name (coords actor)))
+                                   (able-actors view name))
+                             :black
+                             :gray)))
       (:build
-       (let ((problem (build-problem (world view) (player view) kind
-                                     (build-coords view))))
+       (let* ((coords (build-coords view))
+              (problem (build-problem (world view) (player view) kind coords))
+              ;; it is possible, although there is a building
+              (continue-p (and (not problem)
+                               (overlay (get-tile (playfield (world view))
+                                                  coords)))))
          (draw-image-button (overlay-texture kind (player view)) +tile-width+
-                            (format nil "Build ~(~A~)" (kind-name kind))
-                            (case problem
+                            (format nil "~:[Build~;Continue~] ~(~A~)"
+                                    continue-p (kind-name kind))
+                            (case (if continue-p :continue problem)
+                              (:continue "Already paid")
                               (:occupied "There is a building")
                               (:ground "Not on this ground")
                               (t (cost-text (kind-property +overlays+ kind
@@ -922,9 +951,11 @@ If there is a PROBLEM, it is shown as not possible."
                                      kind)))
          (draw-image-button (actor-texture kind (player view)) +actor-size+
                             (format nil "Train ~(~A~)" (kind-name kind))
-                            (if (eq problem :full)
-                                "Queue is full"
-                                (cost-text (kind-property +actors+ kind :cost)))
+                            (case problem
+                              (:full "Queue is full")
+                              (:hungry "Not enough grain")
+                              (t (cost-text (kind-property +actors+ kind
+                                                           :cost))))
                             problem x y))))))
 
 (defun draw-selected-building (view x y)
@@ -940,7 +971,12 @@ If there is a PROBLEM, it is shown as not possible."
                           (ceiling (training-seconds building))
                           (length (rest queue)))
                   x next-y)
-        (draw-row-info "Nothing to do" x next-y))))
+        (draw-row-info
+         (if (kind-property +overlays+ (kind building) :harvests)
+             (format nil "Farmers working: ~D"
+                     (length (workers (world view) building)))
+             "Nothing to do")
+         x next-y))))
 
 (defun draw-selection-box (view)
   "Draw a box with the selected actors or building and their actions."
@@ -954,7 +990,7 @@ If there is a PROBLEM, it is shown as not possible."
               do
                  (draw-row (texture-of actor) +actor-size+
                            (if (eq (status actor) :working)
-                               (format nil "~A: ~(~A~) ~D s"
+                               (format nil "~A: ~(~A~)~[~:; ~:*~D s~]"
                                        (kind-name (kind actor))
                                        (first (task actor))
                                        (ceiling (task-seconds actor)))
@@ -994,7 +1030,7 @@ a box describing the selected tile and one with the selected actors."
     (raylib:with-mode-2d ((camera view))
       (loop for i in (tiles-currently-visible view)
             do
-               (repaint-tile i)
+               (repaint-tile view i)
                (draw-known-gold view i)
                (when (eq i (selected-tile view))
                  (raylib:draw-rectangle-lines-ex

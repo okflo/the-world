@@ -98,7 +98,8 @@ MIN is expected to be less than or equal to MAX."
   "Advance WORLD for one step of time."
   (advance-actors world +seconds-per-step+)
   (advance-tasks world +seconds-per-step+)
-  (advance-buildings world +seconds-per-step+))
+  (advance-buildings world +seconds-per-step+)
+  (advance-economy world +seconds-per-step+))
 
 (defun advance-world (world seconds)
   "Advance WORLD, SECONDS have passed since the last time."

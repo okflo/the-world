@@ -20,10 +20,13 @@
                (:file "tasks"
                 :depends-on ("packages" "map" "players" "actors" "movement"
                              "buildings"))
+               (:file "economy"
+                :depends-on ("packages" "resources" "map" "players" "actors"
+                             "the-world" "buildings" "tasks"))
                (:file "orders"
                 :depends-on ("packages" "map" "players" "actors" "the-world"
                              "movement" "buildings" "tasks"))
                (:file "gui"
                 :depends-on ("packages" "load-assets" "map" "actors" "the-world"
-                             "movement" "buildings" "tasks" "orders"))))
+                             "movement" "buildings" "tasks" "economy" "orders"))))
 

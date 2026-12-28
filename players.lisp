@@ -11,11 +11,13 @@
           :documentation "List of red, green and blue from 0 to 255.")
    (resources :initform (copy-list +start-resources+) :accessor resources
               :documentation "Plist of the amounts of resources.")
+   (hungry-p :initform nil :accessor hungry-p
+             :documentation "True, if there is not enough grain for the actors.")
    (searched :initform (make-hash-table :test 'equal) :accessor searched
              :documentation "Coords -> true, if the tile has been searched.")))
 
 (defparameter +player-colors+
-  '((40 90 220) (210 40 40) (30 150 60) (150 60 180) (240 130 20) (0 160 170))
+  '((0 140 255) (210 40 40) (30 150 60) (150 60 180) (240 130 20) (0 160 170))
   "The colors of the players in the order of their creation.")
 
 (defun make-players (names)

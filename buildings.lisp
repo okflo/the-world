@@ -22,7 +22,7 @@
 
 (defun train-problem (player building kind)
   "Return, why PLAYER can't train an actor of KIND in BUILDING, or nil.
-It is one of :impossible, :full and :cost."
+It is one of :impossible, :full, :hungry and :cost."
   (cond
     ((not (and building
                (eq (owner building) player)
@@ -30,6 +30,7 @@ It is one of :impossible, :full and :cost."
                (member kind (trainable-kinds building))))
      :impossible)
     ((>= (length (queue building)) +queue-max+) :full)
+    ((and (hungry-p player) (kind-property +actors+ kind :eats)) :hungry)
     ((not (affordable-p player (kind-property +actors+ kind :cost))) :cost)))
 
 (defun train-actor (building kind)

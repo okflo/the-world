@@ -40,20 +40,30 @@
 
 ;; The order has to be the same as in the sheet of the overlays.
 (defparameter +overlays+
-  '((:mine)
+  '((:mine :cost (:wood 100) :seconds 20
+           :ground (:mountain :hills :desert :stoney-plain)
+           :harvests (:stone 40 :gold 10))
     (:factory)
     (:barracks :cost (:wood 200 :stone 100) :seconds 30
                :ground (:meadow :hills :desert :stoney-plain)
                :trains (:elf :amazon :orc :swordsman))
-    (:sawmill)
+    (:sawmill :cost (:wood 50 :stone 20) :seconds 15
+              :ground (:light-wood :dense-wood)
+              :harvests (:wood 60))
     (:wizards-tower)
-    (:farm)
+    (:farm :cost (:wood 60) :seconds 15
+           :ground (:meadow)
+           :harvests (:grain 60)
+           :grows (:grain 40)
+           :trains (:farmer))
     (:harbour))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it.
 :GROUND   list of the kinds of tiles, it can be built on.
-:TRAINS   list of the kinds of actors, that can be trained there.")
+:TRAINS   list of the kinds of actors, that can be trained there.
+:HARVESTS what each actor working there harvests per minute.
+:GROWS    how much the resources of the tile grow per minute.")
 
 (defclass world-object ()
   ((kind :initarg :kind :accessor kind

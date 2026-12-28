@@ -12,20 +12,21 @@
 (defparameter +actors+
   '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain))
     (:elf        :seconds-per-tile 1.5 :terrain (:land)
-                 :cost (:grain 40 :gold 20) :training-seconds 25)
+                 :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
     (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain)
-                 :cost (:grain 50) :training-seconds 20)
+                 :cost (:grain 50) :training-seconds 20 :eats 2)
     (:swordsman  :seconds-per-tile 2.0 :terrain (:land)
-                 :cost (:grain 40) :training-seconds 15)
+                 :cost (:grain 40) :training-seconds 15 :eats 2)
     (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain)
-                 :tasks (:search :build))
+                 :tasks (:search :build :harvest)
+                 :cost (:grain 50) :training-seconds 20)
     (:paper-ship :seconds-per-tile 2.0 :terrain (:sea))
     (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
     (:goose      :seconds-per-tile 0.8 :terrain :any)
     (:colibri    :seconds-per-tile 0.6 :terrain :any)
     (:dragon     :seconds-per-tile 0.5 :terrain :any)
     (:amazon     :seconds-per-tile 1.5 :terrain (:land)
-                 :cost (:grain 40 :gold 10) :training-seconds 20)
+                 :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
     (:ship       :seconds-per-tile 1.0 :terrain (:sea)))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
@@ -34,7 +35,8 @@
                    enter every tile and aren't slowed down by its :COST.
 :TASKS             list of names of +TASKS+, the actor is able to do.
 :COST              resources needed to train the actor in a building.
-:TRAINING-SECONDS  time needed for it.")
+:TRAINING-SECONDS  time needed for it.
+:EATS              grain needed per minute. Without, the actor needs none.")
 
 (defclass actor (world-object)
   ((id :initarg :id :accessor id
@@ -71,9 +73,21 @@
               thereis (or (eq name (kind tile))
                           (member (kind tile) (rest (assoc name +terrains+)))))))
 
+(defun appetite (actor)
+  "Return, how much grain ACTOR eats per minute."
+  (kind-property +actors+ (kind actor) :eats 0))
+
+(defun starving-p (actor)
+  "Return true, if ACTOR has to eat, but its owner has no grain left."
+  (and (owner actor)
+       (hungry-p (owner actor))
+       (plusp (appetite actor))))
+
 (defun seconds-to-cross (actor tile)
-  "Return the seconds ACTOR needs to move through TILE."
+  "Return the seconds ACTOR needs to move through TILE.
+Starving actors need twice as long."
   (* (actor-seconds-per-tile actor)
+     (if (starving-p actor) 2 1)
      (if (flying-p actor) 1 (tile-cost tile))))
 
 (defun get-actors (world coords)

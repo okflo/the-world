@@ -48,6 +48,11 @@ Return true, if it has been performed."
   (destructuring-bind (ids coords) arguments
     (order-task world player ids :search coords)))
 
+(defmethod perform-order (world player (name (eql :harvest)) &rest arguments)
+  "(:harvest ids coords) Let the own actors with IDS harvest at COORDS."
+  (destructuring-bind (ids coords) arguments
+    (order-task world player ids :harvest coords)))
+
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
   "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
   (destructuring-bind (ids kind coords) arguments
