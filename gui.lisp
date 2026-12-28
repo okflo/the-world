@@ -22,6 +22,32 @@
 (defparameter +popup-rows+ 10
   "Maximum number of rows in the popup, more are reached with the wheel.")
 
+;;; How moving actors look like
+
+(defparameter +jump-seconds+ 1.2
+  "Time of a jump from one tile to the next. If an actor needs longer for a tile,
+it rests between the jumps, if it is faster, the jumps are shorter.")
+(defparameter +jump-height+ 0.35
+  "Height of a jump in tiles.")
+(defparameter +jump-heights+
+  '((:dragon . 0.25) (:goose . 0.2) (:colibri . 0.15)
+    ;; they stay on the water
+    (:swan . 0.05) (:ship . 0.04) (:paper-ship . 0.04))
+  "Kind of actor -> height of its jumps, if it isn't +JUMP-HEIGHT+.")
+
+(defparameter +path-color+ nil
+  "Color of the line to the target of a moving actor as list of red, green and
+blue from 0 to 255, f.e. (240 130 20), or nil for the color of the player.")
+(defparameter +path-pattern+ '(0 14)
+  "Pattern of this line: the lengths of a dash and of the gap after it in pixels
+of the screen, and so on. A dash of the length 0 is a dot. Examples:
+(0 14)        dots
+(16 12)       dashes
+(16 10 0 10)  dashes and dots by turns
+nil           a continuous line")
+(defparameter +path-width+ 6
+  "Width of this line in pixels of the screen, or nil to not show it.")
+
 (defclass view ()
   ((world :initarg :world :accessor world)
    (shown-player :initarg :player :accessor shown-player
@@ -368,19 +394,51 @@ Return a list of the results."
                             action))
                         view)))
 
+(defun jump (location seconds)
+  "Return, where an actor at LOCATION appears, if it jumps from tile to tile.
+SECONDS is the time it needs for one tile. The second value is the height of the
+jump from 0 (at the ground) to 1. The actor rests around the center of a tile and
+is the highest at the border between two tiles."
+  (let* ((offsets (mapcar (lambda (x) (- x (round x))) location))
+         (offset (reduce #'max offsets :key #'abs))
+         ;; how much of the way from the center to the border it jumps
+         (part (* 0.5 (min 1 (/ +jump-seconds+ seconds))))
+         ;; from 0, when jumping off, to 1 at the border
+         (progress (max 0 (/ (- offset (- 0.5 part)) part))))
+    (values (if (zerop offset)
+                location
+                (mapcar (lambda (x own-offset)
+                          (+ (round x) (* own-offset (/ (* 0.5 progress) offset))))
+                        location offsets))
+            (- 1 (expt (- 1 progress) 2)))))
+
+(defun jump-height (kind)
+  "Return, how high an actor of KIND jumps, in tiles."
+  (or (cdr (assoc kind +jump-heights+)) +jump-height+))
+
 (defun drawn-location (view actor)
-  "Return, where ACTOR is between the previous and the current step of time."
-  (let ((ratio (/ (pending-seconds (world view)) +seconds-per-step+)))
-    (mapcar (lambda (from to) (+ from (* ratio (- to from))))
-            (previous-location actor) (location actor))))
+  "Return, where ACTOR appears between the previous and the current step of time.
+The second value is, how high it is above the ground, in tiles."
+  (let* ((ratio (/ (pending-seconds (world view)) +seconds-per-step+))
+         (location (mapcar (lambda (from to) (+ from (* ratio (- to from))))
+                           (previous-location actor) (location actor))))
+    (multiple-value-bind (appearance height)
+        (jump location
+              (seconds-to-cross actor (get-tile (playfield (world view))
+                                                (coords actor))))
+      (values appearance (* height (jump-height (kind actor)))))))
 
 (defun actor-center (view actor)
-  "Return x and y of the center of ACTOR, as it is drawn on the map, as values."
+  "Return x and y of the center of ACTOR, as it is drawn on the map, as values.
+The third value is, how high it is above the ground."
   (destructuring-bind (dx dy scale) (gethash actor (poses view) '(0 0 1.0))
     (declare (ignore scale))
-    (destructuring-bind (x y) (drawn-location view actor)
-      (values (+ (* (+ x 0.5) +tile-width+) dx)
-              (+ (* (+ y 0.5) +tile-height+) dy)))))
+    (multiple-value-bind (location height) (drawn-location view actor)
+      (destructuring-bind (x y) location
+        (let ((height (* height +tile-height+)))
+          (values (+ (* (+ x 0.5) +tile-width+) dx)
+                  (- (+ (* (+ y 0.5) +tile-height+) dy) height)
+                  height))))))
 
 (defun moving-actor-under-pointer (view)
   "Return the own moving actor under the mouse-pointer or nil.
@@ -412,7 +470,8 @@ If there are several, it is the one, whose center is the closest."
         (vec (/ (raylib:get-screen-width) 2)
              (/ (raylib:get-screen-height) 2)))
   (setf (raylib:camera2d-target (camera view))
-        (multiple-value-call #'vec (actor-center view actor))))
+        (multiple-value-bind (x y) (actor-center view actor)
+          (vec x y))))
 
 (defun show-next-player (view)
   "Center the map at the first actor of the next player, f.e. to watch a computer."
@@ -822,7 +881,7 @@ the map on a selected one or let the selected ones do something."
                       font-size :black)))
 
 (defun update-pose (view actor dx dy scale)
-  "Let the pose of ACTOR glide towards DX, DY and SCALE and return it.
+  "Let the pose of ACTOR glide towards DX, DY and SCALE.
 So nothing jumps, if actors come to a tile or leave it."
   (let ((pose (gethash actor (poses view)))
         (ratio (- 1 (exp (* -8 (raylib:get-frame-time))))))
@@ -835,22 +894,25 @@ So nothing jumps, if actors come to a tile or leave it."
 (defun player-color (player)
   (apply #'raylib:make-rgba (append (color player) '(255))))
 
-(defun draw-actor (view actor selected-p pose)
-  "Draw ACTOR and return x and y of its upper left corner as values."
-  (destructuring-bind (dx dy scale) pose
-    (destructuring-bind (x y) (drawn-location view actor)
-      (let* ((center-x (+ (* (+ x 0.5) +tile-width+) dx))
-             (center-y (+ (* (+ y 0.5) +tile-height+) dy))
-             (half (* scale +actor-size+ 0.5))
-             (feet-x (round center-x))
-             (feet-y (round (+ center-y (* 0.85 half)))))
-        (when selected-p
-          (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
-                               (raylib:make-rgba 255 190 0 200)))
-        (raylib:draw-texture-ex (texture-of actor)
-                                (vec (- center-x half) (- center-y half))
-                                0.0 (float scale 1.0) :white)
-        (values (- center-x half) (- center-y half))))))
+(defun draw-actor (view actor selected-p)
+  "Draw ACTOR in its pose and return x and y of its upper left corner as values."
+  (multiple-value-bind (center-x center-y height) (actor-center view actor)
+    (let* ((half (* (third (gethash actor (poses view))) +actor-size+ 0.5))
+           (scale (/ half (* +actor-size+ 0.5)))
+           (feet-x (round center-x))
+           ;; the feet, if it stood on the ground
+           (feet-y (round (+ center-y height (* 0.85 half))))
+           (left (- center-x half))
+           (top (- center-y half)))
+      (when selected-p
+        (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
+                             (raylib:make-rgba 255 190 0 200)))
+      (when (plusp height)
+        (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
+                             (raylib:make-rgba 0 0 0 90)))
+      (raylib:draw-texture-ex (texture-of actor) (vec left top)
+                              0.0 (float scale 1.0) :white)
+      (values left top))))
 
 (defun draw-actor-stack (view actors center-dx center-dy scale)
   "Draw ACTORS of the same kind and location as stack of shifted images.
@@ -862,10 +924,8 @@ If there is more than one, their number is shown on the topmost image."
           for shift = (* scale (- (* +actor-stack-step+
                                      (min i (1- +actor-stack-max+)))
                                   middle))
-          for pose = (update-pose view actor
-                                  (+ center-dx shift) (+ center-dy shift)
-                                  scale)
           do
+             (update-pose view actor (+ center-dx shift) (+ center-dy shift) scale)
              (cond
                ((null more)
                 (multiple-value-bind (x y)
@@ -874,13 +934,12 @@ If there is more than one, their number is shown on the topmost image."
                                 (intersection
                                  (nthcdr (1- (min count +actor-stack-max+))
                                          actors)
-                                 (selected-actors view))
-                                pose)
+                                 (selected-actors view)))
                   (when (> count 1)
                     (draw-actor-count count x y scale))))
                ((< i (1- +actor-stack-max+))
-                (draw-actor view actor (member actor (selected-actors view))
-                            pose))))))
+                (draw-actor view actor
+                            (member actor (selected-actors view))))))))
 
 (defun draw-actors-at-location (view actors)
   "Draw ACTORS, which are all at the same location.
@@ -918,7 +977,111 @@ player are stacked."
                  do
                     (draw-actors-at-location view group))))
 
-;;; Symbols at the tiles, where actors are working
+;;; The line from a moving actor to its target
+
+(defun dashes (length shown pattern)
+  "Return a list of the starts and ends of the dashes of a line.
+PATTERN (see +PATH-PATTERN+) is adjusted, so that it fits into LENGTH without a
+rest. Only the dashes on the first part of the line, SHOWN long, are returned."
+  (let ((period (reduce #'+ pattern)))
+    (if (zerop period)
+        (list (list 0 shown))
+        (let ((factor (/ length period (max 1 (round length period)))))
+          (loop for index from 0
+                for part = (* factor (nth (mod index (length pattern)) pattern))
+                for start = 0 then end
+                for end = (+ start part)
+                ;; the last dot would be the first one of the next line
+                while (< start (- shown 0.001))
+                when (evenp index)
+                  collect (list start (min end shown)))))))
+
+(defun path-points (view actor)
+  "Return the positions, ACTOR passes on its way, in tiles, the current one first."
+  (cons (values (drawn-location view actor)) (way actor)))
+
+(defun draw-path-part (view from to factor color)
+  "Draw the line from the center of the tile FROM to the position TO beside it.
+It is FACTOR times as wide as +PATH-WIDTH+.
+It starts at the tile and not at the actor, so the dashes don't move with it."
+  (let* ((zoom (raylib:camera2d-zoom (camera view)))
+         (size (* +tile-width+ zoom))
+         (shown (* size (distance from to)))
+         ;; to the center of the next tile
+         (length (if (some (lambda (a b) (< (abs (- a b)) 0.001)) from to)
+                     size
+                     (* size (sqrt 2.0))))
+         (width (/ (* factor +path-width+) zoom 1.0)))
+    (when (plusp shown)
+      (flet ((place (position)
+               (apply #'vec
+                      (mapcar (lambda (a b)
+                                (* +tile-width+
+                                   (+ a 0.5 (* (/ position shown) (- b a)))))
+                              from to))))
+        (loop for (start end) in (dashes length (min shown length) +path-pattern+)
+              for from = (place start)
+              for to = (place end)
+              do
+                 (raylib:draw-line-ex from to width color)
+                 (raylib:draw-circle-v from (/ width 2) color)
+                 (raylib:draw-circle-v to (/ width 2) color))))))
+
+(defun draw-path-target (view coords color)
+  "Mark the tile at COORDS as target of an actor."
+  (let ((center (apply #'vec (mapcar (lambda (x) (* +tile-width+ (+ x 0.5)))
+                                     coords)))
+        (width (/ +path-width+ (raylib:camera2d-zoom (camera view)))))
+    (loop for radius in '(2.4 2.0 1.2 0.7)
+          for ink in (list :white color :white color)
+          do
+             (raylib:draw-circle-v center (* radius width) ink))))
+
+(defun path-parts (view tiles)
+  "Return a list of the parts of the ways of all own moving actors on TILES.
+Each is a list of its end and its start. Actors on the same way share them."
+  (let ((visible (make-hash-table :test 'equal))
+        (known (make-hash-table :test 'equal))
+        (parts nil))
+    (dolist (tile tiles)
+      (setf (gethash (coords tile) visible) t))
+    (loop for actor in (moving-actors (world view))
+          when (and (way actor) (own-p view actor))
+            do
+               (loop for (from to) on (path-points view actor)
+                     while to
+                     for part = (list to from)
+                     when (and (gethash to visible) (not (gethash part known)))
+                       do
+                          (setf (gethash part known) t)
+                          (push part parts)))
+    parts))
+
+(defun path-targets (view)
+  "Return the coords of the targets of all own moving actors."
+  (remove-duplicates (loop for actor in (moving-actors (world view))
+                           when (and (way actor) (own-p view actor))
+                             collect (first (last (way actor))))
+                     :test #'equal))
+
+(defun draw-paths (view)
+  "Draw the ways of all own moving actors."
+  (when +path-width+
+    (let ((parts (path-parts view (tiles-currently-visible view 1)))
+          (color (if +path-color+
+                     (apply #'raylib:make-rgba (append +path-color+ '(255)))
+                     (player-color (player view)))))
+      ;; with a white border it is visible on every ground
+      (loop for (from to) in parts
+            do
+               (draw-path-part view from to 1.6 :white))
+      (loop for (from to) in parts
+            do
+               (draw-path-part view from to 1 color))
+      (dolist (target (path-targets view))
+        (draw-path-target view target color)))))
+
+;;; Symbols at the tiles, where actors are working or trained
 
 (defparameter +task-symbols+
   '((:search
@@ -930,8 +1093,14 @@ player are stacked."
      (0.42 (-0.45 -0.35) (0.45 -0.35)))
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
-     (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65))))
-  "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork.
+     (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
+    (:train
+     (0.3 (0.0 -0.52) (0.08 -0.44) (0.0 -0.36) (-0.08 -0.44) (0.0 -0.52))
+     (0.18 (-0.5 -0.5) (-0.3 -0.12) (0.3 -0.12) (0.5 -0.5))
+     (0.26 (0.0 -0.12) (0.0 0.25))
+     (0.18 (-0.3 0.72) (0.0 0.2) (0.3 0.72))))
+  "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork, and
+:TRAIN for buildings: somebody doing exercises.
 A line is a list of its thickness and its points. The symbol reaches from -1 to 1
 in both directions.")
 (defparameter +symbol-radius+ 38
@@ -961,29 +1130,37 @@ It swings, as somebody is working."
                         (when (> (length points) 2)
                           (raylib:draw-circle-v to (/ thick 2) :black)))))))
 
+(defun tile-symbols (view tile)
+  "Return a list of the symbols to show at TILE: the name and the player.
+There is one for each task and player and one, if its building is training."
+  (let ((building (overlay tile)))
+    (append (when (and building (queue building))
+              (list (list :train (owner building))))
+            (remove-duplicates
+             (loop for actor in (get-actors (world view) (coords tile))
+                   when (eq (status actor) :working)
+                     collect (list (first (task actor)) (owner actor)))
+             :test #'equal :from-end t))))
+
 (defun draw-tasks (view)
-  "Draw symbols in the upper right corner of the tiles, where actors are working.
-There is one for each task and player."
+  "Draw symbols in the upper right corner of the tiles, where somebody is working
+or trained."
   (let ((radius (min (/ +tile-width+ 4)
                      (max +symbol-radius+
                           (/ +symbol-pixels+
                              (raylib:camera2d-zoom (camera view)))))))
-    (loop for actors in (actors-currently-visible view)
-          for working = (remove :working actors :key #'status :test-not #'eq)
+    (loop for tile in (tiles-currently-visible view)
+          for (x y) = (coords tile)
           do
-             (loop for (actor) in (group-by (lambda (actor)
-                                              (list (first (task actor))
-                                                    (owner actor)))
-                                            working)
-                   for (x y) = (coords actor)
+             (loop for (name player) in (tile-symbols view tile)
                    for i from 0
                    do
-                      (draw-task-symbol (first (task actor))
+                      (draw-task-symbol name
                                         (- (* (1+ x) +tile-width+) 6
                                            (* radius (1+ (* 2 i))))
                                         (+ (* y +tile-height+) 6 radius)
                                         radius
-                                        (player-color (owner actor)))))))
+                                        (player-color player))))))
 
 ;;; The frame to select the target of an action
 
@@ -1063,19 +1240,39 @@ A building to build is already shown palely."
   '((:search . "searching") (:build . "building") (:harvest . "harvesting"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
-(defun activity-text (actor)
+(defun harvest-text (world actor)
+  "Return, what ACTOR is harvesting, f.e. \"harvesting stone, gold\"."
+  (format nil "~A~@[ ~{~(~A~)~^, ~}~]"
+          (cdr (assoc :harvest +activities+))
+          (loop for (resource) on (harvest-rates (owner actor)
+                                                 (get-tile (playfield world)
+                                                           (second (task actor))))
+                  by #'cddr
+                collect resource)))
+
+(defun activity-text (world actor)
   "Return, what ACTOR is doing, f.e. \"building 6 s\"."
   (cond
     ((way actor) "moving")
+    ((eq (first (task actor)) :harvest)
+     (harvest-text world actor))
     ((task actor)
      (format nil "~A~[~:; ~:*~D s~]"
              (cdr (assoc (first (task actor)) +activities+))
              (ceiling (task-seconds actor))))
     (t "idle")))
 
-(defun actor-text (actor)
-  "Return the kind of ACTOR and what it is doing, f.e. \"Farmer (harvesting)\"."
-  (format nil "~A (~A)" (kind-name (kind actor)) (activity-text actor)))
+(defun actor-text (world actor)
+  "Return the kind of ACTOR and what it is doing, f.e. \"Farmer (idle)\"."
+  (format nil "~A (~A)" (kind-name (kind actor)) (activity-text world actor)))
+
+(defun fitting-actor-text (world actor width)
+  "Return the text for ACTOR, without its kind, if it is wider than WIDTH.
+Its image shows the kind anyway."
+  (let ((text (actor-text world actor)))
+    (if (<= (raylib:measure-text text +menu-font-size+) width)
+        text
+        (string-upcase (activity-text world actor) :end 1))))
 
 (defun building-text (world building)
   "Return the kind of BUILDING and its state, f.e. \"Sawmill 65% paused\"."
@@ -1288,7 +1485,10 @@ If there is a PROBLEM, it is shown as not possible."
         (loop for actor in actors
               for row-y from inner-y by +actor-row-height+
               do
-                 (draw-row (texture-of actor) +actor-size+ (actor-text actor)
+                 (draw-row (texture-of actor) +actor-size+
+                           (fitting-actor-text (world view) actor
+                                               (- width +actor-row-height+ 10
+                                                  (* 2 +menu-padding+)))
                            inner-x row-y))
         (draw-hidden-number actors hidden inner-x inner-y)
         (when (selected-building view)
@@ -1305,7 +1505,7 @@ If there is a PROBLEM, it is shown as not possible."
              (count-if (lambda (actor) (own-p view actor))
                        (standing-actors (world view)
                                         (coords (popup-tile view))))))
-    (actor (actor-text entry))
+    (actor (actor-text (world view) entry))
     (building
      (format nil "~A (~:[idle~;training~])" (kind-name (kind entry))
              (queue entry)))))
@@ -1388,6 +1588,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
                    :width +tile-width+
                    :height +tile-height+)
                   5.0 :red)))
+      (draw-paths view)
       (draw-actors view)
       (draw-tasks view)
       (when (target-tile view)

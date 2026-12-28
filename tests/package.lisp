@@ -46,5 +46,9 @@
                 #:click-tile #:click-popup
                 #:click-action #:click-target #:current-action
                 #:action-problem #:action-text
+                #:jump #:jump-height #:+jump-seconds+ #:drawn-location
+                #:actor-center
+                #:dashes #:path-points #:path-parts #:path-targets
+                #:tile-symbols
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text))
