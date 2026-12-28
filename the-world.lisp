@@ -8,6 +8,8 @@
            :documentation "Id -> actor, all actors of the world.")
    (buildings :initform nil :accessor buildings
               :documentation "All buildings of the players.")
+   (computers :initform nil :accessor computers
+              :documentation "The computer players, see computer.lisp.")
    (last-id :initform 0 :accessor last-id
             :documentation "The id given to an actor most recently.")
    (moving-actors :initform nil :accessor moving-actors
@@ -17,12 +19,14 @@
   (:documentation "The state of the game. What a player sees of it and has selected,
 is not part of it, see the class view."))
 
-(defun spacious-p (world actor size)
-  "Return true, if ACTOR is able to reach at least SIZE tiles."
+(defun reachable-coords (world actor &optional limit)
+  "Return a hash-table with the coords, ACTOR is able to reach, as keys.
+Stop, if there are at least LIMIT."
   (let ((seen (make-hash-table :test 'equal))
         (open (list (coords actor))))
     (setf (gethash (coords actor) seen) t)
-    (loop while (and open (< (hash-table-count seen) size))
+    (loop while (and open
+                     (or (null limit) (< (hash-table-count seen) limit)))
           for (x y) = (pop open)
           do
              (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
@@ -32,7 +36,11 @@ is not part of it, see the class view."))
                      do
                         (setf (gethash next seen) t)
                         (push next open)))
-    (>= (hash-table-count seen) size)))
+    seen))
+
+(defun spacious-p (world actor size)
+  "Return true, if ACTOR is able to reach at least SIZE tiles."
+  (>= (hash-table-count (reachable-coords world actor size)) size))
 
 (defun find-start (world kind)
   "Return coords, where a player can start with an actor of KIND.
@@ -96,6 +104,7 @@ MIN is expected to be less than or equal to MAX."
 
 (defun step-world (world)
   "Advance WORLD for one step of time."
+  (advance-computers world +seconds-per-step+)
   (advance-actors world +seconds-per-step+)
   (advance-tasks world +seconds-per-step+)
   (advance-buildings world +seconds-per-step+)

@@ -22,6 +22,8 @@
 
 (defclass view ()
   ((world :initarg :world :accessor world)
+   (shown-player :initarg :player :accessor shown-player
+                 :documentation "The player, at whom the map was centered last.")
    (player :initarg :player :accessor player
            :documentation "The player in front of the screen.")
    (camera :initform (make-camera) :initarg :camera :accessor camera)
@@ -426,6 +428,16 @@ If there are several, it is the one, whose center is the closest."
   (setf (raylib:camera2d-target (camera view))
         (multiple-value-call #'vec (actor-center view actor))))
 
+(defun show-next-player (view)
+  "Center the map at the first actor of the next player, f.e. to watch a computer."
+  (let* ((players (players (world view)))
+         (next (or (second (member (shown-player view) players))
+                   (first players)))
+         (actor (first (player-actors (world view) next))))
+    (setf (shown-player view) next)
+    (when actor
+      (center-map view actor))))
+
 (defun own-p (view actor)
   "Return true, if ACTOR belongs to the player in front of the screen."
   (eq (owner actor) (player view)))
@@ -576,6 +588,8 @@ center the map on a selected one."
        (action-at-pointer view '(:build :farm)))
       (:key-h
        (action-at-pointer view '(:harvest)))
+      (:key-c
+       (show-next-player view))
       (:key-t
        (print
         (mapcar (lambda (x)
@@ -1121,6 +1135,10 @@ a box describing the selected tile and one with the selected actors."
            (view (make-instance 'view :world world
                                       :player (first (players world)))))
       (setf +last-world+ world)
+      ;; all others are controlled by the computer
+      (loop for player in (rest (players world))
+            do
+               (add-computer world player))
       ;; start at the first actor of the player
       (center-map view (loop for actor being the hash-values of (actors world)
                              when (own-p view actor)
