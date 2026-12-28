@@ -12,7 +12,9 @@
                 :depends-on ("packages" "map-generation" "resources"))
                (:file "players" :depends-on ("packages" "resources"))
                (:file "actors" :depends-on ("packages" "map" "players"))
-               (:file "load-assets" :depends-on ("packages" "map" "players" "actors"))
+               (:file "sights" :depends-on ("packages"))
+               (:file "load-assets"
+                :depends-on ("packages" "map" "players" "actors" "sights"))
                (:file "the-world" :depends-on ("packages" "map" "actors"))
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
@@ -35,7 +37,7 @@
                              "the-world" "movement" "buildings" "attacks"
                              "tasks" "economy" "orders"))
                (:file "gui"
-                :depends-on ("packages" "load-assets" "map" "actors" "the-world"
+                :depends-on ("packages" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
                              "orders" "computer"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
@@ -57,6 +59,7 @@
                (:file "attacks")
                (:file "world")
                (:file "computer")
+               (:file "sights" :depends-on ("package" "helpers"))
                (:file "gui"))
   :perform (asdf:test-op (operation system)
              (uiop:symbol-call :parachute :test :the-world-tests)))

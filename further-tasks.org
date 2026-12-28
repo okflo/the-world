@@ -29,12 +29,23 @@ farmer the action to build wizard towers.
 
 Wizard towers can train wizards.
 
-** TODO add further eye candy per tile
+** DONE add further eye candy per tile
+CLOSED: [2026-12-28 Mon]
 - rarely at water show for some seconds a seamonster.
 - in the hills, shortly foxes or wolves glimse from behind the hills.
 - randomly in some mountains you see eagles
 - meadows show rabbits, sheeps
 - in the woods, wolves are glimpsing.
+
+** DONE minimap
+CLOSED: [2026-12-28 Mon]
+for orientation, show a minimap in the right upper corner of whole
+map, with the actors of the player as dots.
+
+** DONE also eyecandy for the swamp
+CLOSED: [2026-12-28 Mon]
+add toads that glimpse in the swamps.
+
 
 * bugs
 ** DONE farmer at plain tile

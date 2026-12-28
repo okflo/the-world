@@ -46,6 +46,9 @@
                 #:add-computer #:think #:land #:player-actors #:player-buildings
                 #:missing-buildings #:think-of-producing #:saved-for-building #:leaves-savings-p #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
+                ;; sights
+                #:+sights+ #:+sight-images+ #:chance-number #:current-sight
+                #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
@@ -56,7 +59,8 @@
                 #:actor-center
                 #:dashes #:path-points #:path-parts #:path-targets
                 #:tile-symbols #:+ripples+ #:+ripple-tiles+ #:+rippling-kinds+ #:ripple-source
-                #:ripple-source-area #:gold-found-p #:+gold-curl+ #:mirrored-curl
+                #:ripple-source-area #:minimap-position #:minimap-dots #:+minimap-size+
+                #:+minimap-colors+ #:gold-found-p #:+gold-curl+ #:mirrored-curl
                 #:order-search #:area-start #:target-texts
                 #:actions #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position

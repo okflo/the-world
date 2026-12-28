@@ -97,6 +97,10 @@ nil, if it is closed.")
 or actors are selected, but not both.")
    (actors-menu-open-p :initform nil :accessor actors-menu-open-p
                        :documentation "True, if the actors-menu is unfolded.")
+   (minimap-texture :initform nil :accessor minimap-texture
+                    :documentation "The painted ground of the minimap or nil.")
+   (minimap-time :initform 0 :accessor minimap-time
+                 :documentation "Time, when it has to be painted again.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -185,7 +189,54 @@ So the waves pass from one tile to the next without an edge."
     (values (* +tile-width+ (mod x +ripple-tiles+))
             (* +tile-height+ (mod y +ripple-tiles+)))))
 
-(defun draw-water (tiles)
+;;; Animals, see sights.lisp
+
+(defun visible-sight (view tile time)
+  "Return the values of CURRENT-SIGHT for TILE at TIME.
+Animals are shy, so there are none near buildings and actors."
+  (when (and (>= (raylib:camera2d-zoom (camera view)) +sight-zoom+)
+             (null (overlay tile))
+             (null (get-actors (world view) (coords tile))))
+    (current-sight (kind tile) (coords tile) time)))
+
+(defun draw-sight (view tile)
+  "Draw the animals to see at TILE."
+  (multiple-value-bind (sight passed seed)
+      (visible-sight view tile (raylib:get-time))
+    (let ((motion (getf (rest sight) :motion))
+          (size (getf (rest sight) :size))
+          (left (* (first (coords tile)) +tile-width+))
+          (top (* (second (coords tile)) +tile-height+)))
+      ;; what surfaces belongs to the water
+      (when (and sight (not (eq motion :surface)))
+        (loop for (image x y visible mirrored-p part)
+                in (sight-poses motion sight passed seed)
+              for shown = (or part 1)
+              do
+                 (raylib:draw-texture-pro
+                  (find-texture image +sight-textures+)
+                  (raylib:make-rectangle :x 0 :y 0 :width (if mirrored-p -64 64)
+                                         :height (* 64 shown))
+                  (raylib:make-rectangle :x (+ left x (/ size -2))
+                                         :y (+ top y (* shown (/ size -2)))
+                                         :width size :height (* shown size))
+                  (vec 0 0) 0.0
+                  (raylib:make-rgba 255 255 255 (round (* 255 visible)))))
+        (when (eq motion :peek)
+          (raylib:draw-texture (find-texture (kind tile) +front-textures+)
+                               left top :white))))))
+
+(defun water-textures (view tile time)
+  "Return a list of the textures to draw at TILE, a water, and how visible they are.
+Sometimes, something surfaces there."
+  (cons (list (texture-of tile) 1)
+        (multiple-value-bind (sight passed seed) (visible-sight view tile time)
+          (when (eq (getf (rest sight) :motion) :surface)
+            (loop for (kind nil nil visible)
+                    in (sight-poses :surface sight passed seed)
+                  collect (list (find-texture kind +tile-textures+) visible))))))
+
+(defun draw-water (view tiles)
   "Draw those of TILES, that ripple."
   (set-ripple-time (raylib:get-time))
   (raylib:with-shader-mode (+ripple-shader+)
@@ -197,17 +248,23 @@ So the waves pass from one tile to the next without an edge."
                         (raylib:make-rectangle :x x :y y
                                                :width +tile-width+
                                                :height +tile-height+)))
-                 (raylib:draw-texture-pro
-                  (texture-of tile) (area source-x source-y)
-                  (area (* x +tile-width+) (* y +tile-height+))
-                  (vec 0 0) 0.0 :white))))))
+                 (loop for (texture visible)
+                         in (water-textures view tile (raylib:get-time))
+                       do
+                          (raylib:draw-texture-pro
+                           texture (area source-x source-y)
+                           (area (* x +tile-width+) (* y +tile-height+))
+                           (vec 0 0) 0.0
+                           (raylib:make-rgba 255 255 255
+                                             (round (* 255 visible))))))))))
 
 (defun repaint-tile (view tile)
-  "Draw TILE and its building. Water is already there, see DRAW-WATER."
+  "Draw TILE and its animals or building. Water is already there, see DRAW-WATER."
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
     (unless (rippling-p tile)
-      (raylib:draw-texture (texture-of tile) x y :white))
+      (raylib:draw-texture (texture-of tile) x y :white)
+      (draw-sight view tile))
     (when (overlay tile)
       (draw-building view (overlay tile) x y))))
 
@@ -353,9 +410,115 @@ Moving actors may reach into the window from the tiles around."
   (and (actors-menu-open-p view)
        (multiple-value-call #'mouse-over-area-p (actors-menu-area))))
 
+;;; The minimap: the whole map in the upper right corner
+
+(defparameter +minimap-size+ 200
+  "Width of the minimap in pixels, or its height, if the map is higher than wide.")
+(defparameter +minimap-dot+ 3
+  "Radius of the dots for the actors.")
+(defparameter +minimap-seconds+ 2
+  "The ground of the minimap is painted again every that many seconds.")
+(defparameter +minimap-colors+
+  '((:water 190 212 224) (:seamonster 190 212 224) (:mountain 90 90 90)
+    (:hills 165 165 160) (:desert 240 226 180) (:light-wood 176 200 160)
+    (:dense-wood 120 155 110) (:meadow 226 236 208) (:stoney-plain 208 206 200)
+    (:swamp 160 170 140) (:village 200 150 120) (:city 170 110 90))
+  "Kind of tile -> its color (red, green, blue) on the minimap, white if missing.")
+
+(defun minimap-scale (view)
+  "Return the width of a tile on the minimap in pixels."
+  (/ +minimap-size+ (reduce #'max (size (playfield (world view))))))
+
+(defun minimap-area (view)
+  "Return x, y, width and height of the minimap as values."
+  (destructuring-bind (width height)
+      (mapcar (lambda (length) (floor (* length (minimap-scale view))))
+              (size (playfield (world view))))
+    (values (- (raylib:get-screen-width) +menu-margin+ width)
+            +menu-margin+ width height)))
+
+(defun minimap-position (view x y)
+  "Return, where the position X, Y in tiles is on the minimap, seen from its corner."
+  (flet ((place (value length)
+           (* (clamp value 0 length) (minimap-scale view))))
+    (destructuring-bind (width height) (size (playfield (world view)))
+      (list (place x width) (place y height)))))
+
+(defun minimap-dots (view)
+  "Return the positions on the minimap for all actors of the player."
+  (loop for actor being the hash-values of (actors (world view))
+        when (own-p view actor)
+          collect (destructuring-bind (x y) (location actor)
+                    (minimap-position view (+ x 0.5) (+ y 0.5)))))
+
+(defun mouse-over-minimap-p (view)
+  (multiple-value-call #'mouse-over-area-p (minimap-area view)))
+
+(defun click-minimap (view x y)
+  "Center the map at X, Y on the minimap, seen from its corner."
+  (let ((scale (minimap-scale view)))
+    (center-map-at view
+                   (* (/ x scale) +tile-width+)
+                   (* (/ y scale) +tile-height+))))
+
+(defun paint-minimap (view)
+  "Paint the ground of the minimap, one pixel for each tile."
+  (let ((field (field (playfield (world view)))))
+    (destructuring-bind (width height) (array-dimensions field)
+      (unless (minimap-texture view)
+        (let ((image (raylib:gen-image-color width height :white)))
+          (setf (minimap-texture view) (raylib:load-texture-from-image image))
+          (raylib:unload-image image)))
+      (cffi:with-foreign-object (pixels :unsigned-char (* 4 width height))
+        (dotimes (y height)
+          (dotimes (x width)
+            (loop with index = (* 4 (+ x (* y width)))
+                  for value in (append (or (rest (assoc (kind (aref field x y))
+                                                        +minimap-colors+))
+                                           '(255 255 255))
+                                       '(255))
+                  for offset from index
+                  do
+                     (setf (cffi:mem-ref pixels :unsigned-char offset) value))))
+        (raylib:update-texture (minimap-texture view) pixels)))))
+
+(defun draw-minimap (view)
+  "Draw the whole map with the player's actors and a frame around the visible part."
+  (let ((time (raylib:get-time)))
+    (when (>= time (minimap-time view))
+      (paint-minimap view)
+      (setf (minimap-time view) (+ time +minimap-seconds+))))
+  (multiple-value-bind (left top width height) (minimap-area view)
+    (raylib:draw-texture-ex (minimap-texture view) (vec left top) 0.0
+                            (float (minimap-scale view) 1.0) :white)
+    (flet ((corner (x y)
+             (let ((position (raylib:get-screen-to-world-2d (vec x y)
+                                                            (camera view))))
+               (minimap-position view
+                                 (/ (vx position) +tile-width+)
+                                 (/ (vy position) +tile-height+)))))
+      (destructuring-bind ((x1 y1) (x2 y2))
+          (list (corner 0 0)
+                (corner (raylib:get-screen-width) (raylib:get-screen-height)))
+        (raylib:draw-rectangle-lines-ex
+         (raylib:make-rectangle :x (+ left x1) :y (+ top y1)
+                                :width (- x2 x1) :height (- y2 y1))
+         2.0 :red)))
+    (loop for (x y) in (minimap-dots view)
+          for position = (vec (+ left x) (+ top y))
+          do
+             (raylib:draw-circle-v position (+ 1.0 +minimap-dot+) :white)
+             (raylib:draw-circle-v position (float +minimap-dot+ 1.0)
+                                   (player-color (player view))))
+    (raylib:draw-rectangle-lines-ex
+     (raylib:make-rectangle :x (- left 2) :y (- top 2)
+                            :width (+ width 4) :height (+ height 4))
+     2.0 :darkgray)))
+
 (defun mouse-over-menu-p (view)
   "Return true, if the mouse-pointer is over a part of the GUI beyond the map."
   (or (multiple-value-call #'mouse-over-area-p (menu-area))
+      (mouse-over-minimap-p view)
       (mouse-over-actors-menu-p view)
       (mouse-over-popup-p view)))
 
@@ -653,14 +816,18 @@ If there are several, it is the one, whose center is the closest."
                            closest-distance (+ dx dy))))))
     closest))
 
-(defun center-map (view actor)
-  "Move the map, so that ACTOR is in the center of the window."
+(defun center-map-at (view x y)
+  "Move the map, so that X, Y on the map is in the center of the window."
   (setf (raylib:camera2d-offset (camera view))
         (vec (/ (raylib:get-screen-width) 2)
              (/ (raylib:get-screen-height) 2)))
   (setf (raylib:camera2d-target (camera view))
-        (multiple-value-bind (x y) (actor-center view actor)
-          (vec x y))))
+        (vec x y)))
+
+(defun center-map (view actor)
+  "Move the map, so that ACTOR is in the center of the window."
+  (multiple-value-bind (x y) (actor-center view actor)
+    (center-map-at view x y)))
 
 (defun show-next-player (view)
   "Center the map at the first actor of the next player, f.e. to watch a computer."
@@ -995,7 +1162,8 @@ Otherwise it stays chosen, so another tile can be clicked."
 
 (defun handle-menu-click (view)
   "Fold or unfold the actors-menu, place an actor, select one in the popup, center
-the map on a selected one or let the selected ones do something."
+the map on a selected one or the clicked place of the minimap, or let the selected
+ones do something."
   (let ((kind (actor-under-pointer view))
         (entry (popup-entry-under-pointer view))
         (selected-actor (selection-box-actor-under-pointer view))
@@ -1005,6 +1173,10 @@ the map on a selected one or let the selected ones do something."
       ((mouse-over-popup-p view)
        (when entry
          (click-popup view entry (shift-down-p))))
+      ((mouse-over-minimap-p view)
+       (multiple-value-bind (x y) (minimap-area view)
+         (let ((mouse (raylib:get-mouse-position)))
+           (click-minimap view (- (vx mouse) x) (- (vy mouse) y)))))
       (kind
        (place-actor-on-selected-tile view kind))
       ((mouse-over-actors-menu-header-p)
@@ -2055,7 +2227,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (raylib:with-drawing
     (raylib:clear-background :lightgray)
     (raylib:with-mode-2d ((camera view))
-      (draw-water (tiles-currently-visible view))
+      (draw-water view (tiles-currently-visible view))
       (loop for i in (tiles-currently-visible view)
             do
                (repaint-tile view i)
@@ -2075,6 +2247,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
       (when (target-tile view)
         (draw-target-frame view (current-action view) (target-tile view))))
     (draw-compass)
+    (draw-minimap view)
     (when (target-tile view)
       (draw-target-label view (current-action view) (target-tile view)))
     (draw-menu view)
@@ -2102,4 +2275,6 @@ a box describing the tile under the mouse-pointer and one with the selection."
                (handle-input view)
                (advance-world world (raylib:get-frame-time))
                (handle-drawing view))
+      (when (minimap-texture view)
+        (raylib:unload-texture (minimap-texture view)))
       (unload-sheets))))

@@ -661,3 +661,22 @@
       (finished-building world player kind 0 1))
     (push :gold (harvested player))
     (true (member '(:build :wizards-tower) (actions view) :test #'equal))))
+
+(define-test minimap
+  :parent gui
+  ;; 4 tiles wide, so each is a quarter of the minimap
+  (let* ((world (draw-world "...." "...."))
+         (view (make-view world))
+         (tile (/ +minimap-size+ 4)))
+    (place-actor world (anna world) :farmer '(0 0))
+    (place-actor world (anna world) :orc '(3 1))
+    (place-actor world (bert world) :orc '(2 0))
+    (is equal (list (list (* 0.5 tile) (* 0.5 tile))
+                    (list (* 3.5 tile) (* 1.5 tile)))
+        (sort (minimap-dots view) #'< :key #'first)
+        "The others aren't shown")
+    (is equal (list 0 (* 2 tile)) (minimap-position view -5 9)
+        "Never outside of the minimap")
+    (loop for (kind) in +minimap-colors+
+          do
+             (true (assoc kind +tiles+)))))

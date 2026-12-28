@@ -16,6 +16,10 @@
   "List of the kind of actor and the color of its owner or nil -> texture.")
 (defparameter +overlay-textures+ (make-hash-table :test 'equal)
   "List of the kind of overlay and the color of its owner or nil -> texture.")
+(defparameter +sight-textures+ (make-hash-table)
+  "Image of +SIGHT-IMAGES+ -> texture.")
+(defparameter +front-textures+ (make-hash-table)
+  "Kind of tile -> texture with only the hills or trees, without the ground.")
 (defparameter +compass+ nil)
 
 (defparameter +ink+ '(203 55 60)
@@ -71,6 +75,85 @@ are COLORS, the keys are lists of kind and color (nil for the original one)."
                               (load-colored-texture img width color)))
                (raylib:unload-image img)))
     (raylib:unload-image sheet)))
+
+;;; Animals peek out from behind hills and trees. So these are needed without the
+;;; ground, to draw them once more in front of the animals.
+
+(defparameter +ground-size+ 10000
+  "White areas with at least that many pixels are the ground of a tile.")
+
+(defun white-area (white-p start)
+  "Return a list of the indices connected with START in WHITE-P, a square given as
+vector. They are set to nil there."
+  (let ((width (isqrt (length white-p)))
+        (open (list start))
+        (area nil))
+    (setf (aref white-p start) nil)
+    (loop while open
+          for index = (pop open)
+          for (y x) = (multiple-value-list (floor index width))
+          do
+             (push index area)
+             (loop for (next inside-p) in (list (list (1- index) (plusp x))
+                                                (list (1+ index) (< x (1- width)))
+                                                (list (- index width) (plusp y))
+                                                (list (+ index width)
+                                                      (< y (1- width))))
+                   when (and inside-p (aref white-p next))
+                     do
+                        (setf (aref white-p next) nil)
+                        (push next open)))
+    area))
+
+(defun ground-pixels (white-p &optional (size +ground-size+))
+  "Return a list of the indices of all areas in WHITE-P with at least SIZE pixels."
+  (loop with white-p = (copy-seq white-p)
+        for start from 0 below (length white-p)
+        when (aref white-p start)
+          append (let ((area (white-area white-p start)))
+                   (when (>= (length area) size)
+                     area))))
+
+(defun load-front-texture (image width)
+  "Return a texture of IMAGE, WIDTH wide and high, with a transparent ground."
+  (let* ((pixels (raylib:load-image-colors image))
+         (number (* width width))
+         (white-p (make-array number))
+         ;; the image itself may be of a format without transparency
+         (empty (raylib:gen-image-color width width :blank))
+         (texture (raylib:load-texture-from-image empty)))
+    (dotimes (i number)
+      (setf (aref white-p i) (> (cffi:mem-ref pixels :unsigned-char (* 4 i)) 127)))
+    (dolist (i (ground-pixels white-p))
+      (setf (cffi:mem-ref pixels :unsigned-char (+ 3 (* 4 i))) 0))
+    (raylib:update-texture texture pixels)
+    (raylib:unload-image-colors pixels)
+    (raylib:unload-image empty)
+    texture))
+
+(defun load-front-textures ()
+  "Load the ones for all kinds of tiles, where animals peek out."
+  (let ((sheet (raylib:load-image (assets-file "tileset.png"))))
+    (loop for (kind) in +tiles+
+          for x from 0 by 256
+          when (find :peek (rest (assoc kind +sights+))
+                     :key (lambda (sight) (getf (rest sight) :motion)))
+            do
+               (let ((image (raylib:image-from-image
+                             sheet
+                             (raylib:make-rectangle :x x :y 0.0
+                                                    :width 256 :height 256))))
+                 (setf (gethash kind +front-textures+)
+                       (load-front-texture image 256))
+                 (raylib:unload-image image)))
+    (raylib:unload-image sheet)))
+
+(defun load-sights ()
+  (load-sheet +sight-textures+ +sight-images+ "sights_sheet.png" 64)
+  (loop for texture being the hash-values of +sight-textures+
+        do
+           (raylib:set-texture-filter texture 1)) ; bilinear
+  (load-front-textures))
 
 ;;; Water ripples: a shader (a small program for the graphics card) moves each
 ;;; pixel of its texture a bit by a sum of waves.
@@ -145,6 +228,7 @@ void main()
   (load-sheet +overlay-textures+ +overlays+ "overlays_sheet.png" 256
               +player-colors+)
   (load-ripples)
+  (load-sights)
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
@@ -158,6 +242,8 @@ void main()
   (unload-sheet +tile-textures+)
   (unload-sheet +actor-textures+)
   (unload-sheet +overlay-textures+)
+  (unload-sheet +sight-textures+)
+  (unload-sheet +front-textures+)
   (raylib:unload-texture +compass+)
   (setf +compass+ nil))
 
