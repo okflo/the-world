@@ -65,9 +65,10 @@
               :beside (:sea)
               :admits (:sea)
               :trains (:ship :paper-ship))
-    (:defense-tower :cost (:wood 100 :stone 150) :seconds 35 :life 1200
+    (:defence-tower :cost (:wood 100 :stone 150) :seconds 35 :life 1200
                     :ground (:meadow :hills :desert :stoney-plain)
                     :needs (:barracks)
+                    :sight 7
                     :attacks (:catapult :ballista)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
@@ -79,6 +80,7 @@
           and resources, that have been harvested at least once.
 :ADMITS   list like :BESIDE: the owner's actors, that can move there, can enter
           the tile of the finished building as well.
+:SIGHT    how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
 :ATTACKS  list of names of +ATTACKS+, the finished building uses all of them by
           itself against hostile actors in reach.
 :TRAINS   list of the kinds of actors, that can be trained there.
@@ -95,7 +97,9 @@
 
 (defclass mortal (world-object)
   ((life :accessor life
-         :documentation "How much it still endures, see attacks.lisp."))
+         :documentation "How much it still endures, see attacks.lisp.")
+   (seen-from :initform nil :accessor seen-from
+              :documentation "Coords, where it has looked around last."))
   (:documentation "Something, that can be attacked."))
 
 (defclass building (mortal)

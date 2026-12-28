@@ -8,6 +8,8 @@
   (:import-from :parachute
                 #:define-test #:true #:false #:is #:isnt #:fail)
   (:import-from :the-world
+                ;; features
+                #:+features+ #:feature-p
                 ;; resources
                 #:+resources+ #:+hidden-resources+ #:resource #:resources
                 #:affordable-p #:pay #:vary-resources
@@ -28,12 +30,16 @@
                 ;; movement
                 #:+directions+ #:distance #:accessible-p #:legal-step-p
                 #:find-way #:send-actors #:advance-actors
+                ;; exploring
+                #:+sight-distance+ #:sight #:explore #:explored-p
+                #:explored-number
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
-                #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:known-resource
+                #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
+                #:+repair-rate+ #:known-resource
                 #:searched-p #:searched #:area-coords #:searchable-coords
                 ;; economy
-                #:harvest-rates #:product #:product-problem #:current-product #:workers #:paused-p #:exhausted-p
+                #:harvest-rates #:product #:actor-product #:products-in-work #:product-problem #:current-product #:workers #:paused-p #:exhausted-p
                 ;; attacks
                 #:+attacks+ #:+alert-distance+ #:+healing-rate+ #:+shot-rest+
                 #:attack-property #:attacks #:warrior-p #:life #:max-life
@@ -44,7 +50,7 @@
                 ;; computer
                 #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
                 #:add-computer #:think #:land #:player-actors #:player-buildings
-                #:missing-buildings #:think-of-producing #:saved-for-building #:leaves-savings-p #:warriors
+                #:missing-buildings #:think-of-producing #:think-of-repairing #:saved-for-building #:leaves-savings-p #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
@@ -59,10 +65,10 @@
                 #:actor-center
                 #:dashes #:path-points #:path-parts #:path-targets
                 #:tile-symbols #:+ripples+ #:+ripple-tiles+ #:+rippling-kinds+ #:ripple-source
-                #:ripple-source-area #:minimap-position #:minimap-dots #:+minimap-size+
+                #:ripple-source-area #:seen-p #:clear-fog #:fog #:minimap-color #:minimap-position #:minimap-dots #:+minimap-size+
                 #:+minimap-colors+ #:gold-found-p #:+gold-curl+ #:mirrored-curl
                 #:order-search #:area-start #:target-texts
-                #:actions #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
+                #:actions #:build-actions #:build-menu-open-p #:button-rows #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text #:health-text

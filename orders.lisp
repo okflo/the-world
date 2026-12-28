@@ -56,9 +56,20 @@ at COORDS or in the whole area between COORDS and the opposite CORNER."
             (search-area world actors area))))))
 
 (defmethod perform-order (world player (name (eql :harvest)) &rest arguments)
-  "(:harvest ids coords) Let the own actors with IDS harvest at COORDS."
+  "(:harvest ids coords &optional resource) Let the own actors with IDS harvest at
+COORDS: RESOURCE or, without it, what is chosen for the building."
+  (destructuring-bind (ids coords &optional resource) arguments
+    (let ((tile (get-tile (playfield world) coords)))
+      (cond
+        ((null resource)
+         (order-task world player ids :harvest coords))
+        ((and tile (not (product-problem player tile resource)))
+         (order-task world player ids :harvest coords resource))))))
+
+(defmethod perform-order (world player (name (eql :repair)) &rest arguments)
+  "(:repair ids coords) Let the own actors with IDS repair the building at COORDS."
   (destructuring-bind (ids coords) arguments
-    (order-task world player ids :harvest coords)))
+    (order-task world player ids :repair coords)))
 
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
   "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
@@ -92,20 +103,21 @@ of their attacks. For a healing spell, TARGET is an own actor."
         t))))
 
 (defmethod perform-order (world player (name (eql :produce)) &rest arguments)
-  "(:produce coords resource) Harvest RESOURCE in the own building at COORDS."
+  "(:produce coords resource) Let all harvest RESOURCE in the own building at COORDS."
   (destructuring-bind (coords resource) arguments
     (let ((tile (get-tile (playfield world) coords)))
       (when (and tile (not (product-problem player tile resource)))
-        (setf (product (overlay tile)) resource)
+        (choose-product world (overlay tile) resource)
         t))))
 
-;;; The following orders are for trying things out. They have to be restricted,
-;;; as soon as there are real opponents.
+;;; The following orders are for trying things out. They are only possible, if the
+;;; feature :TESTING is on.
 
 (defmethod perform-order (world player (name (eql :place-actor)) &rest arguments)
   "(:place-actor kind coords) Create an actor of KIND at COORDS."
   (destructuring-bind (kind coords) arguments
-    (when (and (assoc kind +actors+)
+    (when (and (feature-p :testing)
+               (assoc kind +actors+)
                (get-tile (playfield world) coords))
       (place-actor world player kind coords)
       t)))
@@ -114,6 +126,6 @@ of their attacks. For a healing spell, TARGET is an own actor."
   "(:change-tile kind coords) Change the tile at COORDS to KIND."
   (destructuring-bind (kind coords) arguments
     (let ((tile (get-tile (playfield world) coords)))
-      (when (and tile (assoc kind +tiles+))
+      (when (and (feature-p :testing) tile (assoc kind +tiles+))
         (change-tile tile kind)
         t))))

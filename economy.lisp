@@ -7,7 +7,8 @@
   (/ (* rate seconds) 60.0))
 
 ;;; :harvest - move resources from the tile to the player, until there is nothing
-;;; left. It is only possible in a suitable building.
+;;; left. It is only possible in a suitable building. Its argument is optional: the
+;;; resource, the actor has to harvest there.
 
 (defun harvestable-kinds (building)
   "Return the kinds of resources, that can be harvested in BUILDING."
@@ -41,10 +42,13 @@ It is the chosen one. If there is nothing left of it, it is the first other one.
       (find-if-not (lambda (resource) (product-problem player tile resource))
                    (cons (product building) (harvestable-kinds building))))))
 
-(defun harvest-rates (player tile)
+(defun harvest-rates (player tile &optional choice)
   "Return a plist of the resources, PLAYER harvests at TILE.
-It is only one, see CURRENT-PRODUCT."
-  (let ((resource (current-product player tile)))
+It is only one: the CHOICE of the actor, or, without any or if it isn't possible any
+more, the one of the building, see CURRENT-PRODUCT."
+  (let ((resource (if (and choice (not (product-problem player tile choice)))
+                      choice
+                      (current-product player tile))))
     (when resource
       (list resource
             (getf (kind-property +overlays+ (kind (overlay tile)) :harvests)
@@ -58,10 +62,10 @@ It is only one, see CURRENT-PRODUCT."
 
 (defmethod work-on-task (world actor seconds (name (eql :harvest)) coords
                          &rest arguments)
-  (declare (ignore arguments))
   (let ((tile (get-tile (playfield world) coords))
         (player (owner actor)))
-    (loop for (resource rate) on (harvest-rates player tile) by #'cddr
+    (loop for (resource rate) on (harvest-rates player tile (first arguments))
+            by #'cddr
           for amount = (min (per-minute rate seconds) (resource tile resource))
           do
              (decf (resource tile resource) amount)
@@ -69,6 +73,25 @@ It is only one, see CURRENT-PRODUCT."
              (pushnew resource (harvested player)))
     ;; it ends, when it isn't possible any more
     nil))
+
+(defun actor-product (world actor)
+  "Return the resource, ACTOR is harvesting or going to harvest, or nil."
+  (destructuring-bind (&optional name coords choice &rest rest) (task actor)
+    (declare (ignore rest))
+    (when (eq name :harvest)
+      (first (harvest-rates (owner actor)
+                            (get-tile (playfield world) coords)
+                            choice)))))
+
+(defun choose-product (world building resource)
+  "Let everybody in BUILDING harvest RESOURCE, whatever they have chosen before."
+  (setf (product building) resource)
+  (loop for actor being the hash-values of (actors world)
+        when (and (eq (owner actor) (owner building))
+                  (eq (first (task actor)) :harvest)
+                  (equal (second (task actor)) (coords building)))
+          do
+             (setf (task actor) (list :harvest (coords building)))))
 
 (defun workers (world building)
   "Return the actors working on BUILDING: finishing it or harvesting in it."
@@ -78,6 +101,24 @@ It is only one, see CURRENT-PRODUCT."
                           (eq (first (task actor)) name)
                           (eq (owner actor) (owner building))))
                    (get-actors world (coords building)))))
+
+(defun products-in-work (world building)
+  "Return a plist: the resources harvested in BUILDING and by how many actors.
+If nobody is there, it is the one, they would harvest, and 0."
+  (let ((products nil))
+    (when (finished-p building)
+      (dolist (actor (workers world building))
+        (incf (getf products (actor-product world actor) 0)))
+      (or (loop for resource in (harvestable-kinds building)
+                for number = (getf products resource)
+                when number
+                  collect resource
+                  and collect number)
+          (let ((product (current-product (owner building)
+                                          (get-tile (playfield world)
+                                                    (coords building)))))
+            (when product
+              (list product 0)))))))
 
 (defun paused-p (world building)
   "Return true, if BUILDING is unfinished and nobody is working on it."

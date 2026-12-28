@@ -103,6 +103,14 @@ or actors are selected, but not both.")
                     :documentation "The painted ground of the minimap or nil.")
    (minimap-time :initform 0 :accessor minimap-time
                  :documentation "Time, when it has to be painted again.")
+   (build-menu-open-p :initform nil :accessor build-menu-open-p
+                      :documentation "True, if the buildings to build are unfolded.")
+   (fog-texture :initform nil :accessor fog-texture
+                :documentation "Texture with the fog, a pixel for each tile, or nil.")
+   (fog :initform nil :accessor fog
+        :documentation "Array: how thick the fog is on each tile, from 0 to 255.")
+   (fog-number :initform nil :accessor fog-number
+               :documentation "Number of explored tiles, for which FOG is complete.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -111,6 +119,66 @@ relative to its location."))
 (defun give-order (view &rest order)
   "Let the player in front of the screen give ORDER."
   (execute-order (world view) (player view) order))
+
+;;; What the player has explored, see exploring.lisp
+
+(defun seen-p (view coords)
+  "Return true, if the player may know, what is at COORDS."
+  (or (not (feature-p :fog-of-war))
+      (explored-p (player view) coords)))
+
+(defparameter +fog-seconds+ 1.0
+  "How long it takes, until the fog has cleared at an explored tile.")
+
+(defun clear-fog (view seconds)
+  "Let the fog get thinner on all explored tiles. Return true, if it has changed.
+At the beginning, they are clear at once."
+  (let ((number (explored-number (player view)))
+        (explored (explored (player view)))
+        (size (size (playfield (world view)))))
+    (when (and explored (not (eql number (fog-number view))))
+      (let* ((first-time-p (null (fog view)))
+             (fog (or (fog view)
+                      (setf (fog view)
+                            (make-array size :element-type '(unsigned-byte 8)
+                                             :initial-element 255))))
+             (step (if first-time-p
+                       255
+                       (max 1 (ceiling (* 255 seconds) +fog-seconds+))))
+             (changing-p nil))
+        (declare (type (simple-array (unsigned-byte 8) (* *)) fog)
+                 (type (simple-array bit (* *)) explored)
+                 (type fixnum step))
+        (dotimes (i (array-total-size fog))
+          (let ((thickness (row-major-aref fog i)))
+            (when (and (plusp thickness)
+                       (plusp (row-major-aref explored i)))
+              (let ((next (max 0 (- thickness step))))
+                (setf (row-major-aref fog i) next)
+                (when (plusp next)
+                  (setf changing-p t))))))
+        (unless changing-p
+          (setf (fog-number view) number))
+        t))))
+
+(defun draw-fog (view)
+  "Cover all tiles, that aren't explored."
+  (destructuring-bind (width height) (size (playfield (world view)))
+    (unless (fog-texture view)
+      (setf (fog-texture view) (make-pixel-texture width height))
+      ;; the fog changes smoothly from tile to tile
+      (raylib:set-texture-filter (fog-texture view) 1) ; bilinear
+      (raylib:set-texture-wrap (fog-texture view) :texture-wrap-clamp))
+    (when (clear-fog view (raylib:get-frame-time))
+      (paint-fog (fog-texture view) (fog view)))
+    (set-shader-time +fog-shader+ +fog-time+ (raylib:get-time))
+    (raylib:with-shader-mode (+fog-shader+)
+      (raylib:draw-texture-pro
+       (fog-texture view)
+       (raylib:make-rectangle :x 0 :y 0 :width width :height height)
+       (raylib:make-rectangle :x 0 :y 0 :width (* width +tile-width+)
+                              :height (* height +tile-height+))
+       (vec 0 0) 0.0 :white))))
 
 (defun menu-area ()
   "Return x, y, width and height of the menu in screen coordinates as values."
@@ -123,7 +191,10 @@ relative to its location."))
   (+ +menu-font-size+ 2))
 
 (defun actors-menu-header-height ()
-  (+ (menu-line-height) 8))
+  "Return the height of the line to unfold the actors-menu, which is for testing."
+  (if (feature-p :testing)
+      (+ (menu-line-height) 8)
+      0))
 
 (defun actors-menu-area ()
   "Return x, y, width and height of the unfolded actors-menu as values.
@@ -240,7 +311,7 @@ Sometimes, something surfaces there."
 
 (defun draw-water (view tiles)
   "Draw those of TILES, that ripple."
-  (set-ripple-time (raylib:get-time))
+  (set-shader-time +ripple-shader+ +ripple-time+ (raylib:get-time))
   (raylib:with-shader-mode (+ripple-shader+)
     (loop for tile in (remove-if-not #'rippling-p tiles)
           for (x y) = (coords tile)
@@ -407,9 +478,12 @@ Moving actors may reach into the window from the tiles around."
     (and (<= x (vx mouse)) (< (vx mouse) (+ x width))
          (<= y (vy mouse)) (< (vy mouse) (+ y height)))))
 
+(defun actors-menu-shown-p (view)
+  (and (feature-p :testing) (actors-menu-open-p view)))
+
 (defun mouse-over-actors-menu-p (view)
   "Return true, if the mouse-pointer is over the unfolded actors-menu."
-  (and (actors-menu-open-p view)
+  (and (actors-menu-shown-p view)
        (multiple-value-call #'mouse-over-area-p (actors-menu-area))))
 
 ;;; The minimap: the whole map in the upper right corner
@@ -463,26 +537,22 @@ Moving actors may reach into the window from the tiles around."
                    (* (/ x scale) +tile-width+)
                    (* (/ y scale) +tile-height+))))
 
+(defun minimap-color (view x y)
+  "Return the color of the tile at X, Y on the minimap as list."
+  (if (seen-p view (list x y))
+      (or (rest (assoc (kind (aref (field (playfield (world view))) x y))
+                       +minimap-colors+))
+          '(255 255 255))
+      '(0 0 0)))
+
 (defun paint-minimap (view)
   "Paint the ground of the minimap, one pixel for each tile."
-  (let ((field (field (playfield (world view)))))
-    (destructuring-bind (width height) (array-dimensions field)
-      (unless (minimap-texture view)
-        (let ((image (raylib:gen-image-color width height :white)))
-          (setf (minimap-texture view) (raylib:load-texture-from-image image))
-          (raylib:unload-image image)))
-      (cffi:with-foreign-object (pixels :unsigned-char (* 4 width height))
-        (dotimes (y height)
-          (dotimes (x width)
-            (loop with index = (* 4 (+ x (* y width)))
-                  for value in (append (or (rest (assoc (kind (aref field x y))
-                                                        +minimap-colors+))
-                                           '(255 255 255))
-                                       '(255))
-                  for offset from index
-                  do
-                     (setf (cffi:mem-ref pixels :unsigned-char offset) value))))
-        (raylib:update-texture (minimap-texture view) pixels)))))
+  (destructuring-bind (width height) (size (playfield (world view)))
+    (unless (minimap-texture view)
+      (setf (minimap-texture view) (make-pixel-texture width height)))
+    (paint-pixels (minimap-texture view) width height
+                  (lambda (x y)
+                    (apply #'pixel (minimap-color view x y))))))
 
 (defun draw-minimap (view)
   "Draw the whole map with the player's actors and a frame around the visible part."
@@ -522,12 +592,15 @@ Moving actors may reach into the window from the tiles around."
   (or (multiple-value-call #'mouse-over-area-p (menu-area))
       (mouse-over-minimap-p view)
       (mouse-over-actors-menu-p view)
+      (mouse-over-build-menu-p view)
       (mouse-over-popup-p view)))
 
 (defun mouse-over-actors-menu-header-p ()
   "Return true, if the mouse-pointer is over the line, that folds the actors-menu."
-  (multiple-value-bind (x y width) (menu-area)
-    (mouse-over-area-p x (+ y +menu-padding+) width (actors-menu-header-height))))
+  (when (feature-p :testing)
+    (multiple-value-bind (x y width) (menu-area)
+      (mouse-over-area-p x (+ y +menu-padding+) width
+                         (actors-menu-header-height)))))
 
 (defun actor-under-pointer (view)
   "Return the kind of the actor under the mouse-pointer in the actors-menu or nil."
@@ -602,7 +675,7 @@ There are fewer rows, if the buttons need the space."
   (let ((space (- (nth-value 1 (player-box-area))
                   (nth-value 1 (tile-box-area)) (tile-box-height)
                   (* 4 +menu-padding+)
-                  (buttons-height view))))
+                  (buttons-height (actions view)))))
     (limit-rows (reverse (selected-actors view))
                 (clamp (floor space +actor-row-height+)
                        2 +selection-box-rows+))))
@@ -635,13 +708,23 @@ For :ATTACK they need to have any attack or the given one."
     (when (rest resources)
       resources)))
 
+(defun finished-building-selected-p (view)
+  (and (selected-building view)
+       (finished-p (selected-building view))))
+
+(defun resources-to-choose ()
+  "Return all resources, that share a building with others."
+  (remove-duplicates
+   (loop for (kind) in +overlays+
+         append (choosable-products (make-instance 'building :kind kind)))))
+
 (defun actions (view)
   "Return the actions to show as buttons for the selected actors or building.
 An action is a list of its name and arguments."
-  (append (when (selected-building view)
+  (append (when (finished-building-selected-p view)
             (loop for kind in (trainable-kinds (selected-building view))
                   collect (list :train kind)))
-          (when (selected-building view)
+          (when (finished-building-selected-p view)
             (loop for resource in (choosable-products (selected-building view))
                   collect (list :produce resource)))
           (when (able-actors view :attack)
@@ -651,21 +734,43 @@ An action is a list of its name and arguments."
           (when (able-actors view :search)
             (list '(:search)))
           (when (able-actors view :harvest)
-            (list '(:harvest)))
+            (cons '(:harvest)
+                  (loop for resource in (resources-to-choose)
+                        collect (list :harvest resource))))
+          (when (able-actors view :repair)
+            (list '(:repair)))
           (when (able-actors view :build)
-            (loop for kind in (buildable-kinds)
-                  unless (missing-needs (world view) (player view) kind)
-                    collect (list :build kind)))))
+            (list '(:build-menu)))))
+
+(defun build-actions (view)
+  "Return the actions to build something, that are listed in the build-menu."
+  (when (able-actors view :build)
+    (loop for kind in (buildable-kinds)
+          unless (missing-needs (world view) (player view) kind)
+            collect (list :build kind))))
 
 (defun button-height (action)
   (ecase (first action)
-    ((:search :harvest :attack :produce) 30)
+    ((:search :harvest :attack :produce :repair :build-menu) 30)
     ;; with an image and the cost
-    ((:build :train) 48)))
+    ((:build :train) 52)))
 
-(defun buttons-height (view)
-  "Return the height of all buttons and the gaps above them."
-  (loop for action in (actions view)
+(defun button-rows (actions)
+  "Return ACTIONS as list of rows. What to harvest is beside each other."
+  (loop with rows = nil
+        for action in actions
+        do
+           (if (and rows
+                    (eq (first action) :harvest)
+                    (eq (first (first (first rows))) :harvest))
+               (push action (first rows))
+               (push (list action) rows))
+        finally
+           (return (nreverse (mapcar #'reverse rows)))))
+
+(defun buttons-height (actions)
+  "Return the height of the buttons for ACTIONS and the gaps above them."
+  (loop for (action) in (button-rows actions)
         sum (+ (button-height action) 6)))
 
 (defun selection-box-height (view)
@@ -675,7 +780,7 @@ An action is a list of its name and arguments."
              ;; the building, its health and what it is doing
              (* 3 +actor-row-height+)
              (multiple-value-call #'rows-height (selection-box-actors view)))
-         (buttons-height view)
+         (buttons-height (actions view))
          (* 2 +menu-padding+))
       0))
 
@@ -709,28 +814,72 @@ The first row is at X, Y."
     (row-under-pointer (values (selection-box-actors view))
                        x (+ y +menu-padding+) width)))
 
+(defun place-buttons (function actions x y width)
+  "Call FUNCTION with action, x, y, width and height of the button for each of
+ACTIONS. They start at X, Y with a gap. Return a list of the results."
+  (loop for row in (button-rows actions)
+        for row-height = (button-height (first row))
+        ;; with gaps between the ones beside each other
+        for step = (/ (+ width 6) (length row))
+        do
+           (incf y 6)
+        append (loop for action in row
+                     for button-x from x by step
+                     collect (funcall function action
+                                      (floor button-x) y
+                                      (- (floor step) 6) row-height))
+        do
+           (incf y row-height)))
+
 (defun map-buttons (function view)
-  "Call FUNCTION with action, x, y, width and height of each button.
-Return a list of the results."
+  "Call FUNCTION like PLACE-BUTTONS for the buttons of the selection."
   (when (or (selected-actors view) (selected-building view))
     (multiple-value-bind (x y width height) (selection-box-area view)
-      (loop with button-y = (- (+ y height) +menu-padding+ (buttons-height view))
-            for action in (actions view)
-            do
-               (incf button-y 6)
-            collect (funcall function action
-                             (+ x +menu-padding+) button-y
-                             (- width (* 2 +menu-padding+)) (button-height action))
-            do
-               (incf button-y (button-height action))))))
+      (let ((actions (actions view)))
+        (place-buttons function actions
+                       (+ x +menu-padding+)
+                       (- (+ y height) +menu-padding+ (buttons-height actions))
+                       (- width (* 2 +menu-padding+)))))))
+
+;;; The build-menu unfolds to the right of the menu, beside its button
+
+(defun build-menu-shown-p (view)
+  (and (build-menu-open-p view)
+       (able-actors view :build)))
+
+(defun build-menu-area (view)
+  "Return x, y, width and height of the unfolded build-menu as values."
+  (multiple-value-bind (x y width height) (menu-area)
+    (let ((own-height (+ (buttons-height (build-actions view)) -6
+                         (* 2 +menu-padding+)))
+          (button-y (third (find '(:build-menu) (map-buttons #'list view)
+                                 :key #'first :test #'equal))))
+      (values (+ x width)
+              ;; completely inside of the window, if possible
+              (max y (min (- (or button-y y) +menu-padding+)
+                          (- (+ y height) own-height)))
+              width own-height))))
+
+(defun map-build-buttons (function view)
+  "Call FUNCTION like PLACE-BUTTONS for the buttons of the unfolded build-menu."
+  (when (build-menu-shown-p view)
+    (multiple-value-bind (x y width) (build-menu-area view)
+      (place-buttons function (build-actions view)
+                     (+ x +menu-padding+) (+ y +menu-padding+ -6)
+                     (- width (* 2 +menu-padding+))))))
+
+(defun mouse-over-build-menu-p (view)
+  (and (build-menu-shown-p view)
+       (multiple-value-call #'mouse-over-area-p (build-menu-area view))))
 
 (defun action-under-pointer (view)
   "Return the action of the button under the mouse-pointer or nil."
-  (find-if #'identity
-           (map-buttons (lambda (action &rest area)
-                          (when (apply #'mouse-over-area-p area)
-                            action))
-                        view)))
+  (flet ((pointed-action (action &rest area)
+           (when (apply #'mouse-over-area-p area)
+             action)))
+    (find-if #'identity
+             (append (map-build-buttons #'pointed-action view)
+                     (map-buttons #'pointed-action view)))))
 
 (defun jump (location seconds)
   "Return, where an actor at LOCATION appears, if it jumps from tile to tile.
@@ -866,15 +1015,16 @@ In this case, they are deselected, if all of them already were selected."
 
 (defun tile-entries (view tile)
   "Return a list of everything on TILE to list in the popup.
-These are its standing actors, the oldest first, and an own building, if it is
-finished. The first one is :ALL, if there are several own actors."
-  (let* ((actors (reverse (standing-actors (world view) (coords tile))))
-         (building (overlay tile)))
+These are its standing actors, the oldest first, and an own building. The first one is :ALL, if there are several own actors."
+  (let* ((seen-p (seen-p view (coords tile)))
+         (actors (when seen-p
+                   (reverse (standing-actors (world view) (coords tile)))))
+         (building (when seen-p
+                     (overlay tile))))
     (append (when (> (count-if (lambda (actor) (own-p view actor)) actors) 1)
               '(:all))
             (when (and building
-                       (own-p view building)
-                       (finished-p building))
+                       (own-p view building))
               (list building))
             actors)))
 
@@ -896,6 +1046,8 @@ finished. The first one is :ALL, if there are several own actors."
   (when (and (selected-building view)
              (not (alive-p (selected-building view))))
     (setf (selected-building view) nil))
+  (unless (able-actors view :build)
+    (setf (build-menu-open-p view) nil))
   (loop for actor being the hash-keys of (poses view)
         unless (alive-p actor)
           do
@@ -1032,10 +1184,13 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
          (possible (remove-if-not (lambda (object)
                                     (possible-target-p (player view) object attack))
                                   objects)))
-    (if (and attack (healing-p attack))
-        (first (sort possible #'<
-                     :key (lambda (actor) (/ (life actor) (max-life actor)))))
-        (first possible))))
+    (cond
+      ((not (seen-p view (coords tile))) nil)
+      ((and attack (healing-p attack))
+       (first (sort possible #'<
+                    :key (lambda (actor) (/ (life actor) (max-life actor))))))
+      (t
+       (first possible)))))
 
 (defun order-attack (view tile &optional attack)
   "Let the selected actors attack, what is on TILE. Return true, if they do."
@@ -1058,13 +1213,47 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
     (when (and tile (not (mouse-over-menu-p view)))
       (send-to-tile view tile))))
 
+(defun workplaces (view)
+  "Return the coords, where the selected farmers are harvesting or going to do so.
+The second value is true, if this is the case for all of them."
+  (let* ((farmers (able-actors view :harvest))
+         (harvesting (remove :harvest farmers
+                             :key (lambda (farmer) (first (task farmer)))
+                             :test-not #'eq)))
+    (values (remove-duplicates (mapcar (lambda (farmer) (second (task farmer)))
+                                       harvesting)
+                               :test #'equal)
+            (and farmers (= (length farmers) (length harvesting))))))
+
+(defun change-harvest (view resource)
+  "Let the selected farmers go on with RESOURCE in the buildings, they are working in.
+Return nil and do nothing, if this isn't possible for all of them."
+  (multiple-value-bind (places all-p) (workplaces view)
+    (when (and all-p
+               (every (lambda (coords)
+                        (not (product-problem (player view)
+                                              (get-tile (playfield (world view))
+                                                        coords)
+                                              resource)))
+                      places))
+      (dolist (coords places t)
+        (give-order view :harvest
+                    (loop for farmer in (able-actors view :harvest)
+                          when (equal (second (task farmer)) coords)
+                            collect (id farmer))
+                    coords resource)))))
+
 (defun order-action (view action tile)
   "Let the selected actors, that are able to, do ACTION at TILE."
   (destructuring-bind (name &rest arguments) action
     (if (eq name :attack)
         (order-attack view tile (first arguments))
+        (if (eq name :harvest)
+            (apply #'give-order view :harvest
+                   (mapcar #'id (able-for-action view action))
+                   (coords tile) arguments)
         (apply #'give-order view name (mapcar #'id (able-for-action view action))
-               (append arguments (list (coords tile)))))))
+               (append arguments (list (coords tile))))))))
 
 (defun action-at-pointer (view action)
   "Let the selected actors do ACTION at the tile under the mouse-pointer."
@@ -1084,14 +1273,23 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
 
 (defun click-action (view action)
   "Choose ACTION, a second click cancels it. Orders for buildings are given
-immediately."
+immediately. Farmers, that are already harvesting, only change the resource."
   (cond
+    ((and (eq (first action) :harvest)
+          (second action)
+          (change-harvest view (second action)))
+     (setf (chosen-action view) nil))
     ((eq (first action) :produce)
      (give-order view :produce (coords (selected-building view)) (second action)))
     ((eq (first action) :train)
      (give-order view :train (coords (selected-building view)) (second action)))
+    ((eq (first action) :build-menu)
+     (close-popup view)
+     (setf (build-menu-open-p view) (not (build-menu-open-p view))
+           (actors-menu-open-p view) nil))
     (t
      (close-popup view)
+     (setf (build-menu-open-p view) nil)
      (setf (chosen-action view)
            (if (equal action (current-action view)) nil action)))))
 
@@ -1099,6 +1297,10 @@ immediately."
   "Return, why the selected actors can't do ACTION on TILE, as text or nil."
   (destructuring-bind (name &optional kind) action
     (cond
+      ((not (seen-p view (coords tile)))
+       ;; searching there is a way to explore it
+       (unless (eq name :search)
+         "Not explored yet"))
       ((eq name :attack)
        (cond
          ((attack-target view tile kind) nil)
@@ -1118,6 +1320,18 @@ immediately."
                                                 kind))))
          (:cost "Too expensive")
          (:impossible "Not possible")))
+      ((and (eq name :harvest) kind)
+       (ecase (product-problem (player view) tile kind)
+         ((nil) nil)
+         (:unknown "Not found yet")
+         (:empty "Nothing left")
+         (:impossible "Nothing to harvest")))
+      ((eq name :repair)
+       (ecase (repair-problem (player view) tile)
+         ((nil) nil)
+         (:impossible "No own building")
+         (:undamaged "Not damaged")
+         (:cost "Too expensive")))
       ((task-possible-p (world view) (player view) name (coords tile)) nil)
       ((eq name :search) "Already searched")
       (t "Nothing to harvest"))))
@@ -1127,7 +1341,8 @@ immediately."
   (destructuring-bind (name &optional kind) action
     (ecase name
       (:search "Search for gold")
-      (:harvest "Harvest")
+      (:repair "Repair")
+      (:harvest (format nil "Harvest~@[ ~(~A~)~]" (and kind (kind-name kind))))
       (:attack (if kind (kind-name kind) "Attack"))
       (:build
        ;; if it is possible, although there is a building, it is unfinished
@@ -1182,8 +1397,8 @@ ones do something."
       (kind
        (place-actor-on-selected-tile view kind))
       ((mouse-over-actors-menu-header-p)
-       (setf (actors-menu-open-p view)
-             (not (actors-menu-open-p view))))
+       (setf (actors-menu-open-p view) (not (actors-menu-open-p view))
+             (build-menu-open-p view) nil))
       (selected-actor
        (center-map view selected-actor))
       (action
@@ -1239,14 +1454,15 @@ ones do something."
        (action-at-pointer view '(:build :farm)))
       (:key-h
        (action-at-pointer view '(:harvest)))
+      (:key-r
+       (action-at-pointer view '(:repair)))
       (:key-a
        (action-at-pointer view '(:attack)))
       (:key-c
        (show-next-player view))
       (:key-t
-       (print
-        (mapcar (lambda (x)
-                  (coords x)) (tiles-currently-visible view)))))
+       (when (feature-p :testing)
+         (print (mapcar #'coords (tiles-currently-visible view))))))
     ;; wheel
     (when (and (/= wheel 0) (mouse-over-popup-p view))
       (scroll-popup view (if (plusp wheel) -1 1))
@@ -1565,6 +1781,9 @@ Each is a list of its end and its start. Actors on the same way share them."
     (:build
      (0.2 (0.0 0.7) (0.0 -0.3))
      (0.42 (-0.45 -0.35) (0.45 -0.35)))
+    (:repair
+     (0.24 (-0.5 0.55) (0.15 -0.1))
+     (0.2 (0.05 -0.62) (-0.05 -0.2) (0.2 0.05) (0.62 -0.05)))
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
      (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
@@ -1594,7 +1813,7 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.17 (0.0 -0.5) (0.35 -0.35) (0.5 0.0) (0.35 0.35) (0.0 0.5)
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
-  "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork, and
+  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench and pitchfork, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
@@ -1638,12 +1857,12 @@ It swings, as somebody is working, unless it is one of +STILL-SYMBOLS+."
                         (when (> (length points) 2)
                           (raylib:draw-circle-v to (/ thick 2) :black)))))))
 
-(defun task-symbol (view tile actor)
-  "Return the name of the symbol for the task of ACTOR, working at TILE.
+(defun task-symbol (view actor)
+  "Return the name of the symbol for the task of ACTOR.
 What others harvest isn't shown, as it would tell, if they have found gold."
   (let* ((name (first (task actor)))
-         (product (when (and (eq name :harvest) (own-p view actor))
-                    (current-product (player view) tile))))
+         (product (when (own-p view actor)
+                    (actor-product (world view) actor))))
     (if (assoc product +task-symbols+)
         product
         name)))
@@ -1656,7 +1875,7 @@ is training or exhausted."
         (symbols nil))
     (loop for actor in (get-actors (world view) (coords tile))
           for name = (case (status actor)
-                       (:working (task-symbol view tile actor))
+                       (:working (task-symbol view actor))
                        (:fighting :fight))
           for symbol = (find-if (lambda (symbol)
                                   (and (eq (first symbol) name)
@@ -1906,18 +2125,15 @@ A building to build is already shown palely."
                     +menu-font-size+ color))
 
 (defparameter +activities+
-  '((:search . "searching") (:build . "building") (:harvest . "harvesting"))
+  '((:search . "searching") (:build . "building") (:harvest . "harvesting")
+    (:repair . "repairing"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
   "Return, what ACTOR is harvesting, f.e. \"harvesting stone\"."
-  (format nil "~A~@[ ~{~(~A~)~^, ~}~]"
+  (format nil "~A~@[ ~(~A~)~]"
           (cdr (assoc :harvest +activities+))
-          (loop for (resource) on (harvest-rates (owner actor)
-                                                 (get-tile (playfield world)
-                                                           (second (task actor))))
-                  by #'cddr
-                collect resource)))
+          (actor-product world actor)))
 
 (defun activity-text (world actor)
   "Return, what ACTOR is doing, f.e. \"building 6 s\"."
@@ -2042,6 +2258,23 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                (raylib:draw-text text x (+ y 8) +menu-font-size+ :black)
                (incf x (+ (raylib:measure-text text +menu-font-size+) 6))))))
 
+(defun draw-unexplored-box (view)
+  "Draw the box for the pointed tile, if nothing is known about it."
+  (multiple-value-bind (x y width) (tile-box-area)
+    (let ((inner-x (+ x +menu-padding+))
+          (inner-y (+ y +menu-padding+))
+          (image-size (tile-box-image-size)))
+      (draw-box x y width (tile-box-height))
+      (raylib:draw-rectangle inner-x inner-y image-size image-size :black)
+      (loop for text in (list "Unexplored"
+                              (format nil "At ~{~D, ~D~}"
+                                      (coords (pointed-tile view))))
+            for text-y from inner-y by (menu-line-height)
+            for color in '(:black :darkgray)
+            do
+               (raylib:draw-text text (+ inner-x image-size +menu-padding+)
+                                 text-y +menu-font-size+ color)))))
+
 (defun draw-tile-box (view)
   "Draw a box with the properties of the pointed tile and what is on it."
   (multiple-value-bind (x y width) (tile-box-area)
@@ -2092,20 +2325,25 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
 (defun draw-image-button (texture size label info problem x y)
   "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and below INFO.
 If there is a PROBLEM, it is shown as not possible."
-  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 3)) 0.0 (/ 42.0 size) :white)
-  (raylib:draw-text label (+ x 58) (+ y 3) +menu-font-size+
+  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size) :white)
+  (raylib:draw-text label (+ x 58) (+ y 5) +menu-font-size+
                     (if problem :gray :black))
-  (raylib:draw-text info (+ x 58) (+ y 25) +menu-font-size+
+  (raylib:draw-text info (+ x 58) (+ y 28) +menu-font-size+
                     (if problem :maroon :darkgray)))
 
 (defun active-action-p (view action)
   "Return true, if the target of ACTION is selected now, or if it is the resource,
-that is harvested in the selected building."
-  (if (eq (first action) :produce)
-      (eq (second action)
-          (current-product (player view)
-                           (building-tile (world view) (selected-building view))))
-      (equal action (current-action view))))
+that is harvested in the selected building or by all selected farmers."
+  (destructuring-bind (name &optional kind) action
+    (cond
+      ((eq name :build-menu)
+       (eq (first (current-action view)) :build))
+      ((eq name :produce)
+       (getf (products-in-work (world view) (selected-building view)) kind))
+      ((equal action (current-action view)))
+      ((and (eq name :harvest) kind)
+       (every (lambda (farmer) (eq (actor-product (world view) farmer) kind))
+              (able-actors view :harvest))))))
 
 (defun product-text (view resource)
   "Return the text to choose RESOURCE in the selected building and as second value,
@@ -2132,8 +2370,14 @@ if there is a problem, f.e. \"Gold: not found yet\"."
   (raylib:draw-rectangle-lines x y width height :darkgray)
   (destructuring-bind (name &optional kind) action
     (ecase name
-      ((:search :harvest)
-       (raylib:draw-text (if (eq name :search) "Search for gold" "Harvest")
+      ((:search :harvest :repair :build-menu)
+       (raylib:draw-text (cond
+                           ((eq name :search) "Search for gold")
+                           ((eq name :repair) "Repair")
+                           ((eq name :build-menu)
+                            (if (build-menu-open-p view) "Build <" "Build >"))
+                           (kind (kind-name kind))
+                           (t "Harvest"))
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
       (:produce
        (multiple-value-bind (text problem) (product-text view kind)
@@ -2169,8 +2413,14 @@ if there is a problem, f.e. \"Gold: not found yet\"."
 (defun building-activity (world building)
   "Return, what is going on in BUILDING, if nobody is trained there."
   (cond
+    ((not (finished-p building))
+     (format nil "Farmers building: ~D" (length (workers world building))))
     ((kind-property +overlays+ (kind building) :harvests)
-     (format nil "Farmers working: ~D" (length (workers world building))))
+     (let ((products (products-in-work world building)))
+       (if (cddr products)
+           ;; they harvest different resources
+           (format nil "Farmers: ~{~(~A~) ~D~^, ~}" products)
+           (format nil "Farmers working: ~D" (length (workers world building))))))
     ((kind-property +overlays+ (kind building) :attacks)
      (if (some (lambda (shot) (eq (attacker shot) building)) (shots world))
          "Firing"
@@ -2195,6 +2445,13 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                           (length (rest queue)))
                   x next-y)
         (draw-row-info (building-activity (world view) building) x next-y))))
+
+(defun draw-build-menu (view)
+  "Draw the unfolded build-menu to the right of the menu."
+  (multiple-value-call #'draw-menu-background (build-menu-area view))
+  (map-build-buttons (lambda (action x y width height)
+                       (draw-button view action x y width height))
+                     view))
 
 (defun draw-selection-box (view)
   "Draw a box with the selected actors or building and their actions."
@@ -2231,13 +2488,14 @@ if there is a problem, f.e. \"Gold: not found yet\"."
     (building
      (format nil "~A (~A)" (kind-name (kind entry))
              (cond
+               ((not (finished-p entry))
+                (format nil "~D%" (floor (* 100 (building-progress entry)))))
                ((queue entry) "training")
                ((exhausted-p (world view) entry) "exhausted")
                ((kind-property +overlays+ (kind entry) :attacks) "on guard")
                ((harvestable-kinds entry)
-                (string-downcase
-                 (current-product (owner entry)
-                                  (building-tile (world view) entry))))
+                (format nil "~{~(~A~)~*~^, ~}"
+                        (products-in-work (world view) entry)))
                (t "idle"))))))
 
 (defun draw-popup (view)
@@ -2285,17 +2543,22 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (draw-menu-background x y width height)
     ;; clip everything, that is too long for the menu
     (raylib:begin-scissor-mode x y width height)
-    (raylib:draw-text (if (actors-menu-open-p view) "Actors <" "Actors >")
-                      (+ x +menu-padding+) (+ y +menu-padding+)
-                      +menu-font-size+ :black)
+    (when (feature-p :testing)
+      (raylib:draw-text (if (actors-menu-open-p view) "Actors <" "Actors >")
+                        (+ x +menu-padding+) (+ y +menu-padding+)
+                        +menu-font-size+ :black))
     (when (pointed-tile view)
-      (draw-tile-box view))
+      (if (seen-p view (coords (pointed-tile view)))
+          (draw-tile-box view)
+          (draw-unexplored-box view)))
     (when (or (selected-actors view) (selected-building view))
       (draw-selection-box view))
     (draw-player-box view)
     (raylib:end-scissor-mode)
-    (when (actors-menu-open-p view)
+    (when (actors-menu-shown-p view)
       (draw-actors-menu view))
+    (when (build-menu-shown-p view)
+      (draw-build-menu view))
     (when (popup-tile view)
       (draw-popup view))))
 
@@ -2325,6 +2588,8 @@ a box describing the tile under the mouse-pointer and one with the selection."
       (draw-actors view)
       (draw-shots view)
       (draw-tasks view)
+      (when (feature-p :fog-of-war)
+        (draw-fog view))
       (when (target-tile view)
         (draw-target-frame view (current-action view) (target-tile view))))
     (draw-compass)
@@ -2356,6 +2621,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
                (handle-input view)
                (advance-world world (raylib:get-frame-time))
                (handle-drawing view))
-      (when (minimap-texture view)
-        (raylib:unload-texture (minimap-texture view)))
+      (dolist (texture (list (minimap-texture view) (fog-texture view)))
+        (when texture
+          (raylib:unload-texture texture)))
       (unload-sheets))))

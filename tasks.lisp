@@ -5,7 +5,8 @@
 (defparameter +tasks+
   '((:search :seconds 10)
     (:build)
-    (:harvest))
+    (:harvest)
+    (:repair))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
 Which actors are able to do them is defined by :TASKS in +ACTORS+.")
@@ -39,8 +40,8 @@ Return true, if it is finished."))
 
 (defun next-task (world actor name coords arguments)
   "Return the task to do for ACTOR after the task NAME at COORDS or nil.
-If it is searching in an area, it is the next tile there. Otherwise, after building
-or searching it goes on with the own building there: finish it or harvest in it."
+If it is searching in an area, it is the next tile there. Otherwise, after building,
+searching or repairing it goes on with the own building there: finish it or harvest in it."
   (or (when (and (eq name :search) arguments)
         (next-search world actor (first arguments)
                      ;; it may be, that the tile wasn't reachable
@@ -50,7 +51,7 @@ or searching it goes on with the own building there: finish it or harvest in it.
 (defun task-in-building (world actor name coords)
   "Return the task for ACTOR, having done NAME, in the own building at COORDS or nil."
   (let ((building (overlay (get-tile (playfield world) coords))))
-    (when (and (member name '(:build :search))
+    (when (and (member name '(:build :search :repair))
                building
                (eq (owner building) (owner actor)))
       (cond
@@ -226,3 +227,47 @@ It is one of :impossible, :occupied, :needs, :ground, :beside and :cost."
       (setf (seconds-left building) (max 0 (- (seconds-left building) seconds))
             (task-seconds actor) (seconds-left building))
       (finished-p building))))
+
+;;; :repair - repair a finished building. It is paid bit by bit. Several actors are
+;;; faster.
+
+(defparameter +repair-rate+ 10
+  "Life, a building gets back per second by each actor.")
+(defparameter +repair-cost+ 0.5
+  "What it costs to repair a building completely, as part of its :COST.")
+
+(defun repair-cost (building life)
+  "Return the cost to give LIFE back to BUILDING as plist."
+  (loop with part = (/ (* +repair-cost+ life) (max-life building))
+        for (resource amount) on (kind-property +overlays+ (kind building) :cost)
+          by #'cddr
+        collect resource
+        collect (* part amount)))
+
+(defun repair-problem (player tile)
+  "Return, why PLAYER can't repair the building on TILE, or nil.
+It is one of :impossible, :undamaged and :cost."
+  (let ((building (overlay tile)))
+    (cond
+      ((not (and building
+                 (eq (owner building) player)
+                 (finished-p building)))
+       :impossible)
+      ((not (hurt-p building)) :undamaged)
+      ((not (affordable-p player (repair-cost building 1))) :cost))))
+
+(defmethod task-possible-p (world player (name (eql :repair)) coords
+                            &rest arguments)
+  (declare (ignore arguments))
+  (let ((tile (get-tile (playfield world) coords)))
+    (and tile (not (repair-problem player tile)))))
+
+(defmethod work-on-task (world actor seconds (name (eql :repair)) coords
+                         &rest arguments)
+  (declare (ignore arguments))
+  (let* ((building (overlay (get-tile (playfield world) coords)))
+         (life (min (* +repair-rate+ seconds)
+                    (- (max-life building) (life building)))))
+    (pay (owner actor) (repair-cost building life))
+    (incf (life building) life)
+    (not (hurt-p building))))

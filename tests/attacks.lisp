@@ -281,16 +281,16 @@ They are the second and third value. Nothing has happened yet."
     (is = 10 (count :fighting army :key #'status))
     (true (< (life farm) 100000))))
 
-(define-test defense-tower
+(define-test defence-tower
   :parent fighting
   (let* ((world (draw-world "............"))
          (player (anna world))
          (farmer (place-actor world player :farmer '(1 0))))
-    (is eq :needs (build-problem world player :defense-tower '(0 0)))
+    (is eq :needs (build-problem world player :defence-tower '(0 0)))
     (finished-building world player :barracks 1 0)
     (set-stock player :wood 100 :stone 150)
-    (is eq nil (build-problem world player :defense-tower '(0 0)))
-    (let ((tower (place-building world player :defense-tower (tile-at world 0 0)))
+    (is eq nil (build-problem world player :defence-tower '(0 0)))
+    (let ((tower (place-building world player :defence-tower (tile-at world 0 0)))
           (enemy (place-actor world (bert world) :farmer '(4 0))))
       (advance world 3)
       (false (hurt-p enemy) "It is unfinished")
@@ -312,7 +312,7 @@ They are the second and third value. Nothing has happened yet."
 (define-test tower-close-by
   :parent fighting
   (let* ((world (draw-world "..."))
-         (tower (finished-building world (anna world) :defense-tower 0 0))
+         (tower (finished-building world (anna world) :defence-tower 0 0))
          (orc (place-actor world (bert world) :orc '(1 0))))
     (advance world 1)
     ;; the catapult can't shoot at neighbours
@@ -324,7 +324,7 @@ They are the second and third value. Nothing has happened yet."
 (define-test tower-ignores-buildings
   :parent fighting
   (let ((world (draw-world "...")))
-    (finished-building world (anna world) :defense-tower 0 0)
+    (finished-building world (anna world) :defence-tower 0 0)
     (let ((farm (finished-building world (bert world) :farm 2 0)))
       (advance world 5)
       (false (hurt-p farm)))))
@@ -333,7 +333,7 @@ They are the second and third value. Nothing has happened yet."
   :parent fighting
   ;; its last shot may still be flying
   (let* ((world (draw-world "......"))
-         (tower (finished-building world (anna world) :defense-tower 0 0))
+         (tower (finished-building world (anna world) :defence-tower 0 0))
          (orc (place-actor world (bert world) :orc '(4 0))))
     (advance world 0.1)
     (setf (life tower) 1)

@@ -9,7 +9,7 @@
 
 (defparameter +computer-plan+
   '((:sawmill :wood) (:farm :grain) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain) (:wizards-tower) (:defense-tower))
+    (:farm :grain) (:wizards-tower) (:defence-tower))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
 nothing left of the resource, the building has to be replaced by a new one.")
@@ -211,6 +211,33 @@ VALUE is a function of a tile, returning a positive number or nil."
                  return (when (worth-it-p player kind)
                           (order kind (coords site)))))))))
 
+(defparameter +computer-repair+ 0.7
+  "Buildings with less than this part of their life are repaired.")
+
+(defun think-of-repairing (world computer farmers free)
+  "Return an order for one of the FREE farmers to repair a building or nil.
+It waits, until there are no enemies around."
+  (let* ((player (player computer))
+         (enemies (loop for actor being the hash-values of (actors world)
+                        when (enemy-p player actor)
+                          collect (coords actor)))
+         (damaged
+           (find-if (lambda (building)
+                      (and (< (life building)
+                              (* +computer-repair+ (max-life building)))
+                           (not (repair-problem player
+                                                (building-tile world building)))
+                           (null (farmers-with-task farmers :repair
+                                                    (coords building)))
+                           (notany (lambda (coords)
+                                     (<= (distance coords (coords building))
+                                         +alert-distance+))
+                                   enemies)))
+                    (player-buildings world player))))
+    (when (and damaged free)
+      (list :repair (list (id (closest-farmer free (coords damaged))))
+            (coords damaged)))))
+
 (defun think-of-searching (world computer farmers free)
   "Return an order for one of the FREE farmers to search or nil.
 That's only needed, if the next building can't be built without."
@@ -247,12 +274,9 @@ That's only needed, if the next building can't be built without."
 
 (defun harvested-resources (world farmer)
   "Return the resources, FARMER is harvesting or going to harvest."
-  (when (eq (first (task farmer)) :harvest)
-    (loop for (resource) on (harvest-rates (owner farmer)
-                                           (get-tile (playfield world)
-                                                     (second (task farmer))))
-            by #'cddr
-          collect resource)))
+  (let ((resource (actor-product world farmer)))
+    (when resource
+      (list resource))))
 
 (defun find-harvest (world computer farmers resource from)
   "Return the tile of the building closest to the coords FROM to harvest RESOURCE.
@@ -406,7 +430,7 @@ farmers, the next one follows, when it thinks again."
   (let* ((actors (player-actors world (player computer)))
          (farmers (remove-if-not (lambda (actor) (able-p actor :harvest)) actors))
          (free (remove-if (lambda (farmer)
-                            (member (first (task farmer)) '(:build :search)))
+                            (member (first (task farmer)) '(:build :search :repair)))
                           farmers))
          (orders nil))
     (flet ((add (order)
@@ -415,6 +439,7 @@ farmers, the next one follows, when it thinks again."
                (setf free (remove-if (lambda (farmer)
                                        (member (id farmer) (second order)))
                                      free)))))
+      (add (think-of-repairing world computer farmers free))
       (add (think-of-building world computer farmers free))
       (add (think-of-searching world computer farmers free))
       (add (think-of-harvesting world computer actors farmers free)))

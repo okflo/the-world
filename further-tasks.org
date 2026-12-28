@@ -1,3 +1,4 @@
+#+TODO: TODO SUGGESTED | DONE
 
 * improvements
 ** DONE search for gold
@@ -79,6 +80,10 @@ CLOSED: [2026-12-28 Mon]
 - hills: show (friendly and grumpy) giants.
 all in the known style. 
 
+** DONE fog of war
+CLOSED: [2026-12-28 Mon]
+with a feature toggle, add fog of war. not explored tiles are dark
+black. the borders to explored tiles is fuzzy, like clouds.
 * bugs
 ** DONE farmer at plain tile
 CLOSED: [2026-12-28 Mon]
@@ -93,3 +98,74 @@ CLOSED: [2026-12-28 Mon]
 The sawmill is not selectable. Even, as the sawmill has no further
 action for now, for similarity, it should be selectable, like farm and
 mine. chack for other buildings, if they have the same bug.
+** DONE ui: harvesting stone plus gold
+CLOSED: [2026-12-28 Mon]
+there is currently no way in the ui to make a mine harvest gold and
+stones at the same time, if there are more than 2 farmers at a
+mine. fix it. farmers should have their own way to "decide" in the ui,
+whether they farm gold or stone.
+
+* suggestions
+Found by Claude. Change SUGGESTED to TODO, if it should be done.
+
+** SUGGESTED without wood and sawmill, a player is stuck
+a new sawmill needs 50 wood and 20 stone. who has spent all wood without
+having a sawmill, never gets wood again. idea: the first sawmill is for
+free, or farmers slowly gather a little wood by hand.
+** SUGGESTED harvesting gold is hardly worth it
+a farmer gets 10 gold or 40 stone per minute, no longer both together.
+a higher rate for gold may be needed (:harvests of :mine in map.lisp).
+** SUGGESTED searching for gold, where there never is any
+when searching an area, farmers also search meadows, woods and swamps,
+although gold only occurs in mountains, hills, desert and stoney
+plains. idea: skip them.
+** SUGGESTED the computer player is helpless against ships
+it builds no harbours, and its warriors can't reach ships off the coast,
+so cannons can fire at it without any risk.
+** DONE buildings can't be repaired
+CLOSED: [2026-12-28 Mon]
+actors recover in own buildings, but damaged buildings stay damaged.
+idea: farmers can repair them.
+** DONE buildings under construction can't be selected
+CLOSED: [2026-12-28 Mon]
+so neither their health nor the progress is shown in the left menu.
+** SUGGESTED health of actors only as a bar
+buildings show their health as numbers, when selected, actors don't.
+** DONE the menu of the farmer is full
+CLOSED: [2026-12-28 Mon]
+one more building doesn't fit at the normal height of the
+window. mixed selections with many attacks may already be too
+long. idea: two columns or a submenu for buildings.  -> do a submenue
+for buildings, that unfolds to the right into the playfield with same
+background.
+** SUGGESTED keys only for some buildings
+there are keys for barracks, sawmill, mine and farm, but none for
+harbour, wizards tower and defense tower.
+** SUGGESTED harbours in villages and cities, but no other buildings
+all other buildings aren't allowed there.
+** DONE names in british and american english
+CLOSED: [2026-12-28 Mon]
+"harbour", but "defense tower". -> go for british english
+** SUGGESTED the factory can't be built
+there is an image, but it has no cost and no purpose.
+** DONE orders for testing are open to everybody
+CLOSED: [2026-12-28 Mon]
+the actors menu places actors for free, the number keys change tiles.
+this has to be restricted, before there is a network game.
+-> this is just for testing, make a feature toggle, so that it can switched off.
+** SUGGESTED saving only saves the map
+the key S saves the tiles to a fixed file, but no actors, buildings and
+players, and there is no way to load it in the game.
+** SUGGESTED short stutters, when many warriors search their way
+in long games, single steps took about 70 to 120 ms instead of less
+than 20 ms.
+** SUGGESTED the computer player sees through the fog of war
+it knows the whole map from the beginning. idea: it has to explore,
+too, and only thinks of tiles it has explored.
+** SUGGESTED enemies stay visible in explored areas
+once a tile is explored, everything there is shown forever, even if
+nobody of the player is near. idea: a second, thin fog, that hides
+foreign actors.
+** SUGGESTED "stoney plain" is misspelt
+in british english it is "stony plain". saved maps contain the old
+name, so they have to be converted or still understood.

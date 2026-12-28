@@ -126,6 +126,7 @@ MIN is expected to be less than or equal to MAX."
   "Advance WORLD for one step of time."
   (advance-computers world +seconds-per-step+)
   (advance-actors world +seconds-per-step+)
+  (advance-exploring world)
   (advance-fights world +seconds-per-step+)
   (advance-tasks world +seconds-per-step+)
   (advance-buildings world +seconds-per-step+)

@@ -13,6 +13,10 @@
               :documentation "Plist of the amounts of resources.")
    (harvested :initform nil :accessor harvested
               :documentation "List of the kinds of resources harvested until now.")
+   (explored :initform nil :accessor explored
+             :documentation "Array of bits: 1 for each tile seen until now, or nil.")
+   (explored-number :initform 0 :accessor explored-number
+                    :documentation "How many tiles are explored.")
    (hungry-p :initform nil :accessor hungry-p
              :documentation "True, if there is not enough grain for the actors.")
    (searched :initform (make-hash-table :test 'equal) :accessor searched

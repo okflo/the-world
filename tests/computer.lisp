@@ -80,7 +80,7 @@ Wood and gold are enough for a long game."
                                  :key (lambda (actor) (first (task actor))))))
                (advance world 1))
       (is equal '() refused)
-      (is equal '(:barracks :defense-tower :farm :farm :mine :mine :sawmill
+      (is equal '(:barracks :defence-tower :farm :farm :mine :mine :sawmill
                   :wizards-tower)
           (building-kinds world))
       (is equal '() (missing-buildings world player))
@@ -236,3 +236,18 @@ Wood and gold are enough for a long game."
       (true (leaves-savings-p player :orc (saved-for-building world player)))
       (set-stock player :gold 60)
       (true (leaves-savings-p player :amazon (saved-for-building world player))))))
+
+(define-test computer-repairs
+  :parent computer
+  (multiple-value-bind (world computer) (draw-computer-world)
+    (let* ((player (bert world))
+           (farmers (player-actors world player))
+           (sawmill (finished-building world player :sawmill 0 0)))
+      (flet ((orders () (think-of-repairing world computer farmers farmers)))
+        (false (orders))
+        (setf (life sawmill) 100)
+        (is equal (list :repair (list (id (first farmers))) '(0 0)) (orders))
+        (let ((enemy (place-actor world (anna world) :orc '(2 0))))
+          (false (orders) "It's too dangerous")
+          (move-actor world enemy '(9 6)))
+        (true (orders))))))

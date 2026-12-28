@@ -215,11 +215,115 @@ void main()
   (raylib:unload-shader +ripple-shader+)
   (setf +ripple-shader+ nil))
 
-(defun set-ripple-time (seconds)
+(defun set-shader-time (shader location seconds)
+  "Set the variable of SHADER at LOCATION to SECONDS."
   (cffi:with-foreign-object (value :float)
     (setf (cffi:mem-ref value :float) (float seconds 1.0))
-    (raylib:set-shader-value +ripple-shader+ +ripple-time+ value
-                             :shader-uniform-float)))
+    (raylib:set-shader-value shader location value :shader-uniform-float)))
+
+;;; The fog of war: a texture with one pixel for each tile, white if it is hidden,
+;;; is stretched over the whole map. The shader makes clouds of its edges.
+
+(defparameter +fog-wobble+ 0.8
+  "How irregular the edge of the fog is, in tiles.")
+(defparameter +fog-drift+ 0.12
+  "How many tiles the clouds move per second.")
+(defparameter +fog-shader+ nil
+  "The loaded shader or nil.")
+(defparameter +fog-time+ nil
+  "Location of the variable of the shader for the time.")
+
+(defun fog-source ()
+  "Return the source code of the shader."
+  (format nil "#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform float time;
+out vec4 finalColor;
+float dots(vec2 p)
+{
+    return fract(sin(dot(mod(p, 289.0), vec2(12.9898, 78.233))) * 43758.5453);
+}
+float noise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(dots(i), dots(i + vec2(1.0, 0.0)), f.x),
+               mix(dots(i + vec2(0.0, 1.0)), dots(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float clouds(vec2 p)
+{
+    return 0.5 * noise(p) + 0.3 * noise(2.1 * p + 7.0) + 0.2 * noise(4.3 * p + 19.0);
+}
+void main()
+{
+    vec2 size = vec2(textureSize(texture0, 0));
+    vec2 place = fragTexCoord * size; // in tiles
+    // most places are far away from any edge, so there is nothing to compute
+    vec2 r = vec2(~,3F) / size;
+    float sum = texture(texture0, fragTexCoord + r).r + texture(texture0, fragTexCoord - r).r
+              + texture(texture0, fragTexCoord + vec2(r.x, -r.y)).r
+              + texture(texture0, fragTexCoord + vec2(-r.x, r.y)).r;
+    if (sum < 0.001) discard;
+    if (sum > 3.999) { finalColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    vec2 drift = vec2(~,3F, ~,3F) * time;
+    vec2 shift = vec2(clouds(1.6 * place + drift), clouds(1.6 * place - drift + 40.0));
+    float hidden = texture(texture0, (place + ~,3F * 2.0 * (shift - 0.5)) / size).r;
+    // the edges are a bit lighter, as smoke
+    float light = 0.45 * clouds(2.5 * place - drift) * (1.0 - smoothstep(0.45, 0.95, hidden));
+    finalColor = vec4(vec3(light), smoothstep(0.2, 0.7, hidden)) * fragColor;
+}
+"
+          (max 0.5 (/ +fog-wobble+ 2)) (* 1.6 +fog-drift+) (* 0.8 +fog-drift+) (/ +fog-wobble+ 2)))
+
+(defun load-fog ()
+  (setf +fog-shader+ (raylib:load-shader-from-memory (cffi:null-pointer)
+                                                     (fog-source))
+        +fog-time+ (raylib:get-shader-location +fog-shader+ "time")))
+
+(defun unload-fog ()
+  (raylib:unload-shader +fog-shader+)
+  (setf +fog-shader+ nil))
+
+(defun make-pixel-texture (width height)
+  "Return an empty texture, see PAINT-PIXELS."
+  (let* ((image (raylib:gen-image-color width height :white))
+         (texture (raylib:load-texture-from-image image)))
+    (raylib:unload-image image)
+    texture))
+
+(defun pixel (red green blue)
+  "Return the color as number, as it is needed for a texture."
+  (logior red (ash green 8) (ash blue 16) (ash 255 24)))
+
+(defun paint-pixels (texture width height color)
+  "Paint TEXTURE. COLOR is a function of x and y, returning a PIXEL."
+  (declare (type fixnum width height) (type function color))
+  (cffi:with-foreign-object (pixels :uint32 (* width height))
+    (dotimes (y height)
+      (dotimes (x width)
+        (setf (cffi:mem-aref pixels :uint32 (+ x (the fixnum (* y width))))
+              (the (unsigned-byte 32) (funcall color x y)))))
+    (raylib:update-texture texture pixels)))
+
+(defun paint-fog (texture fog)
+  "Paint TEXTURE with FOG, an array of the thickness from 0 to 255.
+This happens in each frame, while the fog is clearing, so it has to be fast."
+  (declare (type (simple-array (unsigned-byte 8) (* *)) fog)
+           (optimize speed))
+  (let* ((width (array-dimension fog 0))
+         (height (array-dimension fog 1))
+         (pixels (make-array (array-total-size fog)
+                             :element-type '(unsigned-byte 32))))
+    (dotimes (x width)
+      (dotimes (y height)
+        (setf (aref pixels (+ x (the fixnum (* y width))))
+              ;; the same for red, green and blue
+              (logior #xFF000000 (* #x010101 (aref fog x y))))))
+    (cffi:with-pointer-to-vector-data (pointer pixels)
+      (raylib:update-texture texture pointer))))
 
 (defun load-sheets ()
   "Load all textures. The window has to be open."
@@ -229,6 +333,7 @@ void main()
               +player-colors+)
   (load-ripples)
   (load-sights)
+  (load-fog)
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
@@ -239,6 +344,7 @@ void main()
 
 (defun unload-sheets ()
   (unload-ripples)
+  (unload-fog)
   (unload-sheet +tile-textures+)
   (unload-sheet +actor-textures+)
   (unload-sheet +overlay-textures+)

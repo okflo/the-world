@@ -369,7 +369,7 @@ Actors are more important than buildings."
           (destructuring-bind (x y) (coords building)
             (shoot world building (list x (- y +building-top+)) attack enemy)))))))
 
-(defun advance-defenses (world seconds)
+(defun advance-defences (world seconds)
   (dolist (building (buildings world))
     (when (and (finished-p building)
                (kind-property +overlays+ (kind building) :attacks))
@@ -503,7 +503,7 @@ The same kind on the same tile shares a way. As this takes time, there are only
 (defun advance-fights (world seconds)
   "Let everybody fight for SECONDS."
   (advance-shots world seconds)
-  (advance-defenses world seconds)
+  (advance-defences world seconds)
   (let ((chasing nil))
     (dolist (actor (loop for actor being the hash-values of (actors world)
                          collect actor))

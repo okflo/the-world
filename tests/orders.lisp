@@ -30,3 +30,14 @@
     (false (order world player :change-tile :nowhere '(1 0)))
     (false (order world player :train '(-1 0) :orc))
     (false (order world player :build (list (id farmer)) :barracks '(-1 0)))))
+
+(define-test testing-feature
+  :parent orders
+  (let ((world (draw-world ".."))
+        (+features+ (list :testing nil)))
+    (declare (special +features+))
+    (false (order world (anna world) :place-actor :elf '(0 0)))
+    (false (order world (anna world) :change-tile :hills '(0 0)))
+    (setf (feature-p :testing) t)
+    (true (order world (anna world) :place-actor :elf '(0 0)))
+    (true (order world (anna world) :change-tile :hills '(0 0)))))

@@ -40,7 +40,9 @@
 ;;; Selecting
 
 (defun make-view (world)
-  "Return the view of Anna, it doesn't need a window as long as nothing is drawn."
+  "Return the view of Anna, it doesn't need a window as long as nothing is drawn.
+She has already explored everything."
+  (explore world (anna world) '(0 0) 1000)
   (make-instance 'view :world world :player (anna world)))
 
 (define-test click-single-actor
@@ -128,7 +130,11 @@
     (is equal (list farmer) (selected-actors view)
         "A building can't be added to actors")
     (click-tile view (tile-at world 2 0) nil)
-    (false (selected-building view) "It is unfinished")
+    (is eq :mine (kind (selected-building view)) "Although it is unfinished")
+    (is equal '() (actions view) "It can't do anything yet")
+    (is string= "Mine (0%)" (entry-text view (selected-building view)))
+    (is string= "Farmers building: 0"
+        (building-activity world (selected-building view)))
     (order world (anna world) :place-actor :orc '(0 0))
     (click-tile view (tile-at world 0 0) nil)
     (is = 2 (length (tile-entries view (tile-at world 0 0))))
@@ -660,8 +666,8 @@
          (view (make-view world)))
     (setf (selected-actors view)
           (list (place-actor world player :farmer '(0 0))))
-    (true (member '(:build :harbour) (actions view) :test #'equal))
-    (false (member '(:build :wizards-tower) (actions view) :test #'equal))
+    (true (member '(:build :harbour) (build-actions view) :test #'equal))
+    (false (member '(:build :wizards-tower) (build-actions view) :test #'equal))
     (is string= "Only at the coast or a river"
         (action-problem view '(:build :harbour) (tile-at world 0 1)))
     (is string= "Needs sawmill, farm, barracks, gold"
@@ -669,7 +675,21 @@
     (dolist (kind '(:sawmill :farm :barracks))
       (finished-building world player kind 0 1))
     (push :gold (harvested player))
-    (true (member '(:build :wizards-tower) (actions view) :test #'equal))))
+    (true (member '(:build :wizards-tower) (build-actions view) :test #'equal))
+    ;; they are in a menu of their own
+    (true (member '(:build-menu) (actions view) :test #'equal))
+    (false (find :build (actions view) :key #'first))
+    (click-action view '(:build-menu))
+    (true (build-menu-open-p view))
+    (false (current-action view))
+    (click-action view '(:build :harbour))
+    (is equal '(:build :harbour) (current-action view))
+    (false (build-menu-open-p view) "It folds, to see the map")
+    (true (active-action-p view '(:build-menu)))
+    (click-action view '(:build-menu))
+    (setf (selected-actors view) nil)
+    (forget-dead view)
+    (false (build-menu-open-p view) "There is nobody to build")))
 
 (define-test minimap
   :parent gui
@@ -721,3 +741,76 @@
     (setf (life sawmill) 449.5)
     (is string= "Health 450 / 600" (health-text sawmill))
     (is string= "Farmers working: 0" (building-activity world sawmill))))
+
+(define-test farmers-choose
+  :parent gui
+  (let* ((world (draw-world "h.h"))
+         (player (anna world))
+         (view (make-view world))
+         (tile (tile-at world 0 0))
+         (mine (finished-building world player :mine 0 0))
+         (farmers (loop repeat 3 collect (place-actor world player :farmer '(0 0)))))
+    (setf (resource tile :gold) 500
+          (gethash '(0 0) (searched player)) t)
+    (setf (selected-actors view) farmers)
+    (is equal '((:harvest) (:harvest :stone) (:harvest :gold))
+        (find '(:harvest) (button-rows (actions view)) :key #'first :test #'equal)
+        "They are in one row")
+    ;; who has nothing to do, needs a target
+    (click-action view '(:harvest :gold))
+    (is equal '(:harvest :gold) (current-action view))
+    (is string= "Harvest gold" (action-text view '(:harvest :gold) tile))
+    (is string= "Nothing to harvest"
+        (action-problem view '(:harvest :gold) (tile-at world 1 0)))
+    (is eq nil (action-problem view '(:harvest :gold) tile))
+    (click-target view tile)
+    (advance world 1)
+    (is equal '(:gold 3) (products-in-work world mine))
+    (true (active-action-p view '(:harvest :gold)))
+    ;; who is already there, changes at once
+    (setf (selected-actors view) (list (first farmers)))
+    (click-action view '(:harvest :stone))
+    (false (current-action view))
+    (advance world 1)
+    (is equal '(:stone 1 :gold 2) (products-in-work world mine))
+    (true (active-action-p view '(:harvest :stone)))
+    (false (active-action-p view '(:harvest :gold)))
+    (is string= "Farmer (harvesting stone)" (actor-text world (first farmers)))
+    (is string= "Farmer (harvesting gold)" (actor-text world (second farmers)))
+    (is string= "Mine (stone, gold)" (entry-text view mine))
+    (is string= "Farmers: stone 1, gold 2" (building-activity world mine))
+    (is equal (list (list :stone player 1) (list :gold player 2))
+        (tile-symbols view tile))
+    ;; the mine still changes all of them
+    (setf (selected-actors view) nil
+          (selected-building view) mine)
+    (true (active-action-p view '(:produce :gold)))
+    (click-action view '(:produce :stone))
+    (is equal '(:stone 3) (products-in-work world mine))
+    (false (active-action-p view '(:produce :gold)))
+    ;; not possible: it asks for another mine
+    (setf (resource tile :gold) 0
+          (selected-building view) nil
+          (selected-actors view) farmers)
+    (click-action view '(:harvest :gold))
+    (is equal '(:harvest :gold) (current-action view))
+    (is string= "Nothing left" (action-problem view '(:harvest :gold) tile))))
+
+(define-test repair-by-clicking
+  :parent gui
+  (let* ((world (draw-world "w."))
+         (view (make-view world))
+         (tile (tile-at world 0 0))
+         (sawmill (finished-building world (anna world) :sawmill 0 0)))
+    (setf (selected-actors view)
+          (list (place-actor world (anna world) :farmer '(1 0))))
+    (is string= "Not damaged" (action-problem view '(:repair) tile))
+    (is string= "No own building"
+        (action-problem view '(:repair) (tile-at world 1 0)))
+    (setf (life sawmill) 500)
+    (click-action view '(:repair))
+    (click-target view tile)
+    (advance world 5)
+    (is string= "Farmer (repairing)"
+        (actor-text world (first (selected-actors view))))
+    (is equal (list (list :repair (anna world) 1)) (tile-symbols view tile))))

@@ -13,7 +13,7 @@
   '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 50
                  :attacks (:lightning :frost :fireball :heal :staff)
                  :cost (:grain 40 :gold 30) :training-seconds 30 :eats 2)
-    (:elf        :seconds-per-tile 1.5 :terrain (:land) :life 60
+    (:elf        :seconds-per-tile 1.5 :sight 6 :terrain (:land) :life 60
                  :attacks (:bow :dagger)
                  :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
     (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain) :life 140
@@ -24,19 +24,19 @@
                  :cost (:grain 40) :training-seconds 15 :eats 2)
     (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
                  :attacks (:pitchfork)
-                 :tasks (:search :build :harvest)
+                 :tasks (:search :build :harvest :repair)
                  :cost (:grain 50) :training-seconds 20)
     (:paper-ship :seconds-per-tile 2.0 :terrain (:sea)
                  :cost (:wood 20) :training-seconds 8)
-    (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
-    (:goose      :seconds-per-tile 0.8 :terrain :any)
-    (:colibri    :seconds-per-tile 0.6 :terrain :any)
-    (:dragon     :seconds-per-tile 0.5 :terrain :any :life 400
+    (:swan       :seconds-per-tile 1.5 :sight 7 :terrain (:sea :meadow))
+    (:goose      :seconds-per-tile 0.8 :sight 8 :terrain :any)
+    (:colibri    :seconds-per-tile 0.6 :sight 7 :terrain :any)
+    (:dragon     :seconds-per-tile 0.5 :sight 8 :terrain :any :life 400
                  :attacks (:fire-breath :claws))
     (:amazon     :seconds-per-tile 1.5 :terrain (:land) :life 70
                  :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
-    (:ship       :seconds-per-tile 1.0 :terrain (:sea) :life 250
+    (:ship       :seconds-per-tile 1.0 :sight 7 :terrain (:sea) :life 250
                  :attacks (:cannon)
                  :cost (:wood 150 :stone 50) :training-seconds 30))
   "All kinds of actors with their properties:
@@ -45,6 +45,7 @@
                    is allowed to enter. :ANY is for flying actors: they may
                    enter every tile and aren't slowed down by its :COST.
 :TASKS             list of names of +TASKS+, the actor is able to do.
+:SIGHT             how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
 :COST              resources needed to train the actor in a building.
 :TRAINING-SECONDS  time needed for it.
 :EATS              grain needed per minute. Without, the actor needs none.

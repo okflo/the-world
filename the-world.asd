@@ -6,6 +6,7 @@
   :depends-on (:cl-raylib :cffi)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
   :components ((:file "packages")
+               (:file "features" :depends-on ("packages"))
                (:file "map-generation" :depends-on ("packages"))
                (:file "resources" :depends-on ("packages"))
                (:file "map"
@@ -18,6 +19,9 @@
                (:file "the-world" :depends-on ("packages" "map" "actors"))
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
+               (:file "exploring"
+                :depends-on ("packages" "map" "players" "actors" "the-world"
+                             "movement"))
                (:file "buildings"
                 :depends-on ("packages" "resources" "map" "players" "actors"))
                (:file "attacks"
@@ -30,14 +34,14 @@
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "buildings" "tasks"))
                (:file "orders"
-                :depends-on ("packages" "map" "players" "actors" "the-world"
-                             "movement" "buildings" "attacks" "tasks"))
+                :depends-on ("packages" "features" "map" "players" "actors"
+                             "the-world" "movement" "buildings" "attacks" "tasks"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "movement" "buildings" "attacks"
                              "tasks" "economy" "orders"))
                (:file "gui"
-                :depends-on ("packages" "sights" "load-assets" "map" "actors" "the-world"
+                :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
                              "orders" "computer"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
@@ -59,6 +63,7 @@
                (:file "attacks")
                (:file "world")
                (:file "computer")
+               (:file "exploring" :depends-on ("package" "helpers"))
                (:file "sights" :depends-on ("package" "helpers"))
                (:file "gui"))
   :perform (asdf:test-op (operation system)
