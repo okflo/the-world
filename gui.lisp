@@ -108,8 +108,8 @@ The bar is red, if nobody is working on it."
   "Mark TILE, if the player has found gold there."
   (when (and (searched-p (player view) (coords tile))
              (plusp (resource tile :gold)))
-    (let ((x (+ (* (first (coords tile)) +tile-width+) 224))
-          (y (+ (* (second (coords tile)) +tile-height+) 32)))
+    (let ((x (+ (* (first (coords tile)) +tile-width+) 26))
+          (y (+ (* (second (coords tile)) +tile-height+) 26)))
       (raylib:draw-circle x y 18.0 :black)
       (raylib:draw-circle x y 15.0 :gold))))
 
@@ -755,6 +755,73 @@ player are stacked."
                  do
                     (draw-actors-at-location view group))))
 
+;;; Symbols at the tiles, where actors are working
+
+(defparameter +task-symbols+
+  '((:search
+     (0.2 (-0.15 -0.6) (0.17 -0.47) (0.3 -0.15) (0.17 0.17) (-0.15 0.3)
+      (-0.47 0.17) (-0.6 -0.15) (-0.47 -0.47) (-0.15 -0.6))
+     (0.28 (0.2 0.2) (0.6 0.6)))
+    (:build
+     (0.2 (0.0 0.7) (0.0 -0.3))
+     (0.42 (-0.45 -0.35) (0.45 -0.35)))
+    (:harvest
+     (0.18 (0.0 0.75) (0.0 -0.7))
+     (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65))))
+  "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork.
+A line is a list of its thickness and its points. The symbol reaches from -1 to 1
+in both directions.")
+(defparameter +symbol-radius+ 38
+  "Size of the symbols on the map.")
+(defparameter +symbol-pixels+ 19
+  "The symbols don't get smaller than this at the screen.")
+
+(defun draw-task-symbol (name x y radius color)
+  "Draw the symbol of the task NAME with its center at X, Y in a ring of COLOR.
+It swings, as somebody is working."
+  (raylib:draw-circle-v (vec x y) (float radius 1.0) color)
+  (raylib:draw-circle-v (vec x y) (* radius 0.86) :white)
+  (let* ((angle (* 0.35 (sin (* 6 (raylib:get-time)))))
+         (size radius))
+    (flet ((place (point)
+             (destructuring-bind (px py) point
+               (vec (+ x (* size (- (* px (cos angle)) (* py (sin angle)))))
+                    (+ y (* size (+ (* px (sin angle)) (* py (cos angle)))))))))
+      (loop for (thickness . points) in (rest (assoc name +task-symbols+))
+            for thick = (float (* size thickness) 1.0)
+            do
+               (loop for (from to) on (mapcar #'place points)
+                     while to
+                     do
+                        (raylib:draw-line-ex from to thick :black)
+                        ;; close the gap between two lines
+                        (when (> (length points) 2)
+                          (raylib:draw-circle-v to (/ thick 2) :black)))))))
+
+(defun draw-tasks (view)
+  "Draw symbols in the upper right corner of the tiles, where actors are working.
+There is one for each task and player."
+  (let ((radius (min (/ +tile-width+ 4)
+                     (max +symbol-radius+
+                          (/ +symbol-pixels+
+                             (raylib:camera2d-zoom (camera view)))))))
+    (loop for actors in (actors-currently-visible view)
+          for working = (remove :working actors :key #'status :test-not #'eq)
+          do
+             (loop for (actor) in (group-by (lambda (actor)
+                                              (list (first (task actor))
+                                                    (owner actor)))
+                                            working)
+                   for (x y) = (coords actor)
+                   for i from 0
+                   do
+                      (draw-task-symbol (first (task actor))
+                                        (- (* (1+ x) +tile-width+) 6
+                                           (* radius (1+ (* 2 i))))
+                                        (+ (* y +tile-height+) 6 radius)
+                                        radius
+                                        (player-color (owner actor)))))))
+
 (defun draw-menu-background (x y width height)
   (raylib:draw-rectangle x y width height
                          (raylib:make-rgba 220 220 220 240)))
@@ -1040,7 +1107,8 @@ a box describing the selected tile and one with the selected actors."
                    :width +tile-width+
                    :height +tile-height+)
                   5.0 :red)))
-      (draw-actors view))
+      (draw-actors view)
+      (draw-tasks view))
     (draw-compass)
     (draw-menu view)))
 
