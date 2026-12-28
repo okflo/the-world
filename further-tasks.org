@@ -15,7 +15,26 @@ replace the orange dot for found gold with the symbol of aurum.
 ** DONE animate the water
 CLOSED: [2026-12-28 Mon]
 animate the water, give it smooth rippeling effects.
+** DONE add harbours
+CLOSED: [2026-12-28 Mon]
+give the farmer additionally the action to build a habor at the coast
+of the sea but also rivers.  (not if the tile is mountain or hills).
 
+Harbours can train ships and paperships.
+
+** DONE wizards
+CLOSED: [2026-12-28 Mon]
+having barracks, sawmill, farms, and found and mined gold, give the
+farmer the action to build wizard towers.
+
+Wizard towers can train wizards.
+
+** TODO add further eye candy per tile
+- rarely at water show for some seconds a seamonster.
+- in the hills, shortly foxes or wolves glimse from behind the hills.
+- randomly in some mountains you see eagles
+- meadows show rabbits, sheeps
+- in the woods, wolves are glimpsing.
 
 * bugs
 ** DONE farmer at plain tile

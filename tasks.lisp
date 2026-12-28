@@ -170,9 +170,28 @@ Tiles, where another one of the same player is going to search, don't count."
         when (kind-property +overlays+ kind :cost)
           collect kind))
 
+(defun missing-needs (world player kind)
+  "Return the part of :NEEDS of the building KIND, that PLAYER doesn't have."
+  (remove-if (lambda (need)
+               (if (member need +resources+)
+                   (member need (harvested player))
+                   (find-if (lambda (building)
+                              (and (eq (kind building) need)
+                                   (eq (owner building) player)
+                                   (finished-p building)))
+                            (buildings world))))
+             (kind-property +overlays+ kind :needs)))
+
+(defun beside-p (world coords terrain)
+  "Return true, if one of the four neighbours of COORDS belongs to TERRAIN."
+  (destructuring-bind (x y) coords
+    (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
+          for tile = (get-tile (playfield world) (list (+ x dx) (+ y dy)))
+            thereis (and tile (terrain-includes-p terrain (kind tile))))))
+
 (defun build-problem (world player kind coords)
   "Return, why PLAYER can't build a building of KIND at COORDS, or nil.
-It is one of :impossible, :occupied, :ground and :cost."
+It is one of :impossible, :occupied, :needs, :ground, :beside and :cost."
   (let ((tile (get-tile (playfield world) coords)))
     (cond
       ((not (and tile (member kind (buildable-kinds)))) :impossible)
@@ -183,8 +202,12 @@ It is one of :impossible, :occupied, :ground and :cost."
                       (eq (owner building) player)
                       (not (finished-p building)))
            :occupied)))
+      ((missing-needs world player kind) :needs)
       ((not (member (kind tile) (kind-property +overlays+ kind :ground)))
        :ground)
+      ((let ((terrain (kind-property +overlays+ kind :beside)))
+         (and terrain (not (beside-p world coords terrain))))
+       :beside)
       ((not (affordable-p player (kind-property +overlays+ kind :cost)))
        :cost))))
 

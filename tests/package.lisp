@@ -30,7 +30,7 @@
                 #:find-way #:send-actors #:advance-actors
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
-                #:+tasks+ #:buildable-kinds #:build-problem #:known-resource
+                #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:known-resource
                 #:searched-p #:searched #:area-coords #:searchable-coords
                 ;; economy
                 #:harvest-rates #:product #:product-problem #:current-product #:workers #:paused-p #:exhausted-p
@@ -44,7 +44,7 @@
                 ;; computer
                 #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
                 #:add-computer #:think #:land #:player-actors #:player-buildings
-                #:missing-buildings #:think-of-producing #:warriors
+                #:missing-buildings #:think-of-producing #:saved-for-building #:leaves-savings-p #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building

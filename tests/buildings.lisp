@@ -68,3 +68,83 @@
     (advance world 20.5)
     (is equal '(:farmer) (kinds-at world 0 0))
     (is = 50 (resource player :grain) "Farmers don't eat")))
+
+(define-test harbour
+  :parent buildings
+  ;; the water in the south is a river
+  (let* ((world (draw-world ".h~~"
+                            "..~~"
+                            "...h"
+                            "~~~."))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 1))))
+    (flet ((problem (x y) (build-problem world player :harbour (list x y))))
+      (is eq nil (problem 1 1))
+      (is eq nil (problem 0 2) "At a river")
+      (is eq :beside (problem 0 1))
+      (is eq :beside (problem 0 0))
+      (is eq :ground (problem 1 0) "Not in the hills")
+      (is eq :ground (problem 2 0) "Not in the water"))
+    (true (order world player :build (list (id farmer)) :harbour '(1 1)))
+    (advance world 30)
+    (true (finished-p (overlay (tile-at world 1 1))))
+    (set-stock player :wood 170 :stone 50)
+    (true (order world player :train '(1 1) :ship))
+    (true (order world player :train '(1 1) :paper-ship))
+    (is = 0 (resource player :wood))
+    (advance world 39)
+    (is equal '(:farmer :paper-ship :ship) (kinds-at world 1 1))
+    (let ((ship (find :ship (get-actors world '(1 1)) :key #'kind)))
+      (order world player :move (list (id ship)) '(3 0))
+      (advance world 5)
+      (is equal '(3 0) (coords ship) "It leaves the harbour")
+      (order world player :move (list (id ship)) '(1 1))
+      (advance world 5)
+      (is equal '(1 1) (coords ship) "It comes back"))
+    (let ((foreign (place-actor world (bert world) :ship '(2 1))))
+      (false (can-enter-p foreign (tile-at world 1 1)) "It isn't his harbour"))))
+
+(define-test harbour-diagonal-to-water
+  :parent buildings
+  (let ((world (draw-world ".."
+                           ".~")))
+    (is eq :beside (build-problem world (anna world) :harbour '(0 0))
+        "Ships couldn't leave it")))
+
+(define-test unfinished-harbour
+  :parent buildings
+  (let ((world (draw-world ".~")))
+    (place-building world (anna world) :harbour (tile-at world 0 0))
+    (false (can-enter-p (place-actor world (anna world) :ship '(1 0))
+                        (tile-at world 0 0)))))
+
+(define-test wizards-tower
+  :parent buildings
+  (let* ((world (draw-world "wh.." "...."))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(1 0))))
+    (set-stock player :stone 1000 :gold 500 :grain 100)
+    (flet ((needs () (missing-needs world player :wizards-tower)))
+      (is equal '(:sawmill :farm :barracks :gold) (needs))
+      (is eq :needs (build-problem world player :wizards-tower '(3 0)))
+      (finished-building world player :sawmill 0 0)
+      (finished-building world player :farm 2 0)
+      (finished-building world (bert world) :barracks 3 1)
+      (let ((barracks (place-building world player :barracks (tile-at world 0 1))))
+        (is equal '(:barracks :gold) (needs) "They are unfinished")
+        (setf (seconds-left barracks) 0))
+      (is equal '(:gold) (needs) "It has to be mined")
+      (finished-building world player :mine 1 0)
+      (setf (resource (tile-at world 1 0) :gold) 50
+            (gethash '(1 0) (searched player)) t)
+      (order world player :produce '(1 0) :gold)
+      (order world player :harvest (list (id farmer)) '(1 0))
+      (advance world 1)
+      (is equal '() (needs))
+      (false (missing-needs world player :farm) "Others need nothing"))
+    (true (order world player :build (list (id farmer)) :wizards-tower '(3 0)))
+    (advance world 50)
+    (true (finished-p (overlay (tile-at world 3 0))))
+    (true (order world player :train '(3 0) :wizard))
+    (advance world 31)
+    (true (member :wizard (kinds-at world 3 0)))))

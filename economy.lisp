@@ -65,7 +65,8 @@ It is only one, see CURRENT-PRODUCT."
           for amount = (min (per-minute rate seconds) (resource tile resource))
           do
              (decf (resource tile resource) amount)
-             (incf (resource player resource) amount))
+             (incf (resource player resource) amount)
+             (pushnew resource (harvested player)))
     ;; it ends, when it isn't possible any more
     nil))
 

@@ -11,7 +11,8 @@
 ;; The order has to be the same as in the sheet of the actors.
 (defparameter +actors+
   '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 50
-                 :attacks (:lightning :frost :fireball :heal :staff))
+                 :attacks (:lightning :frost :fireball :heal :staff)
+                 :cost (:grain 40 :gold 30) :training-seconds 30 :eats 2)
     (:elf        :seconds-per-tile 1.5 :terrain (:land) :life 60
                  :attacks (:bow :dagger)
                  :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
@@ -25,7 +26,8 @@
                  :attacks (:pitchfork)
                  :tasks (:search :build :harvest)
                  :cost (:grain 50) :training-seconds 20)
-    (:paper-ship :seconds-per-tile 2.0 :terrain (:sea))
+    (:paper-ship :seconds-per-tile 2.0 :terrain (:sea)
+                 :cost (:wood 20) :training-seconds 8)
     (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
     (:goose      :seconds-per-tile 0.8 :terrain :any)
     (:colibri    :seconds-per-tile 0.6 :terrain :any)
@@ -35,7 +37,8 @@
                  :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
     (:ship       :seconds-per-tile 1.0 :terrain (:sea) :life 250
-                 :attacks (:cannon)))
+                 :attacks (:cannon)
+                 :cost (:wood 150 :stone 50) :training-seconds 30))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
 :TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor
@@ -99,12 +102,26 @@
 (defun flying-p (actor)
   (eq (actor-terrain actor) :any))
 
+(defun terrain-includes-p (terrain kind)
+  "Return true, if TERRAIN, a list of names of +TERRAINS+ and/or kinds of tiles,
+includes KIND."
+  (loop for name in terrain
+          thereis (or (eq name kind)
+                      (member kind (rest (assoc name +terrains+))))))
+
+(defun admitted-p (actor building)
+  "Return true, if BUILDING lets ACTOR in, that couldn't enter the tile otherwise."
+  (and building
+       (finished-p building)
+       (eq (owner building) (owner actor))
+       (intersection (kind-property +overlays+ (kind building) :admits)
+                     (actor-terrain actor))))
+
 (defun can-enter-p (actor tile)
   "Return true, if ACTOR is allowed to move to TILE."
   (or (flying-p actor)
-      (loop for name in (actor-terrain actor)
-              thereis (or (eq name (kind tile))
-                          (member (kind tile) (rest (assoc name +terrains+)))))))
+      (terrain-includes-p (actor-terrain actor) (kind tile))
+      (admitted-p actor (overlay tile))))
 
 (defun appetite (actor)
   "Return, how much grain ACTOR eats per minute."

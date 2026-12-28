@@ -643,3 +643,21 @@
              (true (member building (popup-entries view))
                    "~A with a farmer" kind)
              (true (stringp (entry-text view building))))))
+
+(define-test build-actions
+  :parent gui
+  (let* ((world (draw-world "h.~" "..."))
+         (player (anna world))
+         (view (make-view world)))
+    (setf (selected-actors view)
+          (list (place-actor world player :farmer '(0 0))))
+    (true (member '(:build :harbour) (actions view) :test #'equal))
+    (false (member '(:build :wizards-tower) (actions view) :test #'equal))
+    (is string= "Only at the coast or a river"
+        (action-problem view '(:build :harbour) (tile-at world 0 1)))
+    (is string= "Needs sawmill, farm, barracks, gold"
+        (action-problem view '(:build :wizards-tower) (tile-at world 0 1)))
+    (dolist (kind '(:sawmill :farm :barracks))
+      (finished-building world player kind 0 1))
+    (push :gold (harvested player))
+    (true (member '(:build :wizards-tower) (actions view) :test #'equal))))

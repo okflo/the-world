@@ -11,6 +11,8 @@
           :documentation "List of red, green and blue from 0 to 255.")
    (resources :initform (copy-list +start-resources+) :accessor resources
               :documentation "Plist of the amounts of resources.")
+   (harvested :initform nil :accessor harvested
+              :documentation "List of the kinds of resources harvested until now.")
    (hungry-p :initform nil :accessor hungry-p
              :documentation "True, if there is not enough grain for the actors.")
    (searched :initform (make-hash-table :test 'equal) :accessor searched

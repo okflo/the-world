@@ -22,7 +22,11 @@ Wood and gold are enough for a long game."
     (values world (add-computer world (bert world)))))
 
 (defun building-kinds (world)
-  (sort (mapcar #'kind (remove-if-not #'finished-p (buildings world)))
+  "Return the sorted kinds of all finished buildings, that aren't exhausted."
+  (sort (mapcar #'kind (remove-if (lambda (building)
+                                    (or (not (finished-p building))
+                                        (exhausted-p world building)))
+                                  (buildings world)))
         #'string<))
 
 (define-test first-order
@@ -76,7 +80,7 @@ Wood and gold are enough for a long game."
                                  :key (lambda (actor) (first (task actor))))))
                (advance world 1))
       (is equal '() refused)
-      (is equal '(:barracks :farm :farm :mine :mine :sawmill)
+      (is equal '(:barracks :farm :farm :mine :mine :sawmill :wizards-tower)
           (building-kinds world))
       (is equal '() (missing-buildings world player))
       (is = +computer-farmers+
@@ -212,3 +216,22 @@ Wood and gold are enough for a long game."
       (order world player :produce '(8 6) :gold)
       (false (think-of-producing world computer))
       (is eq :stone (current-product player (tile-at world 6 4))))))
+
+(define-test saving-gold
+  :parent computer
+  (multiple-value-bind (world computer) (draw-computer-world)
+    (declare (ignore computer))
+    (let ((player (bert world)))
+      (loop for (kind x y) in '((:sawmill 0 0) (:farm 5 1) (:farm 6 1)
+                                (:barracks 7 1) (:mine 6 4) (:mine 8 6))
+            do
+               (finished-building world player kind x y))
+      (setf (gethash '(8 6) (searched player)) t)
+      (false (saved-for-building world player) "Gold hasn't been mined yet")
+      (push :gold (harvested player))
+      (is = 50 (getf (saved-for-building world player) :gold))
+      (set-stock player :gold 59)
+      (false (leaves-savings-p player :amazon (saved-for-building world player)))
+      (true (leaves-savings-p player :orc (saved-for-building world player)))
+      (set-stock player :gold 60)
+      (true (leaves-savings-p player :amazon (saved-for-building world player))))))

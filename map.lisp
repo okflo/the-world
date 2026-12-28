@@ -50,17 +50,31 @@
     (:sawmill :cost (:wood 50 :stone 20) :seconds 15 :life 600
               :ground (:light-wood :dense-wood)
               :harvests (:wood 60))
-    (:wizards-tower)
+    (:wizards-tower :cost (:stone 150 :gold 50) :seconds 40 :life 1000
+                    :ground (:meadow :hills :desert :stoney-plain)
+                    :needs (:sawmill :farm :barracks :gold)
+                    :trains (:wizard))
     (:farm :cost (:wood 60) :seconds 15 :life 600
            :ground (:meadow)
            :harvests (:grain 60)
            :grows (:grain 40)
            :trains (:farmer))
-    (:harbour))
+    (:harbour :cost (:wood 150 :stone 50) :seconds 25 :life 1000
+              :ground (:meadow :desert :light-wood :dense-wood :stoney-plain
+                       :swamp :village :city)
+              :beside (:sea)
+              :admits (:sea)
+              :trains (:ship :paper-ship)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it.
 :GROUND   list of the kinds of tiles, it can be built on.
+:BESIDE   list of names of +TERRAINS+ and/or kinds of tiles: one of the four
+          neighbours has to be one of them.
+:NEEDS    what the player must have, before it can be built: finished buildings
+          and resources, that have been harvested at least once.
+:ADMITS   list like :BESIDE: the owner's actors, that can move there, can enter
+          the tile of the finished building as well.
 :TRAINS   list of the kinds of actors, that can be trained there.
 :HARVESTS what each actor working there harvests per minute. If there are several
           resources, it is one at a time: the chosen one, else the first one left.

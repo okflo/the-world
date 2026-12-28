@@ -9,12 +9,12 @@
 
 (defparameter +computer-plan+
   '((:sawmill :wood) (:farm :grain) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain))
+    (:farm :grain) (:wizards-tower))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
 nothing left of the resource, the building has to be replaced by a new one.")
 
-(defparameter +computer-stock+ '(:wood 200 :stone 100 :grain 100 :gold 40)
+(defparameter +computer-stock+ '(:wood 200 :stone 150 :grain 100 :gold 60)
   "The amounts of resources, a computer player wants to have in stock.")
 
 (defparameter +computer-savings+ '(:wood 50 :stone 20)
@@ -204,7 +204,8 @@ VALUE is a function of a tile, returning a positive number or nil."
         ((farmers-with-task farmers :build) nil)
         (t
          (loop for (kind resource) in (missing-buildings world player)
-               for site = (find-site computer kind resource)
+               for site = (unless (missing-needs world player kind)
+                            (find-site computer kind resource))
                when site
                  ;; if it is too expensive, save the resources for it
                  return (when (worth-it-p player kind)
@@ -300,11 +301,25 @@ farmers are busy, one changes from something, there is plenty of."
 
 ;;; Training
 
+(defun saved-for-building (world player)
+  "Return the cost of the next building, PLAYER needs and may build, as plist."
+  (loop for (kind) in (missing-buildings world player)
+        unless (missing-needs world player kind)
+          return (kind-property +overlays+ kind :cost)))
+
+(defun leaves-savings-p (player kind savings)
+  "Return true, if training KIND doesn't use anything, that is needed for SAVINGS."
+  (loop for (resource amount) on (kind-property +actors+ kind :cost) by #'cddr
+        for saved = (getf savings resource 0)
+        always (or (zerop saved)
+                   (>= (- (resource player resource) amount) saved))))
+
 (defun think-of-training (world computer actors farmers)
   "Return an order to train somebody in a building, that does nothing, or nil.
 It is only one, as each of them has to be paid."
   (let* ((player (player computer))
          (buildings (player-buildings world player))
+         (savings (saved-for-building world player))
          (waiting (loop for building in buildings
                         append (queue building)))
          (more-farmers-p (< (+ (length farmers) (count :farmer waiting))
@@ -329,6 +344,7 @@ It is only one, as each of them has to be paid."
                           (remove-if-not
                            (lambda (kind)
                              (and (wanted-p kind)
+                                  (leaves-savings-p player kind savings)
                                   (not (train-problem player building kind))))
                            (trainable-kinds building)))
             when kinds

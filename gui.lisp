@@ -432,8 +432,15 @@ If there is not enough space, the last row is left for this number."
      (max 1 (+ (length actors) (if (plusp hidden) 1 0)))))
 
 (defun selection-box-actors (view)
-  "Return the selected actors to show and the number of the others."
-  (limit-rows (reverse (selected-actors view)) +selection-box-rows+))
+  "Return the selected actors to show and the number of the others.
+There are fewer rows, if the buttons need the space."
+  (let ((space (- (nth-value 1 (player-box-area))
+                  (nth-value 1 (tile-box-area)) (tile-box-height)
+                  (* 4 +menu-padding+)
+                  (buttons-height view))))
+    (limit-rows (reverse (selected-actors view))
+                (clamp (floor space +actor-row-height+)
+                       2 +selection-box-rows+))))
 
 (defun able-actors (view task &optional attack)
   "Return the selected actors, that are able to do TASK.
@@ -482,13 +489,14 @@ An action is a list of its name and arguments."
             (list '(:harvest)))
           (when (able-actors view :build)
             (loop for kind in (buildable-kinds)
-                  collect (list :build kind)))))
+                  unless (missing-needs (world view) (player view) kind)
+                    collect (list :build kind)))))
 
 (defun button-height (action)
   (ecase (first action)
     ((:search :harvest :attack :produce) 30)
-    ;; with an image and the cost below
-    ((:build :train) 74)))
+    ;; with an image and the cost
+    ((:build :train) 52)))
 
 (defun buttons-height (view)
   "Return the height of all buttons and the gaps above them."
@@ -934,6 +942,11 @@ immediately."
          ((nil) nil)
          (:occupied "There is a building")
          (:ground "Not on this ground")
+         (:beside "Only at the coast or a river")
+         (:needs (format nil "Needs ~{~(~A~)~^, ~}"
+                         (mapcar #'kind-name
+                                 (missing-needs (world view) (player view)
+                                                kind))))
          (:cost "Too expensive")
          (:impossible "Not possible")))
       ((task-possible-p (world view) (player view) name (coords tile)) nil)
@@ -1838,12 +1851,12 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                 collect amount)))
 
 (defun draw-image-button (texture size label info problem x y)
-  "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and INFO below.
+  "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and below INFO.
 If there is a PROBLEM, it is shown as not possible."
   (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size) :white)
-  (raylib:draw-text label (+ x 58) (+ y 16) +menu-font-size+
+  (raylib:draw-text label (+ x 58) (+ y 5) +menu-font-size+
                     (if problem :gray :black))
-  (raylib:draw-text info (+ x 8) (+ y 50) +menu-font-size+
+  (raylib:draw-text info (+ x 58) (+ y 28) +menu-font-size+
                     (if problem :maroon :darkgray)))
 
 (defun active-action-p (view action)
