@@ -41,4 +41,8 @@
                 #:add-computer #:think #:land #:player-actors #:player-buildings
                 #:missing-buildings #:warriors
                 ;; gui
-                #:+task-symbols+ #:kind-name #:height-text))
+                #:view #:selected-tile #:selected-actors #:selected-building
+                #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
+                #:click-tile #:click-popup
+                #:+task-symbols+ #:+activities+ #:kind-name #:height-text
+                #:actor-text #:building-text #:entry-text))
