@@ -353,18 +353,27 @@
     (finished-building world anna :farm 0 0)
     (is equal '() (tile-symbols view farm) "Nobody is doing anything")
     (order world anna :train '(0 0) :farmer)
-    (is equal (list (list :train anna)) (tile-symbols view farm))
+    (is equal (list (list :train anna 1)) (tile-symbols view farm))
     (order world anna :harvest (mapcar #'id farmers) '(0 0))
     (advance world 1)
-    (is equal (list (list :train anna) (list :harvest anna))
+    (is equal (list (list :train anna 1) (list :harvest anna 2))
         (tile-symbols view farm) "Two harvesting farmers share one")
     (advance world 20)
-    (is equal (list (list :harvest anna)) (tile-symbols view farm)
+    (is equal (list (list :harvest anna 2)) (tile-symbols view farm)
         "The training is finished")
     ;; the others as well
     (finished-building world bert :barracks 1 0)
     (order world bert :train '(1 0) :orc)
-    (is equal (list (list :train bert)) (tile-symbols view (tile-at world 1 0)))))
+    (is equal (list (list :train bert 1)) (tile-symbols view (tile-at world 1 0)))
+    ;; different tasks
+    (order world anna :search (list (id (first farmers))) '(0 0))
+    (advance world 1)
+    (is equal (list (list :search anna 1) (list :harvest anna 1))
+        (tile-symbols view farm))
+    (order world anna :move (list (id (first farmers))) '(0 0))
+    (advance world 1)
+    (is equal (list (list :harvest anna 1)) (tile-symbols view farm)
+        "Only the ones, that are working, count")))
 
 (define-test harvest-texts
   :parent gui
@@ -500,7 +509,7 @@
     (order world (anna world) :attack (list (id orc)) (id farmer))
     (advance world 0.2)
     (true (< 0.1 (first (strike-offset orc)) 0.5) "It dashes to the right")
-    (is equal (list (list :fight (anna world)))
+    (is equal (list (list :fight (anna world) 1))
         (tile-symbols (make-view world) (tile-at world 0 0)))
     (advance world 0.5)
     (is equalp '(0 0) (strike-offset orc))))
@@ -550,7 +559,7 @@
     (setf (resource (tile-at world 0 0) :wood) 0
           (resource (tile-at world 1 0) :wood) 0)
     (is string= "Sawmill exhausted" (building-text world own))
-    (is equal (list (list :exhausted (anna world)))
+    (is equal (list (list :exhausted (anna world) 1))
         (tile-symbols view (tile-at world 0 0)))
     (true (assoc :exhausted +task-symbols+))
     (is string= "Sawmill" (building-text world foreign (anna world))
@@ -680,3 +689,26 @@
     (loop for (kind) in +minimap-colors+
           do
              (true (assoc kind +tiles+)))))
+
+(define-test harvest-symbols
+  :parent gui
+  (let* ((world (draw-world "hwh"))
+         (view (make-view world)))
+    (flet ((start (player kind x)
+             (finished-building world player kind x 0)
+             (setf (resource (tile-at world x 0) :gold) 500
+                   (gethash (list x 0) (searched player)) t)
+             (let ((farmer (place-actor world player :farmer (list x 0))))
+               (order world player :harvest (list (id farmer)) (list x 0))))
+           (names (x)
+             (mapcar #'first (tile-symbols view (tile-at world x 0)))))
+      (start (anna world) :mine 0)
+      (start (anna world) :sawmill 1)
+      (start (bert world) :mine 2)
+      (order world (bert world) :produce '(2 0) :gold)
+      (advance world 1)
+      (is equal '(:stone) (names 0))
+      (order world (anna world) :produce '(0 0) :gold)
+      (is equal '(:gold) (names 0))
+      (is equal '(:harvest) (names 1) "Only mines have a choice")
+      (is equal '(:harvest) (names 2) "It doesn't tell, that he has found gold"))))

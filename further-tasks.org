@@ -46,6 +46,18 @@ map, with the actors of the player as dots.
 CLOSED: [2026-12-28 Mon]
 add toads that glimpse in the swamps.
 
+** DONE showing whether mine harvests gold or stone
+CLOSED: [2026-12-28 Mon]
+in the upper left corner of the tile, the wiggling symbol should
+reflect, whether gold or stone is harvested.
+** DONE show number of workers
+CLOSED: [2026-12-28 Mon]
+addtionally show the number of farmers doing the harvest in the upper
+right corner of the tile, if more than one farmer is active. if
+f.e. for a mine, farmers have different tasks, f.e. harvesting gold
+plus harvesting stones, make two (or even more if we have that usecase
+in the future) symbols one partly covering the next..
+
 
 * bugs
 ** DONE farmer at plain tile

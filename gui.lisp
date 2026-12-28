@@ -1566,6 +1566,18 @@ Each is a list of its end and its start. Actors on the same way share them."
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
      (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
+    (:stone
+     (0.16 (-0.6 0.45) (-0.55 -0.05) (-0.2 -0.45) (0.25 -0.4) (0.6 0.05)
+      (0.55 0.45) (-0.6 0.45))
+     (0.1 (-0.2 -0.45) (0.0 0.0) (0.6 0.05))
+     (0.1 (0.0 0.0) (-0.05 0.45)))
+    (:gold
+     (0.17 (-0.15 -0.3) (0.16 -0.17) (0.3 0.15) (0.16 0.46) (-0.15 0.6)
+      (-0.46 0.46) (-0.6 0.15) (-0.46 -0.17) (-0.15 -0.3))
+     (0.24 (-0.15 0.09) (-0.09 0.15) (-0.15 0.21) (-0.21 0.15) (-0.15 0.09))
+     (0.2 (0.18 -0.18) (0.62 -0.62))
+     (0.12 (0.16 -0.2) (0.1 -0.5) (-0.12 -0.55))
+     (0.12 (0.2 -0.16) (0.5 -0.1) (0.55 0.12)))
     (:train
      (0.3 (0.0 -0.52) (0.08 -0.44) (0.0 -0.36) (-0.08 -0.44) (0.0 -0.52))
      (0.18 (-0.5 -0.5) (-0.3 -0.12) (0.3 -0.12) (0.5 -0.5))
@@ -1583,8 +1595,12 @@ Each is a list of its end and its start. Actors on the same way share them."
   "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
+There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
+the alchemists. They are shown instead of the pitchfork, while harvesting them.
 A line is a list of its thickness and its points. The symbol reaches from -1 to 1
 in both directions.")
+(defparameter +symbol-grounds+ '((:gold 255 203 0) (:stone 200 200 200))
+  "Name of a symbol -> its background color (red, green, blue), white if missing.")
 (defparameter +still-symbols+ '(:exhausted)
   "The symbols, that don't swing, as nobody is working.")
 (defparameter +symbol-radius+ 38
@@ -1596,7 +1612,11 @@ in both directions.")
   "Draw the symbol of the task NAME with its center at X, Y in a ring of COLOR.
 It swings, as somebody is working, unless it is one of +STILL-SYMBOLS+."
   (raylib:draw-circle-v (vec x y) (float radius 1.0) color)
-  (raylib:draw-circle-v (vec x y) (* radius 0.86) :white)
+  (raylib:draw-circle-v (vec x y) (* radius 0.86)
+                        (let ((ground (rest (assoc name +symbol-grounds+))))
+                          (if ground
+                              (apply #'raylib:make-rgba (append ground '(255)))
+                              :white)))
   (let* ((angle (if (member name +still-symbols+)
                     0
                     (* 0.35 (sin (* 6 (raylib:get-time))))))
@@ -1616,43 +1636,88 @@ It swings, as somebody is working, unless it is one of +STILL-SYMBOLS+."
                         (when (> (length points) 2)
                           (raylib:draw-circle-v to (/ thick 2) :black)))))))
 
+(defun task-symbol (view tile actor)
+  "Return the name of the symbol for the task of ACTOR, working at TILE.
+What others harvest isn't shown, as it would tell, if they have found gold."
+  (let* ((name (first (task actor)))
+         (product (when (and (eq name :harvest) (own-p view actor))
+                    (current-product (player view) tile))))
+    (if (assoc product +task-symbols+)
+        product
+        name)))
+
 (defun tile-symbols (view tile)
-  "Return a list of the symbols to show at TILE: the name and the player.
-There is one for each task and player and one, if its building is training or
-exhausted."
-  (let ((building (overlay tile)))
+  "Return a list of the symbols to show at TILE: the name, the player and how many
+actors belong to it. There is one for each task and player and one, if its building
+is training or exhausted."
+  (let ((building (overlay tile))
+        (symbols nil))
+    (loop for actor in (get-actors (world view) (coords tile))
+          for name = (case (status actor)
+                       (:working (task-symbol view tile actor))
+                       (:fighting :fight))
+          for symbol = (find-if (lambda (symbol)
+                                  (and (eq (first symbol) name)
+                                       (eq (second symbol) (owner actor))))
+                                symbols)
+          do
+             (cond
+               (symbol (incf (third symbol)))
+               (name (push (list name (owner actor) 1) symbols))))
     (append (when (and building
                        (seen-exhausted-p (world view) building (player view)))
-              (list (list :exhausted (owner building))))
+              (list (list :exhausted (owner building) 1)))
             (when (and building (queue building))
-              (list (list :train (owner building))))
-            (remove-duplicates
-             (loop for actor in (get-actors (world view) (coords tile))
-                   when (eq (status actor) :working)
-                     collect (list (first (task actor)) (owner actor))
-                   when (eq (status actor) :fighting)
-                     collect (list :fight (owner actor)))
-             :test #'equal :from-end t))))
+              (list (list :train (owner building) 1)))
+            ;; always in the same order, whoever has come first
+            (sort symbols #'<
+                  :key (lambda (symbol)
+                         (+ (* 100 (id (second symbol)))
+                            (position (first symbol) +task-symbols+
+                                      :key #'first)))))))
+
+(defparameter +symbol-distance+ 1.3
+  "Distance of several symbols at a tile, as a factor of their radius. If it is less
+than 2, they cover each other partly.")
+
+(defun draw-symbol-count (count x y radius)
+  "Draw COUNT at the lower left edge of the symbol with its center at X, Y."
+  (let* ((text (format nil "~D" count))
+         (font-size (round radius))
+         (badge (* radius 0.6))
+         (badge-x (- x (* 0.62 radius)))
+         (badge-y (+ y (* 0.75 radius))))
+    (raylib:draw-circle-v (vec badge-x badge-y) (float badge 1.0) :black)
+    (raylib:draw-circle-v (vec badge-x badge-y) (* badge 0.86) :white)
+    (raylib:draw-text text
+                      (round (- badge-x
+                                (/ (raylib:measure-text text font-size) 2)))
+                      (round (- badge-y (/ font-size 2)))
+                      font-size :black)))
 
 (defun draw-tasks (view)
   "Draw symbols in the upper right corner of the tiles, where somebody is working
-or trained or where a building is exhausted."
+or trained or where a building is exhausted. If there are several, each covers a
+part of the next one."
   (let ((radius (min (/ +tile-width+ 4)
                      (max +symbol-radius+
                           (/ +symbol-pixels+
                              (raylib:camera2d-zoom (camera view)))))))
     (loop for tile in (tiles-currently-visible view)
           for (x y) = (coords tile)
+          for symbols = (tile-symbols view tile)
           do
-             (loop for (name player) in (tile-symbols view tile)
-                   for i from 0
+             ;; the first one is drawn last, so it is in front
+             (loop for (name player count) in (reverse symbols)
+                   for i downfrom (1- (length symbols))
+                   for center-x = (- (* (1+ x) +tile-width+) 6
+                                     (* radius (1+ (* +symbol-distance+ i))))
+                   for center-y = (+ (* y +tile-height+) 6 radius)
                    do
-                      (draw-task-symbol name
-                                        (- (* (1+ x) +tile-width+) 6
-                                           (* radius (1+ (* 2 i))))
-                                        (+ (* y +tile-height+) 6 radius)
-                                        radius
-                                        (player-color player))))))
+                      (draw-task-symbol name center-x center-y radius
+                                        (player-color player))
+                      (when (> count 1)
+                        (draw-symbol-count count center-x center-y radius))))))
 
 ;;; The frame to select the target of an action
 
