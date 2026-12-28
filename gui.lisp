@@ -33,6 +33,9 @@
                  :documentation "The tile, that was under the mouse-pointer last.")
    (selected-tile :initform nil :accessor selected-tile
                   :documentation "The selected tile or nil.")
+   (chosen-action :initform nil :accessor chosen-action
+                  :documentation "The action, for which a tile has to be selected
+now, or nil, see CURRENT-ACTION.")
    (popup-tile :initform nil :accessor popup-tile
                :documentation "The tile, whose actors are listed in the popup, or
 nil, if it is closed.")
@@ -505,9 +508,12 @@ TILE is nil outside of the map."
 
 (defun handle-map-click (view)
   "Select the moving actor under the mouse-pointer or else what is on the tile.
-If this actor is already selected, a second click selects the tile below."
+If this actor is already selected, a second click selects the tile below.
+If an action has been chosen, the click selects its target instead."
   (let ((actor (moving-actor-under-pointer view)))
     (cond
+      ((current-action view)
+       (click-target view (tile-under-pointer view)))
       ((and actor
             (or (shift-down-p)
                 (not (equal (selected-actors view) (list actor)))))
@@ -578,6 +584,7 @@ It is beside its tile, but always completely inside of the window."
   "Send the selected actors to the tile under the mouse-pointer."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
+      (setf (chosen-action view) nil)
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile)))))
 
 (defun order-action (view action actors coords)
@@ -590,28 +597,65 @@ It is beside its tile, but always completely inside of the window."
   "Let the selected actors do ACTION at the tile under the mouse-pointer."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
+      (setf (chosen-action view) nil)
       (order-action view action (able-actors view (first action))
                     (coords tile)))))
 
-(defun action-here (view action)
-  "Let the selected actors or building do ACTION, where they are."
-  (let ((actors (able-actors view (first action))))
-    (ecase (first action)
-      (:train
-       (give-order view :train (coords (selected-building view))
-                   (second action)))
-      ;; each one on its own tile
-      ((:search :harvest)
-       (loop for actor in actors
-             do
-                (order-action view action (list actor) (coords actor))))
-      ;; all together
-      (:build
-       (order-action view action actors (build-coords view))))))
+;;; Actions of actors need a target: a click at the button chooses the action,
+;;; then a frame follows the mouse-pointer until a tile is clicked.
 
-(defun build-coords (view)
-  "Return the coords, where the selected actors build, if a button is clicked."
-  (coords (first (last (able-actors view :build)))))
+(defun current-action (view)
+  "Return the action, for which a tile has to be selected now, or nil."
+  (let ((action (chosen-action view)))
+    (when (and action (able-actors view (first action)))
+      action)))
+
+(defun click-action (view action)
+  "Choose ACTION, a second click cancels it. Training starts immediately."
+  (cond
+    ((eq (first action) :train)
+     (give-order view :train (coords (selected-building view)) (second action)))
+    (t
+     (close-popup view)
+     (setf (chosen-action view)
+           (if (equal action (current-action view)) nil action)))))
+
+(defun action-problem (view action tile)
+  "Return, why the selected actors can't do ACTION on TILE, as text or nil."
+  (destructuring-bind (name &optional kind) action
+    (cond
+      ((notany (lambda (actor) (can-enter-p actor tile)) (able-actors view name))
+       "Can't go there")
+      ((eq name :build)
+       (ecase (build-problem (world view) (player view) kind (coords tile))
+         ((nil) nil)
+         (:occupied "There is a building")
+         (:ground "Not on this ground")
+         (:cost "Too expensive")
+         (:impossible "Not possible")))
+      ((task-possible-p (world view) (player view) name (coords tile)) nil)
+      ((eq name :search) "Already searched")
+      (t "Nothing to harvest"))))
+
+(defun action-text (view action tile)
+  "Return, what clicking TILE would do, f.e. \"Build sawmill\"."
+  (destructuring-bind (name &optional kind) action
+    (ecase name
+      (:search "Search for gold")
+      (:harvest "Harvest")
+      (:build
+       ;; if it is possible, although there is a building, it is unfinished
+       (format nil "~:[Build~;Continue~] ~(~A~)"
+               (and (overlay tile) (not (action-problem view action tile)))
+               (kind-name kind))))))
+
+(defun click-target (view tile)
+  "Let the selected actors do the chosen action on TILE, if it is possible.
+Otherwise it stays chosen, so another tile can be clicked."
+  (let ((action (current-action view)))
+    (when (and tile (not (action-problem view action tile)))
+      (order-action view action (able-actors view (first action)) (coords tile))
+      (setf (chosen-action view) nil))))
 
 (defun handle-menu-click (view)
   "Fold or unfold the actors-menu, place an actor, select one in the popup, center
@@ -633,7 +677,7 @@ the map on a selected one or let the selected ones do something."
       (selected-actor
        (center-map view selected-actor))
       (action
-       (action-here view action)))))
+       (click-action view action)))))
 
 (defun change-selected-tile (view kind)
   (when (selected-tile view)
@@ -716,9 +760,13 @@ the map on a selected one or let the selected ones do something."
                   delta))))
     ;; mouse-button-right
     (when (mouse-button-pressed-p :mouse-button-right)
-      (unless (mouse-over-menu-p view)
-        (close-popup view))
-      (send-selected-actors view))
+      (cond
+        ((current-action view)
+         (setf (chosen-action view) nil))
+        (t
+         (unless (mouse-over-menu-p view)
+           (close-popup view))
+         (send-selected-actors view))))
     ;; mouse-botton-left
     (cond
       ;; clicks on the menu don't reach the map
@@ -937,6 +985,61 @@ There is one for each task and player."
                                         radius
                                         (player-color (owner actor)))))))
 
+;;; The frame to select the target of an action
+
+(defun draw-target-frame (view action tile)
+  "Draw a frame around TILE, green if ACTION is possible there and red if not.
+A building to build is already shown palely."
+  (let* ((x (* (first (coords tile)) +tile-width+))
+         (y (* (second (coords tile)) +tile-height+))
+         (possible-p (not (action-problem view action tile)))
+         (rgb (if possible-p '(20 160 70) '(200 40 40)))
+         (color (apply #'raylib:make-rgba (append rgb '(255))))
+         ;; at the screen it is always as thick
+         (thick (/ 5.0 (raylib:camera2d-zoom (camera view))))
+         (length (* +tile-width+ 0.28)))
+    (when (and (eq (first action) :build) possible-p (null (overlay tile)))
+      (raylib:draw-texture (overlay-texture (second action) (player view)) x y
+                           (raylib:make-rgba 255 255 255 150)))
+    (raylib:draw-rectangle x y +tile-width+ +tile-height+
+                           (apply #'raylib:make-rgba (append rgb '(45))))
+    ;; only the corners
+    (loop for (corner-x corner-y dx dy) in `((,x ,y 1 1)
+                                             (,(+ x +tile-width+) ,y -1 1)
+                                             (,x ,(+ y +tile-height+) 1 -1)
+                                             (,(+ x +tile-width+)
+                                              ,(+ y +tile-height+) -1 -1))
+          for corner = (vec corner-x corner-y)
+          do
+             (raylib:draw-line-ex corner (vec (+ corner-x (* dx length)) corner-y)
+                                  thick color)
+             (raylib:draw-line-ex corner (vec corner-x (+ corner-y (* dy length)))
+                                  thick color)
+             (raylib:draw-circle-v corner (/ thick 2) color))))
+
+(defun draw-target-label (view action tile)
+  "Draw below TILE, what a click would do or why it isn't possible."
+  (let* ((problem (action-problem view action tile))
+         (text (action-text view action tile))
+         (hint (or problem "Right click: cancel"))
+         (width (+ (max (raylib:measure-text text +menu-font-size+)
+                        (raylib:measure-text hint +menu-font-size+))
+                   (* 2 +menu-padding+)))
+         (height (+ (* 2 (menu-line-height)) (* 2 +menu-padding+)))
+         (corner (raylib:get-world-to-screen-2d
+                  (destructuring-bind (x y) (coords tile)
+                    (vec (* x +tile-width+) (* (1+ y) +tile-height+)))
+                  (camera view)))
+         (x (min (floor (vx corner)) (- (raylib:get-screen-width) width)))
+         (y (min (+ (floor (vy corner)) 8)
+                 (- (raylib:get-screen-height) height))))
+    (draw-box x y width height)
+    (raylib:draw-text text (+ x +menu-padding+) (+ y +menu-padding+)
+                      +menu-font-size+ (if problem :gray :black))
+    (raylib:draw-text hint (+ x +menu-padding+)
+                      (+ y +menu-padding+ (menu-line-height))
+                      +menu-font-size+ (if problem :maroon :gray))))
+
 (defun draw-menu-background (x y width height)
   (raylib:draw-rectangle x y width height
                          (raylib:make-rgba 220 220 220 240)))
@@ -1125,37 +1228,24 @@ If there is a PROBLEM, it is shown as not possible."
                     (if problem :maroon :darkgray)))
 
 (defun draw-button (view action x y width height)
-  "Draw the button for ACTION."
-  (raylib:draw-rectangle x y width height :lightgray)
+  "Draw the button for ACTION. It is yellow, while its target is selected."
+  (raylib:draw-rectangle x y width height
+                         (if (equal action (current-action view))
+                             (raylib:make-rgba 255 190 0 200)
+                             :lightgray))
   (raylib:draw-rectangle-lines x y width height :darkgray)
   (destructuring-bind (name &optional kind) action
     (ecase name
       ((:search :harvest)
        (raylib:draw-text (if (eq name :search) "Search for gold" "Harvest")
-                         (+ x 8) (+ y 5) +menu-font-size+
-                         (if (some (lambda (actor)
-                                     (task-possible-p (world view) (player view)
-                                                      name (coords actor)))
-                                   (able-actors view name))
-                             :black
-                             :gray)))
+                         (+ x 8) (+ y 5) +menu-font-size+ :black))
       (:build
-       (let* ((coords (build-coords view))
-              (problem (build-problem (world view) (player view) kind coords))
-              ;; it is possible, although there is a building
-              (continue-p (and (not problem)
-                               (overlay (get-tile (playfield (world view))
-                                                  coords)))))
+       (let ((cost (kind-property +overlays+ kind :cost)))
          (draw-image-button (overlay-texture kind (player view)) +tile-width+
-                            (format nil "~:[Build~;Continue~] ~(~A~)"
-                                    continue-p (kind-name kind))
-                            (case (if continue-p :continue problem)
-                              (:continue "Already paid")
-                              (:occupied "There is a building")
-                              (:ground "Not on this ground")
-                              (t (cost-text (kind-property +overlays+ kind
-                                                           :cost))))
-                            problem x y)))
+                            (format nil "Build ~(~A~)" (kind-name kind))
+                            (cost-text cost)
+                            (not (affordable-p (player view) cost))
+                            x y)))
       (:train
        (let ((problem (train-problem (player view) (selected-building view)
                                      kind)))
@@ -1277,6 +1367,11 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (when (popup-tile view)
       (draw-popup view))))
 
+(defun target-tile (view)
+  "Return the tile under the mouse-pointer, if it is the target to select, or nil."
+  (when (and (current-action view) (not (mouse-over-menu-p view)))
+    (tile-under-pointer view)))
+
 (defun handle-drawing (view)
   (raylib:with-drawing
     (raylib:clear-background :lightgray)
@@ -1294,8 +1389,12 @@ a box describing the tile under the mouse-pointer and one with the selection."
                    :height +tile-height+)
                   5.0 :red)))
       (draw-actors view)
-      (draw-tasks view))
+      (draw-tasks view)
+      (when (target-tile view)
+        (draw-target-frame view (current-action view) (target-tile view))))
     (draw-compass)
+    (when (target-tile view)
+      (draw-target-label view (current-action view) (target-tile view)))
     (draw-menu view)))
 
 (defun the-world ()

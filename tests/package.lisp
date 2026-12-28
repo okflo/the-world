@@ -44,5 +44,7 @@
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
                 #:click-tile #:click-popup
+                #:click-action #:click-target #:current-action
+                #:action-problem #:action-text
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text))
