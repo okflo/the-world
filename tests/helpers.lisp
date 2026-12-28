@@ -81,3 +81,8 @@ There are no actors in it."
   `(let ((*random-state* (sb-ext:seed-random-state ,seed))
          (the-world::+random-state+ (sb-ext:seed-random-state ,seed)))
      ,@body))
+
+(defmacro without-fog (&body body)
+  "Evaluate BODY, while all players know everything."
+  `(let ((+features+ (list* :fog-of-war nil +features+)))
+     ,@body))

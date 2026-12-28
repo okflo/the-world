@@ -6,7 +6,8 @@
   '((:search :seconds 10)
     (:build)
     (:harvest)
-    (:repair))
+    (:repair)
+    (:clear))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
 Which actors are able to do them is defined by :TASKS in +ACTORS+.")
@@ -29,12 +30,14 @@ Return true, if it is finished."))
   (send-actors world actors coords)
   (loop for actor in actors
         do
-           (setf (task actor) (list* name coords arguments)
+           (setf (group-pace actor) nil
+                 (task actor) (list* name coords arguments)
                  (task-seconds actor) (kind-property +tasks+ name :seconds 0))))
 
 (defun stop-task (actor)
   (forget-target actor)
-  (setf (task actor) nil)
+  (setf (task actor) nil
+        (group-pace actor) nil)
   (unless (way actor)
     (setf (status actor) :idle)))
 
@@ -271,3 +274,57 @@ It is one of :impossible, :undamaged and :cost."
     (pay (owner actor) (repair-cost building life))
     (incf (life building) life)
     (not (hurt-p building))))
+
+;;; :clear - clear up garbage, so that the tile can be used again. The first actor,
+;;; who arrives, pays for it. If it is left unfinished, everybody can continue it.
+;;; Several actors are faster.
+
+(defun garbage-p (building)
+  (and building (eq (kind building) :garbage)))
+
+(defun clearing-problem (player tile)
+  "Return, why PLAYER can't clear up TILE, or nil. It is :impossible or :cost."
+  (let ((garbage (overlay tile)))
+    (cond
+      ((not (garbage-p garbage)) :impossible)
+      ;; somebody has already paid
+      ((not (finished-p garbage)) nil)
+      ((not (affordable-p player (kind-property +overlays+ :garbage :clearing-cost)))
+       :cost))))
+
+(defun leave-garbage (world building)
+  "Replace BUILDING by garbage. Whoever knew the building, knows the garbage."
+  (let ((tile (get-tile (playfield world) (coords building))))
+    (setf (life building) 0)
+    (remove-dead world building)
+    (let ((garbage (place-building world nil :garbage tile)))
+      (setf (seconds-left garbage) 0
+            (seen-by garbage) (adjoin (owner building) (seen-by building)))
+      garbage)))
+
+(defun clear-up (world tile)
+  "Remove the garbage from TILE. It has new random resources, nobody has searched."
+  (remove-dead world (overlay tile))
+  (setf (resources tile) (initial-resources (kind tile)))
+  (dolist (player (players world))
+    (remhash (coords tile) (searched player))))
+
+(defmethod task-possible-p (world player (name (eql :clear)) coords
+                            &rest arguments)
+  (declare (ignore arguments))
+  (let ((tile (get-tile (playfield world) coords)))
+    (and tile (not (clearing-problem player tile)))))
+
+(defmethod work-on-task (world actor seconds (name (eql :clear)) coords
+                         &rest arguments)
+  (declare (ignore arguments))
+  (let* ((tile (get-tile (playfield world) coords))
+         (garbage (overlay tile)))
+    (when (finished-p garbage)
+      (pay (owner actor) (kind-property +overlays+ :garbage :clearing-cost))
+      (setf (seconds-left garbage) (kind-property +overlays+ :garbage :seconds)))
+    (setf (seconds-left garbage) (max 0 (- (seconds-left garbage) seconds))
+          (task-seconds actor) (seconds-left garbage))
+    (when (finished-p garbage)
+      (clear-up world tile)
+      t)))

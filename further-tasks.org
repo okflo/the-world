@@ -84,6 +84,33 @@ all in the known style.
 CLOSED: [2026-12-28 Mon]
 with a feature toggle, add fog of war. not explored tiles are dark
 black. the borders to explored tiles is fuzzy, like clouds.
+** DONE make a real game :)
+CLOSED: [2026-12-28 Mon]
+when started the is a starting screen, that offers to choose, against
+how many computer players you want to play, whether they are in your
+faction or the other. Also you'll have to choose the color of the
+players.
+
+Then - hit start, and you are at the (wisely choosen) place to start,
+just with one farmer and one swordsman.
+
+The selected number of computer players are also spread over the map,
+and start with the same setup.
+
+** DONE selecting group of actors for attacks.
+CLOSED: [2026-12-28 Mon]
+if multiple actors are selected and the player hits ctrl+1, 2, ... to
+9, the selection is remembered. hiting 1-9 reselects accordingly the
+actors previously selected. if a group of players selected moves, they
+move in the same speed of the slowest member.
+
+** DONE out of resources
+CLOSED: [2026-12-28 Mon]
+if sawmill or mine runs out of resources, show a pile of garbage,
+create an according image.  farmers get a new action, they can put
+such a pile of garbage right, so that it is again a tile with random
+new ressources.  this is expensive and takes very long.
+
 * bugs
 ** DONE farmer at plain tile
 CLOSED: [2026-12-28 Mon]
@@ -159,13 +186,42 @@ players, and there is no way to load it in the game.
 ** SUGGESTED short stutters, when many warriors search their way
 in long games, single steps took about 70 to 120 ms instead of less
 than 20 ms.
-** SUGGESTED the computer player sees through the fog of war
+** DONE the computer player sees through the fog of war
+CLOSED: [2026-12-28 Mon]
 it knows the whole map from the beginning. idea: it has to explore,
 too, and only thinks of tiles it has explored.
-** SUGGESTED enemies stay visible in explored areas
+** DONE enemies stay visible in explored areas
+CLOSED: [2026-12-28 Mon]
 once a tile is explored, everything there is shown forever, even if
 nobody of the player is near. idea: a second, thin fog, that hides
 foreign actors.
-** SUGGESTED "stoney plain" is misspelt
+** DONE "stoney plain" is misspelt
+CLOSED: [2026-12-28 Mon]
 in british english it is "stony plain". saved maps contain the old
 name, so they have to be converted or still understood.
+** SUGGESTED allies don't share what they see
+players of the same faction don't fight each other, but each explores
+for its own. idea: everything an ally has explored is visible, too.
+** DONE allies and enemies look the same in the game
+CLOSED: [2026-12-28 Mon]
+only the color tells, who it is. idea: show name and faction of the
+owner in the left menu, and a small list of all players.
+** DONE the key C shows the other players
+CLOSED: [2026-12-28 Mon]
+it centers the map at the next player, that tells where they are,
+despite the fog of war. idea: only with the toggle for testing.
+** DONE no new game after the end
+CLOSED: [2026-12-28 Mon]
+after "You have won" the window has to be closed. idea: a button to
+return to the starting screen.
+** SUGGESTED remembered buildings are always up to date
+a foreign building out of sight still shows its current life and
+progress, and it vanishes at once, when it is destroyed. idea: show it
+as it was seen last.
+** SUGGESTED a running game can't be left
+the button for a new game only appears, when the game is decided. idea:
+a menu with "continue", "new game" and "quit".
+** SUGGESTED an exhausted mine tells, that there is gold
+a mine only becomes garbage, if there is nothing left at all. if it
+stays "exhausted", there has to be gold, nobody has found yet. idea:
+keep it as a hint, or let every exhausted mine become garbage.

@@ -31,11 +31,19 @@
                 #:+directions+ #:distance #:accessible-p #:legal-step-p
                 #:find-way #:send-actors #:advance-actors
                 ;; exploring
+                #:known-p #:visible-p #:object-known-p #:watch #:visible-number
+                #:think-of-exploring #:scouts #:unknown-place #:warrior-steps
+                #:groups #:remember-group #:select-group #:group-numbers
+                #:handle-number #:group-pace #:move-together
+                #:move-mist #:mist #:shown-actors #:shown-building #:tile-owners
+                #:owner-text #:player-list-text #:show-next-player #:shown-player
                 #:+sight-distance+ #:sight #:explore #:explored-p
                 #:explored-number
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
                 #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
+                #:garbage-p #:clearing-problem #:leave-garbage #:think-of-clearing
+                #:seen-by #:find-site
                 #:+repair-rate+ #:known-resource
                 #:searched-p #:searched #:area-coords #:searchable-coords
                 ;; economy
@@ -55,6 +63,12 @@
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
                 #:fading #:sight-poses #:white-area #:ground-pixels
+                ;; game
+                #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers
+                #:default-participants #:change-number #:change-color
+                #:switch-faction #:opponents-p #:max-computers #:start-game
+                ;; start screen
+                #:start-buttons #:start-panel-area #:choose #:chosen-p
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+

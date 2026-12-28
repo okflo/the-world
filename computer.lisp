@@ -2,7 +2,8 @@
 
 ;;; Computer players. They look at the world from time to time and give the same
 ;;; orders as everybody else, so they have to pay and to wait like the others.
-;;; They only use, what their player knows (gold has to be found before).
+;;; They only use, what their player knows: gold has to be found before, tiles have to
+;;; be explored and enemies have to be in sight.
 
 (defparameter +thinking-seconds+ 1
   "A computer player thinks about its next orders every that many seconds.")
@@ -35,6 +36,11 @@ sawmill, there would never be wood again.")
   "How many warriors besides the guards are needed to start an attack.")
 (defparameter +computer-home+ 12
   "Up to this distance in tiles the neighbourhood is defended.")
+(defparameter +computer-scouts+ 2
+  "How many of the guards explore the land.")
+(defparameter +computer-surroundings+ 24
+  "Up to this number of steps from home, the scouts explore everything, the closest
+first. After that they walk to any unknown place.")
 (defparameter +computer-tiles+ 5000
   "Number of the tiles around its home, a computer player takes into account.")
 
@@ -79,12 +85,13 @@ number of steps to them from HOME.")
           (land computer) (subseq land 0 (min (length land) +computer-tiles+)))))
 
 (defun best-tile (computer value)
-  "Return the tile with the highest VALUE, that is close to the home of COMPUTER.
+  "Return the explored tile with the highest VALUE, that is close to the home of COMPUTER.
 VALUE is a function of a tile, returning a positive number or nil."
   (let ((best nil)
         (best-score 0))
     (loop for (tile steps) in (land computer)
-          for number = (funcall value tile)
+          for number = (when (known-p (player computer) (coords tile))
+                         (funcall value tile))
           for score = (if number (/ number (+ 3 steps)) 0)
           when (> score best-score)
             do
@@ -219,7 +226,8 @@ VALUE is a function of a tile, returning a positive number or nil."
 It waits, until there are no enemies around."
   (let* ((player (player computer))
          (enemies (loop for actor being the hash-values of (actors world)
-                        when (enemy-p player actor)
+                        when (and (enemy-p player actor)
+                                  (object-known-p player actor))
                           collect (coords actor)))
          (damaged
            (find-if (lambda (building)
@@ -237,6 +245,28 @@ It waits, until there are no enemies around."
     (when (and damaged free)
       (list :repair (list (id (closest-farmer free (coords damaged))))
             (coords damaged)))))
+
+(defun think-of-clearing (world computer farmers free)
+  "Return an order for one of the FREE farmers to clear up garbage or nil.
+As it is expensive, it is only done, if there is no other place for a building."
+  (let ((player (player computer)))
+    (when (and free (null (farmers-with-task farmers :clear)))
+      (loop for (kind resource) in (missing-buildings world player)
+            for ground = (kind-property +overlays+ kind :ground)
+            unless (missing-needs world player kind)
+              return
+              (unless (find-site computer kind resource)
+                (let ((tile (best-tile
+                             computer
+                             (lambda (tile)
+                               (when (and (garbage-p (overlay tile))
+                                          (object-known-p player (overlay tile))
+                                          (member (kind tile) ground)
+                                          (not (clearing-problem player tile)))
+                                 1)))))
+                  (when tile
+                    (list :clear (list (id (closest-farmer free (coords tile))))
+                          (coords tile)))))))))
 
 (defun think-of-searching (world computer farmers free)
   "Return an order for one of the FREE farmers to search or nil.
@@ -376,14 +406,98 @@ It is only one, as each of them has to be paid."
               return (list :train (coords building)
                            (first (sort (copy-list kinds) #'< :key #'number)))))))
 
+;;; Exploring
+
+(defun scouts (computer actors)
+  "Return the ones of ACTORS, who explore the land: the warriors, who are there for
+the longest time."
+  (let ((warriors (sort (remove-if-not
+                         (lambda (actor)
+                           (gethash (coords actor) (warrior-steps computer)))
+                         (warriors actors))
+                        #'< :key #'id)))
+    (subseq warriors 0 (min (length warriors) +computer-scouts+))))
+
+(defun steps-between (from to)
+  "Return the number of steps between two coords without any obstacles."
+  (+ (abs (- (first from) (first to)))
+     (abs (- (second from) (second to)))))
+
+(defun unknown-place (computer scout others)
+  "Return the coords, SCOUT should explore next, or nil, if there is nothing left.
+The places, where the OTHERS are going to, are left out."
+  (let ((goals (loop for other in others
+                     when (way other)
+                       collect (first (last (way other)))))
+        (closest nil)
+        (closest-steps nil)
+        (far nil)
+        (number 0))
+    (loop for coords being the hash-keys of (warrior-steps computer)
+            using (hash-value steps)
+          when (and (not (explored-p (player computer) coords))
+                    (notany (lambda (goal)
+                              (<= (steps-between goal coords) +sight-distance+))
+                            goals))
+            do
+               (cond
+                 ((<= steps +computer-surroundings+)
+                  (let ((way (steps-between coords (coords scout))))
+                    (when (or (null closest) (< way closest-steps))
+                      (setf closest coords
+                            closest-steps way))))
+                 ;; any of them, all with the same probability
+                 ((zerop (random (incf number) +random-state+))
+                  (setf far coords))))
+    (or closest far)))
+
+(defun random-place (computer)
+  "Return the coords of any tile, that warriors can reach."
+  (loop with number = (random (hash-table-count (warrior-steps computer))
+                              +random-state+)
+        for coords being the hash-keys of (warrior-steps computer)
+        for index from 0
+        when (= index number)
+          return coords))
+
+(defun site-missing-p (world computer)
+  "Return true, if no known place is suitable for the next building."
+  (loop with player = (player computer)
+        for (kind resource) in (missing-buildings world player)
+        unless (missing-needs world player kind)
+          return (not (find-site computer kind resource))))
+
+(defun think-of-exploring (world computer actors farmers)
+  "Return an order for somebody without anything to do to explore the land or nil.
+These are the scouts, as long as no enemies are known, or one of FARMERS, if there
+are no warriors, but a place for a building is needed."
+  (when (feature-p :fog-of-war)
+    (let* ((scouts (scouts computer actors))
+           (scout (find-if #'idle-p (or scouts farmers))))
+      (when (and scout
+                 (if scouts
+                     (or (null (reachable-enemies world computer))
+                         (site-missing-p world computer))
+                     (and (notany (lambda (farmer)
+                                    (and (way farmer) (null (task farmer))))
+                                  farmers)
+                          (site-missing-p world computer))))
+        (let ((place (or (unknown-place computer scout (remove scout scouts))
+                         ;; everything is explored, but somebody may be hiding
+                         (when scouts
+                           (random-place computer)))))
+          (when place
+            (list :move (list (id scout)) place)))))))
+
 ;;; Attacking
 
 (defun reachable-enemies (world computer)
-  "Return all actors and buildings of others, that all warriors can get at.
+  "Return all known actors and buildings of enemies, that all warriors can get at.
 It is enough to reach a tile beside them."
   (remove-if-not (lambda (object)
                    (destructuring-bind (x y) (coords object)
                      (and (enemy-p (player computer) object)
+                          (object-known-p (player computer) object)
                           (loop for (dx dy) in (cons '(0 0) +directions+)
                                   thereis (gethash (list (+ x dx) (+ y dy))
                                                    (warrior-steps computer))))))
@@ -409,7 +523,9 @@ ones, that are already out, go on to the next enemy."
              (<= (distance (coords object) home) +computer-home+)))
       (let ((intruders (remove-if-not #'close-p enemies))
             (at-home (remove-if-not #'close-p idle))
-            (outside (remove-if #'close-p idle)))
+            ;; the scouts are on their own
+            (outside (set-difference (remove-if #'close-p idle)
+                                     (scouts computer actors))))
         (cond
           ((null enemies) nil)
           ((and intruders at-home)
@@ -430,7 +546,7 @@ farmers, the next one follows, when it thinks again."
   (let* ((actors (player-actors world (player computer)))
          (farmers (remove-if-not (lambda (actor) (able-p actor :harvest)) actors))
          (free (remove-if (lambda (farmer)
-                            (member (first (task farmer)) '(:build :search :repair)))
+                            (member (first (task farmer)) '(:build :search :repair :clear)))
                           farmers))
          (orders nil))
     (flet ((add (order)
@@ -441,13 +557,19 @@ farmers, the next one follows, when it thinks again."
                                      free)))))
       (add (think-of-repairing world computer farmers free))
       (add (think-of-building world computer farmers free))
+      (add (think-of-clearing world computer farmers free))
       (add (think-of-searching world computer farmers free))
       (add (think-of-harvesting world computer actors farmers free)))
-    (append (reverse orders)
-            (think-of-producing world computer)
-            (remove nil (list (think-of-attacking world computer actors)
-                              (think-of-training world computer actors
-                                                 farmers))))))
+    (let* ((attack (think-of-attacking world computer actors))
+           (busy (append (second attack) (reduce #'append orders :key #'second)))
+           (exploring (think-of-exploring world computer actors farmers)))
+      (append (reverse orders)
+              (think-of-producing world computer)
+              (remove nil (list attack
+                                (unless (intersection busy (second exploring))
+                                  exploring)
+                                (think-of-training world computer actors
+                                                   farmers)))))))
 
 (defun add-computer (world player)
   "Let PLAYER be controlled by the computer from now on."

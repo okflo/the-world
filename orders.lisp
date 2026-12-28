@@ -25,11 +25,12 @@ Return true, if it has been performed."
           collect actor))
 
 (defmethod perform-order (world player (name (eql :move)) &rest arguments)
-  "(:move ids coords) Send the own actors with IDS to COORDS."
+  "(:move ids coords) Send the own actors with IDS to COORDS. They move together."
   (destructuring-bind (ids coords) arguments
     (let ((actors (own-actors world player ids)))
       (when (and actors (get-tile (playfield world) coords))
         (mapc #'stop-task actors)
+        (move-together actors)
         (send-actors world actors coords)
         t))))
 
@@ -71,6 +72,11 @@ COORDS: RESOURCE or, without it, what is chosen for the building."
   (destructuring-bind (ids coords) arguments
     (order-task world player ids :repair coords)))
 
+(defmethod perform-order (world player (name (eql :clear)) &rest arguments)
+  "(:clear ids coords) Let the own actors with IDS clear up the garbage at COORDS."
+  (destructuring-bind (ids coords) arguments
+    (order-task world player ids :clear coords)))
+
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
   "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
   (destructuring-bind (ids kind coords) arguments
@@ -91,6 +97,7 @@ of their attacks. For a healing spell, TARGET is an own actor."
         (dolist (actor actors)
           (stop-task actor)
           (set-target actor object :ordered-p t :attack attack))
+        (move-together actors)
         t))))
 
 (defmethod perform-order (world player (name (eql :train)) &rest arguments)

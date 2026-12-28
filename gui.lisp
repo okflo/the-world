@@ -8,6 +8,8 @@
 (defparameter +menu-padding+ 10
   "Distance of the text to the borders of the menu.")
 (defparameter +menu-font-size+ 20)
+(defparameter +player-list-width+ 280
+  "The width of the list of all players below the minimap.")
 (defparameter +actor-row-height+ 36
   "Height of one actor in the unfolded actors-menu.")
 (defparameter +actors-menu-width+ 200)
@@ -94,6 +96,8 @@ nil, if it is closed.")
    (popup-first :initform 0 :accessor popup-first
                 :documentation "Number of rows scrolled away in the popup.")
    (selected-actors :initform nil :accessor selected-actors)
+   (groups :initform nil :accessor groups
+           :documentation "Alist: number from 1 to 9 -> the remembered actors.")
    (selected-building :initform nil :accessor selected-building
                       :documentation "The selected building or nil. Either a building
 or actors are selected, but not both.")
@@ -111,6 +115,12 @@ or actors are selected, but not both.")
         :documentation "Array: how thick the fog is on each tile, from 0 to 255.")
    (fog-number :initform nil :accessor fog-number
                :documentation "Number of explored tiles, for which FOG is complete.")
+   (mist :initform nil :accessor mist
+         :documentation "Array like FOG for the explored tiles out of sight.")
+   (mist-number :initform nil :accessor mist-number
+                :documentation "What the player saw, when MIST was complete.")
+   (leaving-p :initform nil :accessor leaving-p
+              :documentation "True, if the player wants to start a new game.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -124,8 +134,18 @@ relative to its location."))
 
 (defun seen-p (view coords)
   "Return true, if the player may know, what is at COORDS."
-  (or (not (feature-p :fog-of-war))
-      (explored-p (player view) coords)))
+  (known-p (player view) coords))
+
+(defun shown-actors (view tile)
+  "Return the actors on TILE, the player may know of: the own ones and all in sight."
+  (remove-if-not (lambda (actor) (object-known-p (player view) actor))
+                 (get-actors (world view) (coords tile))))
+
+(defun shown-building (view tile)
+  "Return the building on TILE, if there is one and the player has seen it, or nil."
+  (when (and (overlay tile)
+             (object-known-p (player view) (overlay tile)))
+    (overlay tile)))
 
 (defparameter +fog-seconds+ 1.0
   "How long it takes, until the fog has cleared at an explored tile.")
@@ -161,16 +181,58 @@ At the beginning, they are clear at once."
           (setf (fog-number view) number))
         t))))
 
+(defun move-mist (view seconds)
+  "Let the mist cover the explored tiles, that are out of sight, and leave the others.
+Return true, if it has changed. At the beginning, it is there at once."
+  (let* ((player (player view))
+         (number (visible-number player))
+         (visible (visible player))
+         (explored (explored player))
+         (signature (list number (explored-number player))))
+    (when (and visible explored (not (equal signature (mist-number view))))
+      (let* ((first-time-p (null (mist view)))
+             (mist (or (mist view)
+                       (setf (mist view)
+                             (make-array (size (playfield (world view)))
+                                         :element-type '(unsigned-byte 8)
+                                         :initial-element 0))))
+             (step (if first-time-p
+                       255
+                       (max 1 (ceiling (* 255 seconds) +fog-seconds+))))
+             (changing-p nil))
+        (declare (type (simple-array (unsigned-byte 8) (* *)) mist)
+                 (type (simple-array bit (* *)) visible explored)
+                 (type fixnum step))
+        (dotimes (i (array-total-size mist))
+          (let ((old (row-major-aref mist i))
+                (goal (if (and (plusp (row-major-aref explored i))
+                               (zerop (row-major-aref visible i)))
+                          255
+                          0)))
+            (unless (= old goal)
+              (let ((next (if (< old goal)
+                              (min goal (+ old step))
+                              (max goal (- old step)))))
+                (setf (row-major-aref mist i) next)
+                (unless (= next goal)
+                  (setf changing-p t))))))
+        (unless changing-p
+          (setf (mist-number view) signature))
+        t))))
+
 (defun draw-fog (view)
-  "Cover all tiles, that aren't explored."
+  "Cover all tiles, that aren't explored, and thinly the ones out of sight."
   (destructuring-bind (width height) (size (playfield (world view)))
     (unless (fog-texture view)
       (setf (fog-texture view) (make-pixel-texture width height))
       ;; the fog changes smoothly from tile to tile
       (raylib:set-texture-filter (fog-texture view) 1) ; bilinear
       (raylib:set-texture-wrap (fog-texture view) :texture-wrap-clamp))
-    (when (clear-fog view (raylib:get-frame-time))
-      (paint-fog (fog-texture view) (fog view)))
+    (let* ((seconds (raylib:get-frame-time))
+           (fog-p (clear-fog view seconds))
+           (mist-p (move-mist view seconds)))
+      (when (and (or fog-p mist-p) (fog view) (mist view))
+        (paint-fog (fog-texture view) (fog view) (mist view))))
     (set-shader-time +fog-shader+ +fog-time+ (raylib:get-time))
     (raylib:with-shader-mode (+fog-shader+)
       (raylib:draw-texture-pro
@@ -338,7 +400,7 @@ Sometimes, something surfaces there."
     (unless (rippling-p tile)
       (raylib:draw-texture (texture-of tile) x y :white)
       (draw-sight view tile))
-    (when (overlay tile)
+    (when (shown-building view tile)
       (draw-building view (overlay tile) x y))))
 
 (defparameter +gold-curl+
@@ -452,11 +514,11 @@ It has a white edge, to be visible on every ground."
     (remove nil result)))
 
 (defun actors-currently-visible (view)
-  "Return a list with the list of actors of each visible, occupied tile.
+  "Return a list with the list of the known actors of each visible, occupied tile.
 Moving actors may reach into the window from the tiles around."
   (remove nil
           (mapcar (lambda (tile)
-                    (get-actors (world view) (coords tile)))
+                    (shown-actors view tile))
                   (tiles-currently-visible view 1))))
 
 ;; cl-raylib declares the result of its mouse-button functions as :BOOLEAN (an
@@ -497,7 +559,7 @@ Moving actors may reach into the window from the tiles around."
 (defparameter +minimap-colors+
   '((:water 190 212 224) (:seamonster 190 212 224) (:mountain 90 90 90)
     (:hills 165 165 160) (:desert 240 226 180) (:light-wood 176 200 160)
-    (:dense-wood 120 155 110) (:meadow 226 236 208) (:stoney-plain 208 206 200)
+    (:dense-wood 120 155 110) (:meadow 226 236 208) (:stony-plain 208 206 200)
     (:swamp 160 170 140) (:village 200 150 120) (:city 170 110 90))
   "Kind of tile -> its color (red, green, blue) on the minimap, white if missing.")
 
@@ -591,6 +653,8 @@ Moving actors may reach into the window from the tiles around."
   "Return true, if the mouse-pointer is over a part of the GUI beyond the map."
   (or (multiple-value-call #'mouse-over-area-p (menu-area))
       (mouse-over-minimap-p view)
+      (mouse-over-player-list-p view)
+      (mouse-over-result-p view)
       (mouse-over-actors-menu-p view)
       (mouse-over-build-menu-p view)
       (mouse-over-popup-p view)))
@@ -739,6 +803,8 @@ An action is a list of its name and arguments."
                         collect (list :harvest resource))))
           (when (able-actors view :repair)
             (list '(:repair)))
+          (when (able-actors view :clear)
+            (list '(:clear)))
           (when (able-actors view :build)
             (list '(:build-menu)))))
 
@@ -751,18 +817,20 @@ An action is a list of its name and arguments."
 
 (defun button-height (action)
   (ecase (first action)
-    ((:search :harvest :attack :produce :repair :build-menu) 30)
+    ((:search :harvest :attack :produce :repair :clear :build-menu) 30)
     ;; with an image and the cost
     ((:build :train) 52)))
 
 (defun button-rows (actions)
-  "Return ACTIONS as list of rows. What to harvest is beside each other."
+  "Return ACTIONS as list of rows. What to harvest is beside each other, and so are
+repairing and clearing up."
   (loop with rows = nil
         for action in actions
         do
            (if (and rows
-                    (eq (first action) :harvest)
-                    (eq (first (first (first rows))) :harvest))
+                    (member (list (first (first (first rows))) (first action))
+                            '((:harvest :harvest) (:repair :clear))
+                            :test #'equal))
                (push action (first rows))
                (push (list action) rows))
         finally
@@ -788,8 +856,9 @@ An action is a list of its name and arguments."
   "Return the height of the box describing the pointed tile.
 It is always the same, so nothing jumps, while the mouse is moving."
   (+ (- (tile-box-building-y) (nth-value 1 (tile-box-area)))
-     ;; the building and the actors
+     ;; the building, the actors and the owners
      (* 2 +actor-row-height+)
+     (menu-line-height)
      +menu-padding+))
 
 (defun selection-box-area (view)
@@ -981,8 +1050,11 @@ If there are several, it is the one, whose center is the closest."
     (center-map-at view x y)))
 
 (defun show-next-player (view)
-  "Center the map at the first actor of the next player, f.e. to watch a computer."
-  (let* ((players (players (world view)))
+  "Center the map at the first actor of the player. For testing also at the ones of
+the next player each time, f.e. to watch a computer."
+  (let* ((players (if (feature-p :testing)
+                      (players (world view))
+                      (list (player view))))
          (next (or (second (member (shown-player view) players))
                    (first players)))
          (actor (first (player-actors (world view) next))))
@@ -1018,9 +1090,9 @@ In this case, they are deselected, if all of them already were selected."
 These are its standing actors, the oldest first, and an own building. The first one is :ALL, if there are several own actors."
   (let* ((seen-p (seen-p view (coords tile)))
          (actors (when seen-p
-                   (reverse (standing-actors (world view) (coords tile)))))
+                   (reverse (remove-if #'way (shown-actors view tile)))))
          (building (when seen-p
-                     (overlay tile))))
+                     (shown-building view tile))))
     (append (when (> (count-if (lambda (actor) (own-p view actor)) actors) 1)
               '(:all))
             (when (and building
@@ -1038,8 +1110,54 @@ These are its standing actors, the oldest first, and an own building. The first 
     (building
      (select-building view entry))))
 
+;;; Groups: Ctrl and a number remember the selected actors, the number alone selects
+;;; them again.
+
+(defun group (view number)
+  "Return the actors remembered as group NUMBER."
+  (rest (assoc number (groups view))))
+
+(defun remember-group (view number)
+  "Remember the selected actors as group NUMBER instead of the ones before."
+  (when (selected-actors view)
+    (setf (groups view)
+          (acons number (copy-list (selected-actors view))
+                 (remove number (groups view) :key #'first)))))
+
+(defun select-group (view number)
+  "Select the actors of the group NUMBER, if there are any."
+  (when (group view number)
+    (close-popup view)
+    (setf (selected-building view) nil
+          (selected-actors view) (copy-list (group view number)))))
+
+(defun group-numbers (view actor)
+  "Return the sorted numbers of all groups, ACTOR belongs to."
+  (sort (loop for (number . actors) in (groups view)
+              when (member actor actors)
+                collect number)
+        #'<))
+
+(defun handle-number (view number &key control-p alt-p)
+  "Do, what the key with NUMBER is for: groups, or changing the tile with Alt."
+  (cond
+    (alt-p
+     (let ((kind (nth number '(:water :mountain :hills :desert :light-wood
+                               :dense-wood :meadow))))
+       (when (and kind (feature-p :testing))
+         (change-selected-tile view kind))))
+    ((zerop number) nil)
+    (control-p (remember-group view number))
+    (t (select-group view number))))
+
 (defun forget-dead (view)
-  "Deselect everything, that isn't alive any more."
+  "Deselect everything, that isn't alive any more, and remove it from the groups."
+  (when (some (lambda (group) (notevery #'alive-p (rest group))) (groups view))
+    (setf (groups view)
+          (loop for (number . actors) in (groups view)
+                for alive = (remove-if-not #'alive-p actors)
+                when alive
+                  collect (cons number alive))))
   (when (notevery #'alive-p (selected-actors view))
     (setf (selected-actors view)
           (remove-if-not #'alive-p (selected-actors view))))
@@ -1175,12 +1293,11 @@ It is beside its tile, but always completely inside of the window."
 (defun attack-target (view tile &optional attack)
   "Return the actor or building at TILE to use ATTACK for, or nil.
 Warriors come first, buildings last. A healing spell is for the one hurt most."
-  (let* ((objects (append (remove-if-not #'warrior-p
-                                         (get-actors (world view) (coords tile)))
-                          (remove-if #'warrior-p
-                                     (get-actors (world view) (coords tile)))
-                          (when (overlay tile)
-                            (list (overlay tile)))))
+  (let* ((actors (shown-actors view tile))
+         (objects (append (remove-if-not #'warrior-p actors)
+                          (remove-if #'warrior-p actors)
+                          (when (shown-building view tile)
+                            (list (shown-building view tile)))))
          (possible (remove-if-not (lambda (object)
                                     (possible-target-p (player view) object attack))
                                   objects)))
@@ -1311,7 +1428,9 @@ immediately. Farmers, that are already harvesting, only change the resource."
       ((eq name :build)
        (ecase (build-problem (world view) (player view) kind (coords tile))
          ((nil) nil)
-         (:occupied "There is a building")
+         (:occupied (if (garbage-p (overlay tile))
+                        "There is garbage"
+                        "There is a building"))
          (:ground "Not on this ground")
          (:beside "Only at the coast or a river")
          (:needs (format nil "Needs ~{~(~A~)~^, ~}"
@@ -1332,6 +1451,13 @@ immediately. Farmers, that are already harvesting, only change the resource."
          (:impossible "No own building")
          (:undamaged "Not damaged")
          (:cost "Too expensive")))
+      ((eq name :clear)
+       (ecase (clearing-problem (player view) tile)
+         ((nil) nil)
+         (:impossible "No garbage")
+         (:cost (format nil "Needs ~A"
+                        (cost-text (kind-property +overlays+ :garbage
+                                                  :clearing-cost))))))
       ((task-possible-p (world view) (player view) name (coords tile)) nil)
       ((eq name :search) "Already searched")
       (t "Nothing to harvest"))))
@@ -1342,6 +1468,12 @@ immediately. Farmers, that are already harvesting, only change the resource."
     (ecase name
       (:search "Search for gold")
       (:repair "Repair")
+      (:clear (format nil "Clear up~@[  ~A~]"
+                      ;; the first one pays
+                      (when (and (garbage-p (overlay tile))
+                                 (finished-p (overlay tile)))
+                        (cost-text (kind-property +overlays+ :garbage
+                                                  :clearing-cost)))))
       (:harvest (format nil "Harvest~@[ ~(~A~)~]" (and kind (kind-name kind))))
       (:attack (if kind (kind-name kind) "Attack"))
       (:build
@@ -1390,6 +1522,10 @@ ones do something."
       ((mouse-over-popup-p view)
        (when entry
          (click-popup view entry (shift-down-p))))
+      ((mouse-over-result-p view)
+       (when (multiple-value-call #'mouse-over-area-p (new-game-area view))
+         (setf (leaving-p view) t)))
+      ((mouse-over-player-list-p view))
       ((mouse-over-minimap-p view)
        (multiple-value-bind (x y) (minimap-area view)
          (let ((mouse (raylib:get-mouse-position)))
@@ -1408,8 +1544,14 @@ ones do something."
   (when (selected-tile view)
     (give-order view :change-tile kind (coords (selected-tile view)))))
 
+(defparameter +number-keys+
+  '(:key-zero :key-one :key-two :key-three :key-four :key-five :key-six :key-seven
+    :key-eight :key-nine)
+  "The keys for the numbers from 0 to 9.")
+
 (defun handle-input (view)
   (let ((wheel (raylib:get-mouse-wheel-move))
+        (key (raylib:get-key-pressed))
         scale)
     ;; the tile to describe, it stays the same, while the mouse is over the menu
     (unless (mouse-over-menu-p view)
@@ -1422,24 +1564,17 @@ ones do something."
                (null (tile-entries view (popup-tile view))))
       (close-popup view))
     ;; keys
-    (case (raylib:get-key-pressed)
+    (let ((number (position key +number-keys+)))
+      (when number
+        (handle-number view number
+                       :control-p (or (raylib:is-key-down :key-left-control)
+                                      (raylib:is-key-down :key-right-control))
+                       :alt-p (or (raylib:is-key-down :key-left-alt)
+                                  (raylib:is-key-down :key-right-alt)))))
+    (case key
       (:key-s
        (save-map (field (playfield (world view)))
                  "/home/okflo/the-world.map"))
-      (:key-zero
-       (change-selected-tile view :water))
-      (:key-one
-       (change-selected-tile view :mountain))
-      (:key-two
-       (change-selected-tile view :hills))
-      (:key-three
-       (change-selected-tile view :desert))
-      (:key-four
-       (change-selected-tile view :light-wood))
-      (:key-five
-       (change-selected-tile view :dense-wood))
-      (:key-six
-       (change-selected-tile view :meadow))
       (:key-m
        (send-selected-actors view))
       (:key-g
@@ -1456,6 +1591,8 @@ ones do something."
        (action-at-pointer view '(:harvest)))
       (:key-r
        (action-at-pointer view '(:repair)))
+      (:key-x
+       (action-at-pointer view '(:clear)))
       (:key-a
        (action-at-pointer view '(:attack)))
       (:key-c
@@ -1579,6 +1716,20 @@ So nothing jumps, if actors come to a tile or leave it."
                                ((> part 0.3) (raylib:make-rgba 240 170 0 255))
                                (t (raylib:make-rgba 220 40 40 255)))))))
 
+(defun draw-group-numbers (view actor x y size)
+  "Draw the numbers of the groups of ACTOR in a box at X, Y, as high as half of SIZE."
+  (let ((numbers (group-numbers view actor)))
+    (when numbers
+      (let* ((text (format nil "~{~D~^ ~}" numbers))
+             (font-size (max 1 (round (* 0.4 size))))
+             (width (raylib:measure-text text font-size))
+             (border (max 1 (round (* 0.06 size))))
+             (x (round x))
+             (y (round y)))
+        (raylib:draw-rectangle x y (+ width (* 4 border)) (+ font-size (* 2 border))
+                               (player-color (owner actor)))
+        (raylib:draw-text text (+ x (* 2 border)) (+ y border) font-size :white)))))
+
 (defun draw-actor (view actor selected-p)
   "Draw ACTOR in its pose and return x and y of its upper left corner as values."
   (multiple-value-bind (center-x center-y height) (actor-center view actor)
@@ -1601,6 +1752,7 @@ So nothing jumps, if actors come to a tile or leave it."
                               (if (> (slowness actor) 1)
                                   (raylib:make-rgba 150 200 255 255)
                                   :white))
+      (draw-group-numbers view actor left (- feet-y (* 0.5 half)) half)
       (draw-life actor (+ left (* 0.5 half)) (- top (* 0.1 half)) half)
       (values left top))))
 
@@ -1784,6 +1936,11 @@ Each is a list of its end and its start. Actors on the same way share them."
     (:repair
      (0.24 (-0.5 0.55) (0.15 -0.1))
      (0.2 (0.05 -0.62) (-0.05 -0.2) (0.2 0.05) (0.62 -0.05)))
+    (:clear
+     (0.18 (0.0 -0.7) (0.0 0.1))
+     (0.16 (-0.2 -0.7) (0.2 -0.7))
+     (0.3 (-0.2 0.2) (0.2 0.2) (0.2 0.45) (0.0 0.65) (-0.2 0.45) (-0.2 0.2)
+      (0.0 0.4)))
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
      (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
@@ -1813,7 +1970,8 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.17 (0.0 -0.5) (0.35 -0.35) (0.5 0.0) (0.35 0.35) (0.0 0.5)
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
-  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench and pitchfork, and
+  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel and
+pitchfork, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
@@ -1871,9 +2029,9 @@ What others harvest isn't shown, as it would tell, if they have found gold."
   "Return a list of the symbols to show at TILE: the name, the player and how many
 actors belong to it. There is one for each task and player and one, if its building
 is training or exhausted."
-  (let ((building (overlay tile))
+  (let ((building (shown-building view tile))
         (symbols nil))
-    (loop for actor in (get-actors (world view) (coords tile))
+    (loop for actor in (shown-actors view tile)
           for name = (case (status actor)
                        (:working (task-symbol view actor))
                        (:fighting :fight))
@@ -1888,7 +2046,8 @@ is training or exhausted."
     (append (when (and building
                        (seen-exhausted-p (world view) building (player view)))
               (list (list :exhausted (owner building) 1)))
-            (when (and building (queue building))
+            (when (and building (queue building)
+                       (visible-p (player view) (coords tile)))
               (list (list :train (owner building) 1)))
             ;; always in the same order, whoever has come first
             (sort symbols #'<
@@ -2085,25 +2244,99 @@ A building to build is already shown palely."
                                      (ink (* 150 (- 1 rest))))))))))))
 
 (defun draw-shots (view)
+  "Draw all shots, that come from or fly to a place in sight."
   (dolist (shot (shots (world view)))
-    (draw-shot shot)))
+    (when (some (lambda (location)
+                  (visible-p (player view) (mapcar #'round location)))
+                (list (from shot) (to shot)))
+      (draw-shot shot))))
 
 (defun result-text (view)
   "Return \"You have lost\" or \"You have won\" or nil, if it isn't decided."
-  (let ((others (remove (player view) (players (world view)))))
+  (let ((others (remove-if (lambda (player) (allied-p (player view) player))
+                           (players (world view)))))
     (cond
       ((defeated-p (world view) (player view)) "You have lost")
       ((and others
             (every (lambda (player) (defeated-p (world view) player)) others))
        "You have won"))))
 
+(defun result-area (view)
+  "Return x, y, width and height of the box with the result as values."
+  (let ((width (+ (raylib:measure-text (result-text view) 60) 60)))
+    (values (floor (- (raylib:get-screen-width) width) 2) 60 width 170)))
+
+(defun new-game-area (view)
+  "Return x, y, width and height of the button to start a new game as values."
+  (multiple-value-bind (x y width height) (result-area view)
+    (values (+ x (floor (- width 180) 2)) (+ y (- height 60)) 180 40)))
+
+(defun mouse-over-result-p (view)
+  (and (result-text view)
+       (multiple-value-call #'mouse-over-area-p (result-area view))))
+
 (defun draw-result (view)
+  "Draw, who has won, if it is decided, and the button to start a new game."
   (let ((text (result-text view)))
     (when text
-      (let* ((width (+ (raylib:measure-text text 60) 60))
-             (x (floor (- (raylib:get-screen-width) width) 2)))
-        (draw-box x 60 width 100)
-        (raylib:draw-text text (+ x 30) 80 60 (player-color (player view)))))))
+      (multiple-value-bind (x y width height) (result-area view)
+        (draw-box x y width height)
+        (raylib:draw-text text (+ x 30) (+ y 20) 60 (player-color (player view))))
+      (multiple-value-bind (x y width height) (new-game-area view)
+        (raylib:draw-rectangle x y width height (raylib:make-rgba 255 190 0 255))
+        (raylib:draw-rectangle-lines x y width height :darkgray)
+        (raylib:draw-text "New game"
+                          (+ x (floor (- width (raylib:measure-text
+                                                "New game" +menu-font-size+))
+                                      2))
+                          (+ y 10) +menu-font-size+ :black)))))
+
+;;; The list of all players below the minimap
+
+(defun relation-text (view player)
+  "Return, what PLAYER is for the one in front of the screen."
+  (cond
+    ((eq player (player view)) "you")
+    ((allied-p (player view) player) "ally")
+    (t "enemy")))
+
+(defun owner-text (view player)
+  "Return the name of PLAYER and what it is, f.e. \"Computer 1 (enemy)\"."
+  (format nil "~A (~A)" (name player) (relation-text view player)))
+
+(defun player-list-text (view player)
+  "Return the text for PLAYER in the list of all players."
+  (if (defeated-p (world view) player)
+      (format nil "~A (defeated)" (name player))
+      (owner-text view player)))
+
+(defun player-list-area (view)
+  "Return x, y, width and height of the list of all players as values."
+  (multiple-value-bind (x y width height) (minimap-area view)
+    (let ((list-width (max +player-list-width+ width)))
+      (values (- (+ x width) list-width)
+              (+ y height +menu-padding+)
+              list-width
+              (+ (* (length (players (world view))) (menu-line-height))
+                 (* 2 +menu-padding+))))))
+
+(defun mouse-over-player-list-p (view)
+  (multiple-value-call #'mouse-over-area-p (player-list-area view)))
+
+(defun draw-player-list (view)
+  "Draw the names of all players in their colors and whether they are allied."
+  (multiple-value-bind (x y width height) (player-list-area view)
+    (draw-box x y width height)
+    (loop for player in (players (world view))
+          for text-y from (+ y +menu-padding+) by (menu-line-height)
+          do
+             (raylib:draw-rectangle (+ x +menu-padding+) (+ text-y 3) 14 14
+                                    (player-color player))
+             (raylib:draw-text (player-list-text view player)
+                               (+ x +menu-padding+ 22) text-y +menu-font-size+
+                               (if (defeated-p (world view) player)
+                                   :gray
+                                   :black)))))
 
 (defun draw-menu-background (x y width height)
   (raylib:draw-rectangle x y width height
@@ -2126,7 +2359,7 @@ A building to build is already shown palely."
 
 (defparameter +activities+
   '((:search . "searching") (:build . "building") (:harvest . "harvesting")
-    (:repair . "repairing"))
+    (:repair . "repairing") (:clear . "clearing up"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
@@ -2275,12 +2508,22 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                (raylib:draw-text text (+ inner-x image-size +menu-padding+)
                                  text-y +menu-font-size+ color)))))
 
+(defun tile-owners (view tile)
+  "Return the players, who have something on TILE, that is known."
+  (remove nil
+          (remove-duplicates
+           (mapcar #'owner
+                   (append (when (shown-building view tile)
+                             (list (shown-building view tile)))
+                           (reverse (shown-actors view tile))))
+           :from-end t)))
+
 (defun draw-tile-box (view)
   "Draw a box with the properties of the pointed tile and what is on it."
   (multiple-value-bind (x y width) (tile-box-area)
     (let* ((tile (pointed-tile view))
-           (building (overlay tile))
-           (actors (reverse (get-actors (world view) (coords tile))))
+           (building (shown-building view tile))
+           (actors (reverse (shown-actors view tile)))
            (inner-x (+ x +menu-padding+))
            (inner-y (+ y +menu-padding+))
            (image-size (tile-box-image-size))
@@ -2313,7 +2556,16 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
           (draw-row-info "No building" inner-x building-y))
       (if actors
           (draw-actor-groups actors inner-x actors-y)
-          (draw-row-info "No actors" inner-x actors-y)))))
+          (draw-row-info "No actors" inner-x actors-y))
+      ;; whom they belong to
+      (loop with text-x = inner-x
+            with owners = (tile-owners view tile)
+            for owner in owners
+            for text = (if (rest owners) (name owner) (owner-text view owner))
+            do
+               (raylib:draw-text text text-x (+ actors-y +actor-row-height+)
+                                 +menu-font-size+ (player-color owner))
+               (incf text-x (+ (raylib:measure-text text +menu-font-size+) 12))))))
 
 (defun cost-text (cost)
   "Return the plist COST to display, f.e. \"Wood 200  Stone 100\"."
@@ -2370,10 +2622,11 @@ if there is a problem, f.e. \"Gold: not found yet\"."
   (raylib:draw-rectangle-lines x y width height :darkgray)
   (destructuring-bind (name &optional kind) action
     (ecase name
-      ((:search :harvest :repair :build-menu)
+      ((:search :harvest :repair :clear :build-menu)
        (raylib:draw-text (cond
                            ((eq name :search) "Search for gold")
                            ((eq name :repair) "Repair")
+                           ((eq name :clear) "Clear up")
                            ((eq name :build-menu)
                             (if (build-menu-open-p view) "Build <" "Build >"))
                            (kind (kind-name kind))
@@ -2484,7 +2737,11 @@ if there is a problem, f.e. \"Gold: not found yet\"."
              (count-if (lambda (actor) (own-p view actor))
                        (standing-actors (world view)
                                         (coords (popup-tile view))))))
-    (actor (actor-text (world view) entry))
+    (actor
+     (if (or (own-p view entry) (null (owner entry)))
+         (actor-text (world view) entry)
+         (format nil "~A - ~A" (actor-text (world view) entry)
+                 (owner-text view (owner entry)))))
     (building
      (format nil "~A (~A)" (kind-name (kind entry))
              (cond
@@ -2594,34 +2851,39 @@ a box describing the tile under the mouse-pointer and one with the selection."
         (draw-target-frame view (current-action view) (target-tile view))))
     (draw-compass)
     (draw-minimap view)
+    (draw-player-list view)
     (when (target-tile view)
       (draw-target-label view (current-action view) (target-tile view)))
     (draw-menu view)
     (draw-result view)))
 
-(defun the-world ()
+(defun play (participants)
+  "Play a new game with PARTICIPANTS, until the window is closed.
+Return true, if the player wants to start another one."
+  (let* ((world (start-game participants))
+         (view (make-instance 'view :world world
+                                    :player (first (players world)))))
+    (setf +last-world+ world)
+    ;; start at the first actor of the player
+    (center-map view (first (player-actors world (player view))))
+    (loop until (or (leaving-p view) (raylib:window-should-close))
+          do
+             (handle-input view)
+             (advance-world world (raylib:get-frame-time))
+             (handle-drawing view))
+    (dolist (texture (list (minimap-texture view) (fog-texture view)))
+      (when texture
+        (raylib:unload-texture texture)))
+    (leaving-p view)))
+
+(defun the-world (&optional participants)
+  "Open the window and play. Without PARTICIPANTS (see game.lisp), the player can
+choose them at the start screen."
   (raylib:set-config-flags 4)
   (raylib:set-target-fps 50)
   (raylib:with-window (1024 1024 "The World")
     (load-sheets)
-    (let* ((world (make-world))
-           (view (make-instance 'view :world world
-                                      :player (first (players world)))))
-      (setf +last-world+ world)
-      ;; all others are controlled by the computer
-      (loop for player in (rest (players world))
-            do
-               (add-computer world player))
-      ;; start at the first actor of the player
-      (center-map view (loop for actor being the hash-values of (actors world)
-                             when (own-p view actor)
-                               return actor))
-      (loop while (not (raylib:window-should-close))
-            do
-               (handle-input view)
-               (advance-world world (raylib:get-frame-time))
-               (handle-drawing view))
-      (dolist (texture (list (minimap-texture view) (fog-texture view)))
-        (when texture
-          (raylib:unload-texture texture)))
-      (unload-sheets))))
+    (loop for chosen = (or participants (choose-participants))
+            then (choose-participants chosen)
+          while (and chosen (play chosen)))
+    (unload-sheets)))

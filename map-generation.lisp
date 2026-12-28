@@ -37,7 +37,7 @@
 
 (defparameter *tile-kinds*
   '(:mountain :dense-wood :light-wood :swamp :water
-    :hills :desert :stoney-plain :meadow
+    :hills :desert :stony-plain :meadow
     :city :village)
   "Alle möglichen Werte des Slots KIND.
 Es sind Keywords, damit sie in jedem Package ohne Präfix vergleichbar sind.")
@@ -934,7 +934,7 @@ Hier lässt sich die Zusammensetzung der Landschaft am einfachsten ändern."
     ;; Sonst von trocken nach feucht. Weil sich die Feuchtigkeit
     ;; allmählich ändert, grenzt Wüste kaum je direkt an dichten Wald.
     ((< moisture-rank 0.10d0) :desert)
-    ((< moisture-rank 0.24d0) :stoney-plain)
+    ((< moisture-rank 0.24d0) :stony-plain)
     ((< moisture-rank 0.55d0) :meadow)
     ((< moisture-rank 0.75d0) :light-wood)
     (t :dense-wood)))
@@ -999,7 +999,7 @@ unangetastet, sonst würden die schmalen Flüsse unterbrochen."
 
 (defparameter *fertility*
   '((:meadow . 1d0) (:light-wood . 0.7d0) (:dense-wood . 0.4d0)
-    (:hills . 0.4d0) (:stoney-plain . 0.2d0))
+    (:hills . 0.4d0) (:stony-plain . 0.2d0))
   "Wert der Geländetypen als Umland einer Siedlung. Nicht genannte: 0.")
 
 (defun fertility (kinds index)
@@ -1353,7 +1353,7 @@ Warnung und die beste gefundene Karte."
 (defparameter *kind-characters*
   '((:mountain . #\^) (:hills . #\n) (:dense-wood . #\#)
     (:light-wood . #\+) (:swamp . #\%) (:water . #\~)
-    (:desert . #\:) (:stoney-plain . #\,) (:meadow . #\.)
+    (:desert . #\:) (:stony-plain . #\,) (:meadow . #\.)
     (:city . #\C) (:village . #\v))
   "Zeichen für die ASCII-Darstellung in PRINT-MAP.")
 

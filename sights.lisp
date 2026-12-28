@@ -28,7 +28,7 @@
                   :places ((80 38) (192 132) (52 194)))
      (:camel :motion :graze :chance 0.012 :seconds 24 :size 66 :number 2)
      (:llama :motion :graze :chance 0.012 :seconds 20 :size 54 :number 3))
-    (:stoney-plain
+    (:stony-plain
      (:eagle :motion :circle :chance 0.03 :seconds 16 :size 60
              :places ((128 90) (128 160))))
     (:mountain

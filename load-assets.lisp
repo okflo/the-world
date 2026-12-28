@@ -221,13 +221,18 @@ void main()
     (setf (cffi:mem-ref value :float) (float seconds 1.0))
     (raylib:set-shader-value shader location value :shader-uniform-float)))
 
-;;; The fog of war: a texture with one pixel for each tile, white if it is hidden,
-;;; is stretched over the whole map. The shader makes clouds of its edges.
+;;; The fog of war: a texture with one pixel for each tile is stretched over the
+;;; whole map. Red is the fog on unexplored tiles, green the thin mist on explored
+;;; ones, that nobody sees at the moment. The shader makes clouds of their edges.
 
 (defparameter +fog-wobble+ 0.8
   "How irregular the edge of the fog is, in tiles.")
 (defparameter +fog-drift+ 0.12
   "How many tiles the clouds move per second.")
+(defparameter +mist-color+ '(60 65 75)
+  "The color of the mist as red, green and blue from 0 to 255.")
+(defparameter +mist-density+ 0.4
+  "How much the mist hides: 0 is nothing, 1 is everything.")
 (defparameter +fog-shader+ nil
   "The loaded shader or nil.")
 (defparameter +fog-time+ nil
@@ -263,20 +268,28 @@ void main()
     vec2 place = fragTexCoord * size; // in tiles
     // most places are far away from any edge, so there is nothing to compute
     vec2 r = vec2(~,3F) / size;
-    float sum = texture(texture0, fragTexCoord + r).r + texture(texture0, fragTexCoord - r).r
-              + texture(texture0, fragTexCoord + vec2(r.x, -r.y)).r
-              + texture(texture0, fragTexCoord + vec2(-r.x, r.y)).r;
-    if (sum < 0.001) discard;
-    if (sum > 3.999) { finalColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    vec2 sum = texture(texture0, fragTexCoord + r).rg + texture(texture0, fragTexCoord - r).rg
+             + texture(texture0, fragTexCoord + vec2(r.x, -r.y)).rg
+             + texture(texture0, fragTexCoord + vec2(-r.x, r.y)).rg;
+    vec4 mist = vec4(~,3F, ~,3F, ~,3F, ~,3F);
+    if (sum.r > 3.999) { finalColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (sum.r < 0.001 && sum.g < 0.001) discard;
+    if (sum.r < 0.001 && sum.g > 3.999) { finalColor = mist; return; }
     vec2 drift = vec2(~,3F, ~,3F) * time;
     vec2 shift = vec2(clouds(1.6 * place + drift), clouds(1.6 * place - drift + 40.0));
-    float hidden = texture(texture0, (place + ~,3F * 2.0 * (shift - 0.5)) / size).r;
+    vec2 both = texture(texture0, (place + ~,3F * 2.0 * (shift - 0.5)) / size).rg;
+    float hidden = both.r;
     // the edges are a bit lighter, as smoke
     float light = 0.45 * clouds(2.5 * place - drift) * (1.0 - smoothstep(0.45, 0.95, hidden));
-    finalColor = vec4(vec3(light), smoothstep(0.2, 0.7, hidden)) * fragColor;
+    float fog = smoothstep(0.2, 0.7, hidden);
+    float thin = mist.a * smoothstep(0.2, 0.8, both.g);
+    finalColor = vec4(mix(mist.rgb, vec3(light), fog), fog + thin * (1.0 - fog)) * fragColor;
 }
 "
-          (max 0.5 (/ +fog-wobble+ 2)) (* 1.6 +fog-drift+) (* 0.8 +fog-drift+) (/ +fog-wobble+ 2)))
+          (max 0.5 (/ +fog-wobble+ 2))
+          (/ (first +mist-color+) 255) (/ (second +mist-color+) 255)
+          (/ (third +mist-color+) 255) +mist-density+
+          (* 1.6 +fog-drift+) (* 0.8 +fog-drift+) (/ +fog-wobble+ 2)))
 
 (defun load-fog ()
   (setf +fog-shader+ (raylib:load-shader-from-memory (cffi:null-pointer)
@@ -308,10 +321,10 @@ void main()
               (the (unsigned-byte 32) (funcall color x y)))))
     (raylib:update-texture texture pixels)))
 
-(defun paint-fog (texture fog)
-  "Paint TEXTURE with FOG, an array of the thickness from 0 to 255.
+(defun paint-fog (texture fog mist)
+  "Paint TEXTURE with FOG and MIST, arrays of the thickness from 0 to 255.
 This happens in each frame, while the fog is clearing, so it has to be fast."
-  (declare (type (simple-array (unsigned-byte 8) (* *)) fog)
+  (declare (type (simple-array (unsigned-byte 8) (* *)) fog mist)
            (optimize speed))
   (let* ((width (array-dimension fog 0))
          (height (array-dimension fog 1))
@@ -320,8 +333,7 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
     (dotimes (x width)
       (dotimes (y height)
         (setf (aref pixels (+ x (the fixnum (* y width))))
-              ;; the same for red, green and blue
-              (logior #xFF000000 (* #x010101 (aref fog x y))))))
+              (logior #xFF000000 (ash (aref mist x y) 8) (aref fog x y)))))
     (cffi:with-pointer-to-vector-data (pointer pixels)
       (raylib:update-texture texture pointer))))
 

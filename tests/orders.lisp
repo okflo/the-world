@@ -41,3 +41,64 @@
     (setf (feature-p :testing) t)
     (true (order world (anna world) :place-actor :elf '(0 0)))
     (true (order world (anna world) :change-tile :hills '(0 0)))))
+
+(define-test moving-together
+  :parent orders
+  (let* ((world (draw-world "...................."
+                            "...................."))
+         (anna (anna world))
+         (elf (place-actor world anna :elf '(0 0)))
+         (farmer (place-actor world anna :farmer '(0 0)))
+         (dragon (place-actor world anna :dragon '(0 0)))
+         (all (list elf farmer dragon)))
+    (flet ((x (actor) (first (location actor))))
+      (order world anna :move (mapcar #'id all) '(10 0))
+      (advance world 12)
+      (true (< 4 (x farmer) 6) "It is as fast as ever")
+      (is = (x farmer) (x elf) "The others wait for the slowest")
+      (is = (x farmer) (x dragon))
+      ;; one of them gets another order
+      (order world anna :move (list (id elf)) '(19 0))
+      (advance world 6)
+      (true (> (x elf) (+ (x farmer) 1)) "Alone it is faster")
+      (is = (x farmer) (x dragon))
+      (advance world 20)
+      (is equal '(10 0) (coords dragon))
+      (false (some #'group-pace all) "Everybody has arrived")
+      (is = 1.5 (seconds-to-cross elf (tile-at world 0 0))))))
+
+(define-test flying-together
+  :parent orders
+  (let* ((world (draw-world ".ssssss."))
+         (anna (anna world))
+         (dragon (place-actor world anna :dragon '(0 0)))
+         (goose (place-actor world anna :goose '(0 0)))
+         (orc (place-actor world anna :orc '(0 0))))
+    (order world anna :move (list (id dragon) (id goose)) '(7 0))
+    (is = 0.8 (seconds-to-cross dragon (tile-at world 1 0)) "Swamps don't matter")
+    (order world anna :move (list (id dragon) (id orc)) '(7 0))
+    (is = 6 (seconds-to-cross dragon (tile-at world 1 0)) "They do for the orc")
+    (advance world 10)
+    (is = (first (location orc)) (first (location dragon)))))
+
+(define-test attacking-together
+  :parent orders
+  (let* ((world (draw-world "................"))
+         (anna (anna world))
+         (elf (place-actor world anna :elf '(0 0)))
+         (orc (place-actor world anna :orc '(0 0)))
+         (farm (finished-building world (bert world) :farm 15 0)))
+    (order world anna :attack (list (id elf) (id orc)) '(15 0))
+    (advance world 10)
+    (is = (first (location orc)) (first (location elf)))
+    (advance world 30)
+    (true (hurt-p farm))
+    (false (group-pace elf) "It's fighting now")
+    ;; the target disappears, while they are on the way
+    (let ((other (place-actor world (bert world) :farmer '(0 0))))
+      (order world anna :attack (list (id elf) (id orc)) (id other))
+      (true (group-pace elf))
+      (advance world 2)
+      (setf (life other) 0)
+      (advance world 0.2)
+      (false (group-pace elf)))))

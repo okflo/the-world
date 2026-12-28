@@ -16,6 +16,8 @@
           :documentation "Everything flying to a target, see attacks.lisp.")
    (moving-actors :initform nil :accessor moving-actors
                   :documentation "All actors, that are on their way.")
+   (watch-seconds :initform 0 :accessor watch-seconds
+                  :documentation "Time until all players look again, what they see.")
    (pending-seconds :initform 0 :accessor pending-seconds
                     :documentation "Time passed, but too short for a whole step."))
   (:documentation "The state of the game. What a player sees of it and has selected,
@@ -53,10 +55,36 @@ Stop, if there are at least LIMIT."
 Most of them can't cross mountains."
   (reachable-coords world (make-instance 'actor :kind :swordsman :coords coords)))
 
-(defun find-start (world kind)
-  "Return coords, where a player can start with an actor of KIND.
-There is space around. The first player gets a large land, the others start on the
-same one, so that their warriors can meet, but far away from each other."
+(defparameter +start-actors+ '(:farmer :swordsman)
+  "The actors, each player starts with. The first one has to be a farmer.")
+
+(defparameter +start-needs+ '(:wood 400 :stone 400 :grain 400)
+  "The resources, that have to be close to the place, where a player starts.")
+
+(defparameter +start-distance+ 8
+  "Up to how many tiles away they count.")
+
+(defun good-start-p (world coords land)
+  "Return true, if all of +START-NEEDS+ is around COORDS on LAND (coords -> true)."
+  (let ((found nil))
+    (loop with (x y) = coords
+          for ix from (- x +start-distance+) to (+ x +start-distance+)
+          do
+             (loop for iy from (- y +start-distance+) to (+ y +start-distance+)
+                   for near = (list ix iy)
+                   when (and (gethash near land)
+                             (<= (distance coords near) +start-distance+))
+                     do
+                        (loop for (resource amount)
+                                on (resources (get-tile (playfield world) near))
+                              by #'cddr
+                              do
+                                 (incf (getf found resource 0) amount))))
+    (loop for (resource amount) on +start-needs+ by #'cddr
+          always (>= (getf found resource 0) amount))))
+
+(defun find-start-if (world kind good-p)
+  "Return coords for FIND-START or nil. If GOOD-P, everything needed has to be near."
   (let* ((others (loop for actor being the hash-values of (actors world)
                        collect actor))
          (land (when others
@@ -75,21 +103,50 @@ same one, so that their warriors can meet, but far away from each other."
                         (gethash coords land)
                         (spacious-p world actor 300)))
             do
-               (incf found)
-               (let ((score (if land
-                                (loop for other in others
-                                      minimize (distance coords (coords other)))
-                                (hash-table-count (warrior-land world coords)))))
-                 (when (or (null best) (> score best-score))
-                   (setf best coords
-                         best-score score))))
-    (or best (error "There is no place to start for ~S." kind))))
+               (let ((its-land (or land (warrior-land world coords))))
+                 (when (or (not good-p) (good-start-p world coords its-land))
+                   (incf found)
+                   (let ((score (if land
+                                    (loop for other in others
+                                          minimize (distance coords (coords other)))
+                                    (hash-table-count its-land))))
+                     (when (or (null best) (> score best-score))
+                       (setf best coords
+                             best-score score))))))
+    best))
 
-(defun make-world (&optional (player-names '("Player" "Computer")) seed)
-  "Return a new world with a generated map. Each player starts with one farmer.
-The same SEED (an integer) results in the same map, see GENERATE-MAP."
+(defun find-start (world kind)
+  "Return coords, where a player can start with an actor of KIND.
+There is space around, and all resources to begin with are near, if possible. The
+first player gets a large land, the others start on the same one, so that their
+warriors can meet, but far away from each other."
+  (or (find-start-if world kind t)
+      (find-start-if world kind nil)
+      (error "There is no place to start for ~S." kind)))
+
+(defun find-place-beside (world kind coords)
+  "Return the coords next to COORDS, that an actor of KIND can enter, or COORDS."
+  (let ((actor (make-instance 'actor :kind kind :coords coords)))
+    (or (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
+              for beside = (list (+ (first coords) dx) (+ (second coords) dy))
+              when (and (accessible-p world actor beside)
+                        (null (get-actors world beside)))
+                return beside)
+        coords)))
+
+(defun place-start-actors (world player)
+  "Place +START-ACTORS+ of PLAYER at a good place, side by side."
+  (let ((start (find-start world (first +start-actors+))))
+    (place-actor world player (first +start-actors+) start)
+    (dolist (kind (rest +start-actors+))
+      (place-actor world player kind (find-place-beside world kind start)))))
+
+(defun make-world (&optional (players '("Player" "Computer")) seed)
+  "Return a new world with a generated map. Each player starts with +START-ACTORS+.
+PLAYERS are names or descriptions, see MAKE-PLAYERS. The same SEED (an integer)
+results in the same map, see GENERATE-MAP."
   (let ((world (make-instance 'world
-                              :players (make-players player-names)
+                              :players (make-players players)
                               :playfield
                               (make-instance 'playfield
                                              :size '(200 200)
@@ -97,9 +154,8 @@ The same SEED (an integer) results in the same map, see GENERATE-MAP."
                                              ;;(load-map "~/the-world.map" '(100 100))
                                              :arena (make-array '(200 200)
                                                                 :initial-element nil)))))
-    (loop for player in (players world)
-          do
-             (place-actor world player :farmer (find-start world :farmer)))
+    (dolist (player (players world))
+      (place-start-actors world player))
     world))
 
 (defun clamp (v min max)
@@ -126,7 +182,7 @@ MIN is expected to be less than or equal to MAX."
   "Advance WORLD for one step of time."
   (advance-computers world +seconds-per-step+)
   (advance-actors world +seconds-per-step+)
-  (advance-exploring world)
+  (advance-exploring world +seconds-per-step+)
   (advance-fights world +seconds-per-step+)
   (advance-tasks world +seconds-per-step+)
   (advance-buildings world +seconds-per-step+)

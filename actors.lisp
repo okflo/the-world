@@ -3,7 +3,7 @@
 ;;; The actors: their kinds, where and how fast they move.
 
 (defparameter +terrains+
-  '((:land :meadow :hills :desert :light-wood :dense-wood :stoney-plain :swamp
+  '((:land :meadow :hills :desert :light-wood :dense-wood :stony-plain :swamp
      :village :city)
     (:sea :water :seamonster))
   "Named sets of kinds of tiles, to be used as :TERRAIN in +ACTORS+.")
@@ -24,7 +24,7 @@
                  :cost (:grain 40) :training-seconds 15 :eats 2)
     (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
                  :attacks (:pitchfork)
-                 :tasks (:search :build :harvest :repair)
+                 :tasks (:search :build :harvest :repair :clear)
                  :cost (:grain 50) :training-seconds 20)
     (:paper-ship :seconds-per-tile 2.0 :terrain (:sea)
                  :cost (:wood 20) :training-seconds 8)
@@ -65,6 +65,10 @@
                       :documentation "LOCATION one step of time before.")
    (way :initform nil :accessor way
         :documentation "List of the coords, the actor still has to pass.")
+   (group-pace :initform nil :accessor group-pace
+               :documentation "While it is on the way together with others: list of the
+seconds per tile and true, if flying ones are slowed down by the ground like the
+others. Otherwise nil, see MOVE-TOGETHER.")
    (task :initform nil :accessor task
          :documentation "List of name, coords and arguments, see tasks.lisp, or nil.")
    (task-seconds :initform 0 :accessor task-seconds
@@ -95,7 +99,8 @@
 
 (defun actor-seconds-per-tile (actor)
   "Return the seconds ACTOR needs to move through a normal tile."
-  (kind-property +actors+ (kind actor) :seconds-per-tile))
+  (or (first (group-pace actor))
+      (kind-property +actors+ (kind actor) :seconds-per-tile)))
 
 (defun actor-terrain (actor)
   (kind-property +actors+ (kind actor) :terrain))
@@ -140,7 +145,20 @@ Starving actors need twice as long, a spell may slow them down as well."
   (* (actor-seconds-per-tile actor)
      (if (starving-p actor) 2 1)
      (slowness actor)
-     (if (flying-p actor) 1 (tile-cost tile))))
+     (if (and (flying-p actor) (not (second (group-pace actor))))
+         1
+         (tile-cost tile))))
+
+(defun move-together (actors)
+  "Let ACTORS move at the same pace, the one of the slowest, until they arrive, start
+to fight or get another order."
+  (dolist (actor actors)
+    (setf (group-pace actor) nil))
+  (when (rest actors)
+    (let ((pace (list (reduce #'max actors :key #'actor-seconds-per-tile)
+                      (notevery #'flying-p actors))))
+      (dolist (actor actors)
+        (setf (group-pace actor) pace)))))
 
 (defun get-actors (world coords)
   "Returns a list of actors at coords."

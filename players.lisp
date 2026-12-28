@@ -9,6 +9,9 @@
    (name :initarg :name :accessor name)
    (color :initarg :color :accessor color
           :documentation "List of red, green and blue from 0 to 255.")
+   (faction :initform nil :initarg :faction :accessor faction
+            :documentation "Name of the faction. Players with the same one are allied,
+without one, a player is on its own.")
    (resources :initform (copy-list +start-resources+) :accessor resources
               :documentation "Plist of the amounts of resources.")
    (harvested :initform nil :accessor harvested
@@ -17,6 +20,13 @@
              :documentation "Array of bits: 1 for each tile seen until now, or nil.")
    (explored-number :initform 0 :accessor explored-number
                     :documentation "How many tiles are explored.")
+   (visible :initform nil :accessor visible
+            :documentation "Array of bits: 1 for each tile in sight now, or nil.")
+   (visible-number :initform 0 :accessor visible-number
+                   :documentation "Is increased, whenever VISIBLE changes.")
+   (viewpoints :initform nil :accessor viewpoints
+               :documentation "List of lists, from where VISIBLE is seen: how far and
+the coords.")
    (hungry-p :initform nil :accessor hungry-p
              :documentation "True, if there is not enough grain for the actors.")
    (searched :initform (make-hash-table :test 'equal) :accessor searched
@@ -26,12 +36,26 @@
   '((0 140 255) (210 40 40) (30 150 60) (150 60 180) (240 130 20) (0 160 170))
   "The colors of the players in the order of their creation.")
 
-(defun make-players (names)
-  "Return a list of players with NAMES."
-  (loop for name in names
+(defun make-players (descriptions)
+  "Return a list of players, one for each of DESCRIPTIONS.
+Each is a name or a plist with :NAME, :COLOR and :FACTION, see game.lisp."
+  (loop for description in descriptions
         for id from 1
-        collect (make-instance 'player
-                               :id id
-                               :name name
-                               :color (nth (mod (1- id) (length +player-colors+))
-                                           +player-colors+))))
+        collect (destructuring-bind (&key name color faction &allow-other-keys)
+                    (if (listp description)
+                        description
+                        (list :name description))
+                  (make-instance 'player
+                                 :id id
+                                 :name name
+                                 :faction faction
+                                 :color (or color
+                                            (nth (mod (1- id)
+                                                      (length +player-colors+))
+                                                 +player-colors+))))))
+
+(defun allied-p (player other)
+  "Return true, if both players are the same or in the same faction."
+  (or (eq player other)
+      (and (faction player)
+           (eq (faction player) (faction other)))))

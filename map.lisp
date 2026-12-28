@@ -15,7 +15,7 @@
     (:dense-wood   :cost 2.5 :resources (:wood 900))
     (:meadow       :cost 1   :resources (:grain 200 :wood 20))
     (:water        :cost 1)
-    (:stoney-plain :cost 1.5 :resources (:stone 500 :gold 100)
+    (:stony-plain  :cost 1.5 :resources (:stone 500 :gold 100)
                              :chances (:gold 0.1))
     (:swamp        :cost 3   :resources (:wood 100))
     (:village      :cost 1)
@@ -41,17 +41,17 @@
 ;; The order has to be the same as in the sheet of the overlays.
 (defparameter +overlays+
   '((:mine :cost (:wood 100) :seconds 20 :life 800
-           :ground (:mountain :hills :desert :stoney-plain)
+           :ground (:mountain :hills :desert :stony-plain)
            :harvests (:stone 40 :gold 10))
     (:factory)
     (:barracks :cost (:wood 200 :stone 100) :seconds 30 :life 1500
-               :ground (:meadow :hills :desert :stoney-plain)
+               :ground (:meadow :hills :desert :stony-plain)
                :trains (:elf :amazon :orc :swordsman))
     (:sawmill :cost (:wood 50 :stone 20) :seconds 15 :life 600
               :ground (:light-wood :dense-wood)
               :harvests (:wood 60))
     (:wizards-tower :cost (:stone 150 :gold 50) :seconds 40 :life 1000
-                    :ground (:meadow :hills :desert :stoney-plain)
+                    :ground (:meadow :hills :desert :stony-plain)
                     :needs (:sawmill :farm :barracks :gold)
                     :trains (:wizard))
     (:farm :cost (:wood 60) :seconds 15 :life 600
@@ -60,19 +60,22 @@
            :grows (:grain 40)
            :trains (:farmer))
     (:harbour :cost (:wood 150 :stone 50) :seconds 25 :life 1000
-              :ground (:meadow :desert :light-wood :dense-wood :stoney-plain
+              :ground (:meadow :desert :light-wood :dense-wood :stony-plain
                        :swamp :village :city)
               :beside (:sea)
               :admits (:sea)
               :trains (:ship :paper-ship))
     (:defence-tower :cost (:wood 100 :stone 150) :seconds 35 :life 1200
-                    :ground (:meadow :hills :desert :stoney-plain)
+                    :ground (:meadow :hills :desert :stony-plain)
                     :needs (:barracks)
                     :sight 7
-                    :attacks (:catapult :ballista)))
+                    :attacks (:catapult :ballista))
+    ;; it is left over by exhausted buildings and belongs to nobody
+    (:garbage :seconds 180 :clearing-cost (:wood 150 :stone 100)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
-:SECONDS  time one actor needs to build it.
+:SECONDS  time one actor needs to build it, or to clear it up.
+:CLEARING-COST  resources needed to clear it up, see CLEAR-UP.
 :GROUND   list of the kinds of tiles, it can be built on.
 :BESIDE   list of names of +TERRAINS+ and/or kinds of tiles: one of the four
           neighbours has to be one of them.
@@ -115,7 +118,9 @@
                :documentation "Plist: attack -> seconds until it is possible again.")
    (product :initform nil :accessor product
             :documentation "The resource, the owner has chosen to harvest here, or
-nil, see CURRENT-PRODUCT."))
+nil, see CURRENT-PRODUCT.")
+   (seen-by :initform nil :accessor seen-by
+            :documentation "List of the other players, who have seen it."))
   (:documentation "Something built on a tile, its kind is one of +OVERLAYS+."))
 
 (defun finished-p (building)
@@ -206,6 +211,13 @@ integer) results in the same map, without it is a random one."
                                   (map-generation:tile-height (aref genmap ix iy))))))
     playfield))
 
+(defparameter +old-kinds+ '((:stoney-plain . :stony-plain))
+  "Kinds of tiles in maps saved by older versions -> how they are called now.")
+
+(defun current-kind (kind)
+  "Return the current name of KIND, that may be from an old map."
+  (or (cdr (assoc kind +old-kinds+)) kind))
+
 (defun load-map (filename size)
   (let ((field (make-array size))
         (input (with-open-file (f filename :direction :input)
@@ -217,9 +229,11 @@ integer) results in the same map, without it is a random one."
                    ;; nor the resources
                    (destructuring-bind (kind x y overlay
                                         &optional height
-                                          (resources (initial-resources kind)))
+                                          (resources
+                                           (initial-resources (current-kind kind))))
                        i
-                     (make-tile kind (list x y) height overlay resources))))
+                     (make-tile (current-kind kind) (list x y) height
+                                overlay resources))))
     field))
 
 (defun save-map (map filename)

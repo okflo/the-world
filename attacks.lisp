@@ -90,8 +90,8 @@
   (< (life object) (max-life object)))
 
 (defun enemy-p (player object)
-  "Return true, if OBJECT belongs to another player than PLAYER."
-  (and (owner object) (not (eq (owner object) player))))
+  "Return true, if OBJECT belongs to a player, who isn't allied with PLAYER."
+  (and (owner object) (not (allied-p player (owner object)))))
 
 (defun remove-dead (world object)
   "Remove the actor or building OBJECT from WORLD."
@@ -183,6 +183,7 @@ If one was chosen by an order, only this one counts."
        (set-target actor next :ordered-p t))
       (t
        (set-target actor nil)
+       (setf (group-pace actor) nil)
        (when (eq (status actor) :fighting)
          (setf (status actor) :idle))))))
 
@@ -421,7 +422,8 @@ Return the coords, if it needs a new way to it, or nil."
          ((way actor)
           (stop-moving world actor))
          (t
-          (setf (status actor) :fighting)
+          (setf (status actor) :fighting
+                (group-pace actor) nil)
           (when (<= (busy-seconds actor) 0)
             (let ((attack (ready-attack actor object)))
               (when attack

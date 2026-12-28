@@ -195,4 +195,5 @@ If it is not reachable, they go as close to it as possible."
         do
            (advance-actor world actor seconds)
            (unless (way actor)
-             (setf (status actor) :idle))))
+             (setf (status actor) :idle
+                   (group-pace actor) nil))))

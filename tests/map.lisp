@@ -84,3 +84,13 @@
       (true (plusp (resource (aref loaded 0 0) :grain)))
       (false (height (aref loaded 0 0)))
       (is eq :sawmill (kind (overlay (aref loaded 1 0)))))))
+
+(define-test old-kinds
+  :parent map
+  (uiop:with-temporary-file (:pathname file)
+    (with-open-file (out file :direction :output :if-exists :supersede)
+      (print '((:stoney-plain 0 0 nil) (:meadow 1 0 nil)) out))
+    (let ((field (load-map file '(2 1))))
+      (is eq :stony-plain (kind (aref field 0 0)) "The old name is understood")
+      (true (plusp (resource (aref field 0 0) :stone)))
+      (is eq :meadow (kind (aref field 1 0))))))

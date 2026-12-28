@@ -94,12 +94,17 @@ more, the one of the building, see CURRENT-PRODUCT."
              (setf (task actor) (list :harvest (coords building)))))
 
 (defun workers (world building)
-  "Return the actors working on BUILDING: finishing it or harvesting in it."
-  (let ((name (if (finished-p building) :harvest :build)))
+  "Return the actors working on BUILDING: finishing it, harvesting in it or, if it is
+garbage, clearing it up."
+  (let ((name (cond
+                ((garbage-p building) :clear)
+                ((finished-p building) :harvest)
+                (t :build))))
     (remove-if-not (lambda (actor)
                      (and (eq (status actor) :working)
                           (eq (first (task actor)) name)
-                          (eq (owner actor) (owner building))))
+                          (or (garbage-p building)
+                              (eq (owner actor) (owner building)))))
                    (get-actors world (coords building)))))
 
 (defun products-in-work (world building)
@@ -133,6 +138,22 @@ been found there. Where resources grow, a building never is exhausted."
        (kind-property +overlays+ (kind building) :harvests)
        (null (harvest-rates (owner building)
                             (get-tile (playfield world) (coords building))))))
+
+(defun empty-p (world building)
+  "Return true, if there is nothing left at all to harvest in BUILDING.
+Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet."
+  (let ((tile (get-tile (playfield world) (coords building))))
+    (and (finished-p building)
+         (harvestable-kinds building)
+         (null (kind-property +overlays+ (kind building) :grows))
+         (notany (lambda (resource) (plusp (resource tile resource)))
+                 (harvestable-kinds building)))))
+
+(defun leave-empty-buildings (world)
+  "Replace all buildings, that are empty, by garbage."
+  (dolist (building (remove-if-not (lambda (building) (empty-p world building))
+                                   (buildings world)))
+    (leave-garbage world building)))
 
 ;;; Growing
 
@@ -172,4 +193,5 @@ been found there. Where resources grow, a building never is exhausted."
   (loop for building in (buildings world)
         do
            (grow-resources world building seconds))
+  (leave-empty-buildings world)
   (feed-actors world seconds))

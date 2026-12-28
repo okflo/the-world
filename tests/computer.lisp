@@ -31,35 +31,37 @@ Wood and gold are enough for a long game."
 
 (define-test first-order
   :parent computer
-  (multiple-value-bind (world computer) (draw-computer-world)
-    (destructuring-bind (((name ids kind coords)) (farmer))
-        (list (think world computer) (player-actors world (bert world)))
-      (is eq :build name)
-      (is equal (list (id farmer)) ids)
-      (is eq :sawmill kind)
-      (is eq :light-wood (kind (get-tile (playfield world) coords))))
-    (false (buildings world) "Thinking doesn't change anything")
-    (is = 200 (resource (bert world) :wood))
-    (true (notany (lambda (tile) (>= (first (coords tile)) 10))
-                  (mapcar #'first (land computer)))
-          "It doesn't care for land, that it can't reach")))
+  (without-fog
+    (multiple-value-bind (world computer) (draw-computer-world)
+      (destructuring-bind (((name ids kind coords)) (farmer))
+          (list (think world computer) (player-actors world (bert world)))
+        (is eq :build name)
+        (is equal (list (id farmer)) ids)
+        (is eq :sawmill kind)
+        (is eq :light-wood (kind (get-tile (playfield world) coords))))
+      (false (buildings world) "Thinking doesn't change anything")
+      (is = 200 (resource (bert world) :wood))
+      (true (notany (lambda (tile) (>= (first (coords tile)) 10))
+                    (mapcar #'first (land computer)))
+            "It doesn't care for land, that it can't reach"))))
 
 (define-test river
   :parent computer
-  (let ((world (draw-world ".......~w"
-                           ".......~."
-                           ".......~."
-                           ".......~."
-                           "w......~."
-                           ".......~."
-                           ".......~."
-                           ".......~."
-                           "........."))
-        (computer nil))
-    (place-actor world (bert world) :farmer '(6 0))
-    (setf computer (add-computer world (bert world)))
-    (is equal '(0 4) (fourth (first (think world computer)))
-        "The other wood looks closer, but it's a long way around")))
+  (without-fog
+    (let ((world (draw-world ".......~w"
+                             ".......~."
+                             ".......~."
+                             ".......~."
+                             "w......~."
+                             ".......~."
+                             ".......~."
+                             ".......~."
+                             "........."))
+          (computer nil))
+      (place-actor world (bert world) :farmer '(6 0))
+      (setf computer (add-computer world (bert world)))
+      (is equal '(0 4) (fourth (first (think world computer)))
+          "The other wood looks closer, but it's a long way around"))))
 
 (define-test whole-game
   :parent computer
@@ -119,15 +121,16 @@ Wood and gold are enough for a long game."
 
 (define-test saving-for-the-next-building
   :parent computer
-  (multiple-value-bind (world computer) (draw-computer-world)
-    (let ((player (bert world)))
-      (finished-building world player :sawmill 0 0)
-      ;; the farm costs 60 wood, and there has to be enough left for a sawmill
-      (set-stock player :wood 109 :stone 100)
-      (false (find :build (think world computer) :key #'first))
-      (true (find :harvest (think world computer) :key #'first))
-      (set-stock player :wood 110 :stone 100)
-      (is eq :farm (third (find :build (think world computer) :key #'first))))))
+  (without-fog
+    (multiple-value-bind (world computer) (draw-computer-world)
+      (let ((player (bert world)))
+        (finished-building world player :sawmill 0 0)
+        ;; the farm costs 60 wood, and there has to be enough left for a sawmill
+        (set-stock player :wood 109 :stone 100)
+        (false (find :build (think world computer) :key #'first))
+        (true (find :harvest (think world computer) :key #'first))
+        (set-stock player :wood 110 :stone 100)
+        (is eq :farm (third (find :build (think world computer) :key #'first)))))))
 
 (define-test nobody-left
   :parent computer
@@ -150,27 +153,28 @@ Wood and gold are enough for a long game."
 
 (define-test army
   :parent computer
-  (let* ((world (draw-world "................................"))
-         (bert (bert world))
-         (farmer (place-actor world bert :farmer '(0 0)))
-         (computer (add-computer world bert))
-         (enemy (place-actor world (anna world) :farmer '(31 0))))
-    (flet ((attack ()
-             (think-of-attacking world computer (player-actors world bert))))
-      (loop repeat (+ +computer-guards+ +computer-army+ -1)
-            do
-               (place-actor world bert :orc '(0 0)))
-      (false (attack) "They are too few")
-      (place-actor world bert :orc '(0 0))
-      (destructuring-bind (name ids target) (attack)
-        (is eq :attack name)
-        (is = +computer-army+ (length ids) "The guards stay at home")
-        (is = (id enemy) target)
-        (false (member (id farmer) ids)))
-      ;; somebody comes too close
-      (let ((intruder (place-actor world (anna world) :farmer '(9 0))))
-        (is = (+ +computer-guards+ +computer-army+) (length (second (attack))))
-        (is = (id intruder) (third (attack)))))))
+  (without-fog
+    (let* ((world (draw-world "................................"))
+           (bert (bert world))
+           (farmer (place-actor world bert :farmer '(0 0)))
+           (computer (add-computer world bert))
+           (enemy (place-actor world (anna world) :farmer '(31 0))))
+      (flet ((attack ()
+               (think-of-attacking world computer (player-actors world bert))))
+        (loop repeat (+ +computer-guards+ +computer-army+ -1)
+              do
+                 (place-actor world bert :orc '(0 0)))
+        (false (attack) "They are too few")
+        (place-actor world bert :orc '(0 0))
+        (destructuring-bind (name ids target) (attack)
+          (is eq :attack name)
+          (is = +computer-army+ (length ids) "The guards stay at home")
+          (is = (id enemy) target)
+          (false (member (id farmer) ids)))
+        ;; somebody comes too close
+        (let ((intruder (place-actor world (anna world) :farmer '(9 0))))
+          (is = (+ +computer-guards+ +computer-army+) (length (second (attack))))
+          (is = (id intruder) (third (attack))))))))
 
 (define-test conquest
   :parent computer
@@ -189,20 +193,21 @@ Wood and gold are enough for a long game."
 
 (define-test enemies-behind-mountains
   :parent computer
-  ;; swordsmen can't cross them, so the army would only stand around
-  (let* ((world (draw-world ".......................mm......."))
-         (bert (bert world)))
-    (place-actor world bert :farmer '(0 0))
-    (let ((computer (add-computer world bert)))
-      (loop repeat (+ +computer-guards+ +computer-army+)
-            do
-               (place-actor world bert :swordsman '(0 0)))
-      (place-actor world (anna world) :farmer '(30 0))
-      (false (think-of-attacking world computer (player-actors world bert)))
-      (let ((miner (place-actor world (anna world) :farmer '(23 0))))
-        (is = (id miner)
-            (third (think-of-attacking world computer (player-actors world bert)))
-            "It is enough to stand beside him")))))
+  (without-fog
+    ;; swordsmen can't cross them, so the army would only stand around
+    (let* ((world (draw-world ".......................mm......."))
+           (bert (bert world)))
+      (place-actor world bert :farmer '(0 0))
+      (let ((computer (add-computer world bert)))
+        (loop repeat (+ +computer-guards+ +computer-army+)
+              do
+                 (place-actor world bert :swordsman '(0 0)))
+        (place-actor world (anna world) :farmer '(30 0))
+        (false (think-of-attacking world computer (player-actors world bert)))
+        (let ((miner (place-actor world (anna world) :farmer '(23 0))))
+          (is = (id miner)
+              (third (think-of-attacking world computer (player-actors world bert)))
+              "It is enough to stand beside him"))))))
 
 (define-test computer-mines
   :parent computer
@@ -239,15 +244,101 @@ Wood and gold are enough for a long game."
 
 (define-test computer-repairs
   :parent computer
-  (multiple-value-bind (world computer) (draw-computer-world)
-    (let* ((player (bert world))
-           (farmers (player-actors world player))
-           (sawmill (finished-building world player :sawmill 0 0)))
-      (flet ((orders () (think-of-repairing world computer farmers farmers)))
-        (false (orders))
-        (setf (life sawmill) 100)
-        (is equal (list :repair (list (id (first farmers))) '(0 0)) (orders))
-        (let ((enemy (place-actor world (anna world) :orc '(2 0))))
-          (false (orders) "It's too dangerous")
-          (move-actor world enemy '(9 6)))
-        (true (orders))))))
+  (without-fog
+    (multiple-value-bind (world computer) (draw-computer-world)
+      (let* ((player (bert world))
+             (farmers (player-actors world player))
+             (sawmill (finished-building world player :sawmill 0 0)))
+        (flet ((orders () (think-of-repairing world computer farmers farmers)))
+          (false (orders))
+          (setf (life sawmill) 100)
+          (is equal (list :repair (list (id (first farmers))) '(0 0)) (orders))
+          (let ((enemy (place-actor world (anna world) :orc '(2 0))))
+            (false (orders) "It's too dangerous")
+            (move-actor world enemy '(9 6)))
+          (true (orders)))))))
+
+(define-test computer-in-the-fog
+  :parent computer
+  (let* ((world (draw-world "ssssssssssssssssssssw"))
+         (bert (bert world))
+         (+features+ (list :testing t :fog-of-war t)))
+    (place-actor world bert :farmer '(0 0))
+    (let ((computer (add-computer world bert))
+          (enemy (place-actor world (anna world) :farmer '(15 0))))
+      (setf (computers world) nil)
+      (advance world 0.1)
+      (flet ((orders () (think world computer)))
+        ;; there is no wood in sight, so somebody has to look for it
+        (is equal '(:move) (mapcar #'first (orders)))
+        (is equal (list (list :move (list 1) '(6 0))) (orders)
+            "The closest unknown place, by the farmer, as there is nobody else")
+        (let ((scout (place-actor world bert :swordsman '(1 0))))
+          (is equal (list (list :move (list (id scout)) '(6 0))) (orders))
+          (is equal (list scout)
+              (scouts computer (player-actors world bert)))
+          (loop repeat +computer-guards+
+                do
+                   (place-actor world bert :orc '(0 0)))
+          (is = the-world::+computer-scouts+
+              (length (scouts computer (player-actors world bert))))
+          (loop repeat (+ 2 +computer-army+)
+                do
+                   (place-actor world bert :orc '(0 0)))
+          (flet ((attack ()
+                   (think-of-attacking world computer (player-actors world bert))))
+            (false (attack) "It doesn't know the enemy")
+            (move-actor world scout '(12 0))
+            (advance world 0.3)
+            (is = (id enemy) (third (attack))))
+          ;; now the wood is close, but not explored
+          (false (find :build (orders) :key #'first))
+          (explore world bert '(20 0) 1)
+          (is equal '(:sawmill (20 0))
+              (cddr (find :build (orders) :key #'first))))))))
+
+(define-test nothing-left-to-explore
+  :parent computer
+  (let* ((world (draw-world "............"))
+         (bert (bert world))
+         (+features+ (list :testing t :fog-of-war t)))
+    (place-actor world bert :farmer '(0 0))
+    (let ((computer (add-computer world bert))
+          (scout (place-actor world bert :swordsman '(0 0))))
+      (explore world bert '(0 0) 100)
+      (is eq nil (unknown-place computer scout '()))
+      (is eq :move (first (think-of-exploring
+                           world computer (player-actors world bert) '()))
+          "Somebody may be hiding")
+      (is = 12 (length (remove-duplicates
+                        (loop repeat 1000
+                              for place = (the-world::random-place computer)
+                              when place
+                                collect place)
+                        :test #'equal))
+          "Every place is possible")
+      (true (loop repeat 1000 always (the-world::random-place computer)))
+      (setf (feature-p :fog-of-war) nil)
+      (false (think-of-exploring world computer (player-actors world bert) '())))))
+
+(define-test computer-clears-up
+  :parent computer
+  (without-fog
+    (let* ((world (draw-world "w....."))
+           (bert (bert world))
+           (farmer (place-actor world bert :farmer '(3 0)))
+           (computer (add-computer world bert)))
+      (setf (computers world) nil)
+      (leave-garbage world (finished-building world bert :sawmill 0 0))
+      (flet ((clearing () (think-of-clearing world computer (list farmer) (list farmer))))
+        (is equal (list :clear (list (id farmer)) '(0 0)) (clearing)
+            "There is no other wood")
+        (true (order world bert :clear (list (id farmer)) '(0 0)))
+        (false (clearing) "Somebody is already doing it")
+        (order world bert :move (list (id farmer)) '(3 0))
+        (set-stock bert :wood 10)
+        (false (clearing) "Too expensive")
+        (set-stock bert :wood 500 :stone 500)
+        (change-tile (tile-at world 5 0) :light-wood)
+        (setf (resource (tile-at world 5 0) :wood) 100)
+        (false (clearing) "There is another place")))))

@@ -20,8 +20,8 @@
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
                (:file "exploring"
-                :depends-on ("packages" "map" "players" "actors" "the-world"
-                             "movement"))
+                :depends-on ("packages" "features" "map" "players" "actors"
+                             "the-world" "movement"))
                (:file "buildings"
                 :depends-on ("packages" "resources" "map" "players" "actors"))
                (:file "attacks"
@@ -38,12 +38,17 @@
                              "the-world" "movement" "buildings" "attacks" "tasks"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
-                             "the-world" "movement" "buildings" "attacks"
-                             "tasks" "economy" "orders"))
+                             "the-world" "movement" "exploring" "buildings"
+                             "attacks" "tasks" "economy" "orders"))
+               (:file "game"
+                :depends-on ("packages" "players" "actors" "the-world" "computer"))
                (:file "gui"
                 :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
-                             "orders" "computer"))))
+                             "orders" "computer" "game"))
+               (:file "start-screen"
+                :depends-on ("packages" "load-assets" "players" "the-world" "game"
+                             "gui"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
@@ -65,6 +70,8 @@
                (:file "computer")
                (:file "exploring" :depends-on ("package" "helpers"))
                (:file "sights" :depends-on ("package" "helpers"))
-               (:file "gui"))
+               (:file "gui")
+               (:file "game")
+               (:file "start-screen"))
   :perform (asdf:test-op (operation system)
              (uiop:symbol-call :parachute :test :the-world-tests)))

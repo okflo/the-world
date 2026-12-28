@@ -36,9 +36,18 @@
     (let* ((world (make-world '("Anna" "Bert" "Cleo") 2))
            (actors (loop for actor being the hash-values of (actors world)
                          collect actor)))
-      (is equal '(:farmer :farmer :farmer) (mapcar #'kind actors))
+      (is equal '(:farmer :swordsman :farmer :swordsman :farmer :swordsman)
+          (mapcar #'kind actors))
       (is = 3 (length (remove-duplicates (mapcar #'owner actors))))
-      (is = 3 (length (remove-duplicates (mapcar #'id actors))))
+      (is = 6 (length (remove-duplicates (mapcar #'id actors))))
+      (loop for (farmer swordsman) on actors by #'cddr
+            do
+               (true (<= (distance (coords farmer) (coords swordsman)) 1)
+                     "They start side by side")
+               (true (the-world::good-start-p
+                      world (coords farmer)
+                      (the-world::warrior-land world (coords farmer)))
+                     "All resources are near"))
       (is = 3 (length (remove-duplicates (mapcar #'color (players world))
                                          :test #'equal)))
       (dolist (actor actors)

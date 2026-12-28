@@ -68,8 +68,78 @@
     (clear-fog view 0.6)
     (is = 0 (aref (fog view) 11 0))
     (false (clear-fog view 0.1))
+    (false (attack-target view far) "The place is known, but not, who is there now")
+    (place-actor world player :farmer '(9 0))
+    (watch world)
     (is eq enemy (attack-target view far))
     ;; without the feature
     (setf (feature-p :fog-of-war) nil)
     (true (seen-p view '(8 0)))
     (is eq nil (action-problem view '(:build :farm) (tile-at world 8 0)))))
+
+(define-test out-of-sight
+  :parent exploring
+  (let* ((world (draw-world "...................."))
+         (player (anna world))
+         (view (make-instance 'view :world world :player player))
+         (farmer (place-actor world player :farmer '(0 0)))
+         (enemy (place-actor world (bert world) :farmer '(4 0)))
+         (tile (tile-at world 4 0))
+         (+features+ (list :testing t :fog-of-war t)))
+    (advance world 0.1)
+    (true (visible-p player '(4 0)))
+    (is equal (list enemy) (shown-actors view tile))
+    (true (move-mist view 0))
+    (false (move-mist view 1) "Nothing has changed")
+    ;; everybody sees the own ones
+    (order world player :move (list (id farmer)) '(15 0))
+    (advance world 45)
+    (is equal '(15 0) (coords farmer))
+    (true (known-p player '(4 0)) "The ground is remembered")
+    (false (visible-p player '(4 0)))
+    (is equal '() (shown-actors view tile))
+    (is equal '() (tile-entries view tile))
+    (is equal (list farmer) (shown-actors view (tile-at world 15 0)))
+    ;; the mist comes slowly
+    (true (move-mist view 0.5))
+    (true (< 100 (aref (mist view) 4 0) 150))
+    (move-mist view 0.6)
+    (is = 255 (aref (mist view) 4 0))
+    (is = 0 (aref (mist view) 15 0))
+    ;; a building, that is built meanwhile, isn't known before it is seen
+    (let ((farm (finished-building world (bert world) :farm 4 0)))
+      (advance world 0.5)
+      (is eq nil (shown-building view tile))
+      (is equal '() (tile-owners view tile))
+      (order world player :move (list (id farmer)) '(6 0))
+      (advance world 25)
+      (is eq farm (shown-building view tile))
+      (is equal (list (bert world)) (tile-owners view tile))
+      (order world player :move (list (id farmer)) '(15 0))
+      (advance world 25)
+      (false (visible-p player '(4 0)))
+      (is eq farm (shown-building view tile) "It is remembered"))
+    ;; without the feature
+    (setf (feature-p :fog-of-war) nil)
+    (is equal (list enemy) (shown-actors view tile))))
+
+(define-test watching-seldom
+  :parent exploring
+  (let* ((world (draw-world "...."))
+         (player (anna world)))
+    (place-actor world player :farmer '(0 0))
+    (advance world 0.5)
+    (let ((number (visible-number player)))
+      (advance world 5)
+      (is = number (visible-number player) "Nobody has moved"))))
+
+(define-test key-to-show-players
+  :parent exploring
+  (let* ((world (draw-world "...."))
+         (view (make-view world))
+         (+features+ (list :testing nil :fog-of-war t)))
+    (show-next-player view)
+    (is eq (anna world) (shown-player view) "Only herself")
+    (setf (feature-p :testing) t)
+    (show-next-player view)
+    (is eq (bert world) (shown-player view))))
