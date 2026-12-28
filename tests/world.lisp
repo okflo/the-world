@@ -44,4 +44,7 @@
       (dolist (actor actors)
         (true (accessible-p world actor (coords actor)))
         (true (>= (hash-table-count (reachable-coords world actor)) 300)
-              "There is space to start")))))
+              "There is space to start")
+        (true (gethash (coords (first actors))
+                       (the-world::warrior-land world (coords actor)))
+              "Their warriors can meet")))))

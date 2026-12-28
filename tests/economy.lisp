@@ -2,21 +2,39 @@
 
 (define-test economy)
 
-(define-test harvest-by-hand
+(define-test harvest-needs-a-building
+  :parent economy
+  (let* ((world (draw-world "wwh"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0))))
+    (flet ((harvest (x)
+             (order world player :harvest (list (id farmer)) (list x 0))))
+      (false (harvest 0) "There is no building")
+      (finished-building world (bert world) :sawmill 0 0)
+      (false (harvest 0) "It isn't hers")
+      (place-building world player :sawmill (tile-at world 1 0))
+      (false (harvest 1) "It is unfinished")
+      (finished-building world player :barracks 2 0)
+      (false (harvest 2) "There is nothing to harvest in barracks"))
+    (advance world 10)
+    (is = 200 (resource player :wood))))
+
+(define-test sawmill
   :parent economy
   (let* ((world (draw-world "w"))
          (player (anna world))
          (tile (tile-at world 0 0))
          (farmer (place-actor world player :farmer '(0 0))))
+    (finished-building world player :sawmill 0 0)
     (set-stock player :wood 0)
-    (setf (resource tile :wood) 5)
+    (setf (resource tile :wood) 20)
     (true (order world player :harvest (list (id farmer)) '(0 0)))
-    ;; 15 per minute
+    ;; 60 per minute
     (advance world 10)
-    (is near 2.5 (resource player :wood))
-    (is near 2.5 (resource tile :wood))
+    (is near 10 (resource player :wood))
+    (is near 10 (resource tile :wood))
     (advance world 15)
-    (is near 5 (resource player :wood) "Not more than there was")
+    (is near 20 (resource player :wood) "Not more than there was")
     (is = 0 (resource tile :wood))
     (is eq :idle (status farmer))
     (false (order world player :harvest (list (id farmer)) '(0 0)))))
@@ -67,12 +85,12 @@
 
 (define-test hunger
   :parent economy
-  (let* ((world (draw-world ".."))
+  (let* ((world (draw-world ".........."))
          (player (anna world))
          (tile (tile-at world 0 0))
          (farmer (place-actor world player :farmer '(0 0)))
          (orc (place-actor world player :orc '(0 0)))
-         (foreign (place-actor world (bert world) :orc '(0 0)))
+         (foreign (place-actor world (bert world) :orc '(9 0)))
          (building (finished-building world player :barracks 1 0)))
     (set-stock player :grain 4)
     (is = 2 (seconds-to-cross orc tile))

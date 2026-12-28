@@ -24,6 +24,7 @@ Return true, if it is finished."))
 
 (defun give-task (world actors name coords &rest arguments)
   "Send ACTORS to COORDS to do the task NAME there."
+  (mapc #'forget-target actors)
   (send-actors world actors coords)
   (loop for actor in actors
         do
@@ -31,14 +32,23 @@ Return true, if it is finished."))
                  (task-seconds actor) (kind-property +tasks+ name :seconds 0))))
 
 (defun stop-task (actor)
+  (forget-target actor)
   (setf (task actor) nil)
   (unless (way actor)
     (setf (status actor) :idle)))
 
-(defun next-task (world actor name coords)
+(defun next-task (world actor name coords arguments)
   "Return the task to do for ACTOR after the task NAME at COORDS or nil.
-After building or searching it goes on with the own building there: finish it or
-harvest in it."
+If it is searching in an area, it is the next tile there. Otherwise, after building
+or searching it goes on with the own building there: finish it or harvest in it."
+  (or (when (and (eq name :search) arguments)
+        (next-search world actor (first arguments)
+                     ;; it may be, that the tile wasn't reachable
+                     (cons coords (second arguments))))
+      (task-in-building world actor name coords)))
+
+(defun task-in-building (world actor name coords)
+  "Return the task for ACTOR, having done NAME, in the own building at COORDS or nil."
   (let ((building (overlay (get-tile (playfield world) coords))))
     (when (and (member name '(:build :search))
                building
@@ -55,28 +65,30 @@ harvest in it."
 (defun advance-task (world actor seconds)
   "Let ACTOR work on its task for SECONDS."
   (destructuring-bind (name coords &rest arguments) (task actor)
-    (cond
-      ;; the place is not reachable
-      ((not (equal (coords actor) coords))
-       (stop-task actor))
-      ;; it is finished or somebody else was faster
-      ((or (not (apply #'task-possible-p world (owner actor) name coords
-                       arguments))
-           (progn
-             (setf (status actor) :working)
-             (apply #'work-on-task world actor seconds name coords arguments)))
-       (stop-task actor)
-       (setf (task actor) (next-task world actor name coords)
-             (task-seconds actor) 0)))))
+    ;; go on, unless the place is not reachable, somebody else was faster or it is
+    ;; finished
+    (when (or (not (equal (coords actor) coords))
+              (not (apply #'task-possible-p world (owner actor) name coords
+                          arguments))
+              (progn
+                (setf (status actor) :working)
+                (apply #'work-on-task world actor seconds name coords arguments)))
+      (stop-task actor)
+      (let ((next (next-task world actor name coords arguments)))
+        (when next
+          (apply #'give-task world (list actor) next))))))
 
 (defun advance-tasks (world seconds)
   "Let all actors, that have arrived, work on their tasks for SECONDS."
   (loop for actor being the hash-values of (actors world)
-        when (and (task actor) (not (way actor)))
+        ;; who is attacked, has to defend itself first
+        when (and (task actor) (not (way actor)) (not (target actor)))
           do
              (advance-task world actor seconds)))
 
-;;; :search - find out, if there are hidden resources
+;;; :search - find out, if there are hidden resources. Its arguments are optional:
+;;; an area, that is a list of the coords of two opposite corners, where it searches
+;;; one tile after another, and a list of the coords to leave out.
 
 (defun searched-p (player coords)
   "Return true, if PLAYER has already searched the tile at COORDS."
@@ -92,6 +104,56 @@ harvest in it."
   (declare (ignore arguments))
   (when (<= (decf (task-seconds actor) seconds) 0)
     (setf (gethash coords (searched (owner actor))) t)))
+
+(defun area-coords (area)
+  "Return a list of all coords in AREA, a list of two opposite corners."
+  (destructuring-bind ((x1 y1) (x2 y2)) area
+    (loop for y from (min y1 y2) to (max y1 y2)
+          append (loop for x from (min x1 x2) to (max x1 x2)
+                       collect (list x y)))))
+
+(defun searchable-coords (world player actors area)
+  "Return the coords in AREA, that PLAYER hasn't searched and ACTORS can enter."
+  (remove-if-not (lambda (coords)
+                   (let ((tile (get-tile (playfield world) coords)))
+                     (and tile
+                          (not (searched-p player coords))
+                          (some (lambda (actor) (can-enter-p actor tile))
+                                actors))))
+                 (area-coords area)))
+
+(defun next-search (world actor area left-out)
+  "Return the task for ACTOR to search the closest tile left in AREA or nil.
+Tiles, where another one of the same player is going to search, don't count."
+  (let ((taken (append left-out
+                       (loop for other being the hash-values of (actors world)
+                             when (and (not (eq other actor))
+                                       (eq (owner other) (owner actor))
+                                       (eq (first (task other)) :search))
+                               collect (second (task other)))))
+        (best nil))
+    (dolist (coords (searchable-coords world (owner actor) (list actor) area))
+      (when (and (not (member coords taken :test #'equal))
+                 (or (null best)
+                     (< (distance coords (coords actor))
+                        (distance best (coords actor)))))
+        (setf best coords)))
+    (when best
+      (list :search best area left-out))))
+
+(defun search-area (world actors area)
+  "Let ACTORS search the tiles of AREA. Return true, if there is something to do."
+  ;; everybody gets another tile, so forget the old ones first
+  (mapc #'stop-task actors)
+  (loop with possible-p = nil
+        for actor in actors
+        for task = (next-search world actor area nil)
+        when task
+          do
+             (apply #'give-task world (list actor) task)
+             (setf possible-p t)
+        finally
+           (return possible-p)))
 
 (defun known-resource (player tile resource)
   "Return the amount of RESOURCE of TILE or nil, if PLAYER doesn't know it."

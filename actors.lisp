@@ -10,24 +10,32 @@
 
 ;; The order has to be the same as in the sheet of the actors.
 (defparameter +actors+
-  '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain))
-    (:elf        :seconds-per-tile 1.5 :terrain (:land)
+  '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 50
+                 :attacks (:lightning :frost :fireball :heal :staff))
+    (:elf        :seconds-per-tile 1.5 :terrain (:land) :life 60
+                 :attacks (:bow :dagger)
                  :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
-    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain)
+    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain) :life 140
+                 :attacks (:axe)
                  :cost (:grain 50) :training-seconds 20 :eats 2)
-    (:swordsman  :seconds-per-tile 2.0 :terrain (:land)
+    (:swordsman  :seconds-per-tile 2.0 :terrain (:land) :life 100
+                 :attacks (:sword)
                  :cost (:grain 40) :training-seconds 15 :eats 2)
-    (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain)
+    (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
+                 :attacks (:pitchfork)
                  :tasks (:search :build :harvest)
                  :cost (:grain 50) :training-seconds 20)
     (:paper-ship :seconds-per-tile 2.0 :terrain (:sea))
     (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
     (:goose      :seconds-per-tile 0.8 :terrain :any)
     (:colibri    :seconds-per-tile 0.6 :terrain :any)
-    (:dragon     :seconds-per-tile 0.5 :terrain :any)
-    (:amazon     :seconds-per-tile 1.5 :terrain (:land)
+    (:dragon     :seconds-per-tile 0.5 :terrain :any :life 400
+                 :attacks (:fire-breath :claws))
+    (:amazon     :seconds-per-tile 1.5 :terrain (:land) :life 70
+                 :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
-    (:ship       :seconds-per-tile 1.0 :terrain (:sea)))
+    (:ship       :seconds-per-tile 1.0 :terrain (:sea) :life 250
+                 :attacks (:cannon)))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
 :TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor
@@ -36,9 +44,11 @@
 :TASKS             list of names of +TASKS+, the actor is able to do.
 :COST              resources needed to train the actor in a building.
 :TRAINING-SECONDS  time needed for it.
-:EATS              grain needed per minute. Without, the actor needs none.")
+:EATS              grain needed per minute. Without, the actor needs none.
+:LIFE              damage, the actor endures, 10 if missing.
+:ATTACKS           list of names of +ATTACKS+, the preferred one first.")
 
-(defclass actor (world-object)
+(defclass actor (mortal)
   ((id :initarg :id :accessor id
        :documentation "Distinct id of an actor.")
    (owner :initform nil :initarg :owner :accessor owner
@@ -54,7 +64,30 @@
    (task :initform nil :accessor task
          :documentation "List of name, coords and arguments, see tasks.lisp, or nil.")
    (task-seconds :initform 0 :accessor task-seconds
-                 :documentation "Time still needed for the task.")))
+                 :documentation "Time still needed for the task.")
+   ;; fighting, see attacks.lisp
+   (target :initform nil :accessor target
+           :documentation "The actor or building to attack or nil.")
+   (next-target :initform nil :accessor next-target
+                :documentation "The building to attack after TARGET or nil.")
+   (ordered-p :initform nil :accessor ordered-p
+              :documentation "True, if the player has ordered to attack TARGET.")
+   (chosen-attack :initform nil :accessor chosen-attack
+                  :documentation "The attack to use, if possible, or nil.")
+   (chased-to :initform nil :accessor chased-to
+              :documentation "Coords of TARGET, when its way was found.")
+   (busy-seconds :initform 0 :accessor busy-seconds
+                 :documentation "Time until the next attack is possible.")
+   (recharging :initform nil :accessor recharging
+               :documentation "Plist: attack, time until it is possible again.")
+   (last-attack :initform nil :accessor last-attack
+                :documentation "The attack used most recently.")
+   (last-place :initform nil :accessor last-place
+               :documentation "The position in tiles, it was used for.")
+   (slowness :initform 1 :accessor slowness
+             :documentation "Factor for the time to move and to attack.")
+   (slow-seconds :initform 0 :accessor slow-seconds
+                 :documentation "Time until SLOWNESS is 1 again.")))
 
 (defun actor-seconds-per-tile (actor)
   "Return the seconds ACTOR needs to move through a normal tile."
@@ -85,9 +118,10 @@
 
 (defun seconds-to-cross (actor tile)
   "Return the seconds ACTOR needs to move through TILE.
-Starving actors need twice as long."
+Starving actors need twice as long, a spell may slow them down as well."
   (* (actor-seconds-per-tile actor)
      (if (starving-p actor) 2 1)
+     (slowness actor)
      (if (flying-p actor) 1 (tile-cost tile))))
 
 (defun get-actors (world coords)

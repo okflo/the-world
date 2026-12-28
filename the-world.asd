@@ -18,23 +18,26 @@
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
                (:file "buildings"
                 :depends-on ("packages" "resources" "map" "players" "actors"))
+               (:file "attacks"
+                :depends-on ("packages" "map" "players" "actors" "the-world"
+                             "movement"))
                (:file "tasks"
                 :depends-on ("packages" "map" "players" "actors" "movement"
-                             "buildings"))
+                             "buildings" "attacks"))
                (:file "economy"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "buildings" "tasks"))
                (:file "orders"
                 :depends-on ("packages" "map" "players" "actors" "the-world"
-                             "movement" "buildings" "tasks"))
+                             "movement" "buildings" "attacks" "tasks"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
-                             "the-world" "movement" "buildings" "tasks"
-                             "economy" "orders"))
+                             "the-world" "movement" "buildings" "attacks"
+                             "tasks" "economy" "orders"))
                (:file "gui"
                 :depends-on ("packages" "load-assets" "map" "actors" "the-world"
-                             "movement" "buildings" "tasks" "economy" "orders"
-                             "computer"))))
+                             "movement" "buildings" "attacks" "tasks" "economy"
+                             "orders" "computer"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
@@ -51,6 +54,7 @@
                (:file "tasks")
                (:file "buildings")
                (:file "economy")
+               (:file "attacks")
                (:file "world")
                (:file "computer")
                (:file "gui"))

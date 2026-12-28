@@ -29,7 +29,9 @@
         do
            (true (plusp (getf properties :seconds-per-tile)) "~S has a speed" kind)
            (dolist (task (getf properties :tasks))
-             (true (assoc task +tasks+) "~S: ~S is a task" kind task))))
+             (true (assoc task +tasks+) "~S: ~S is a task" kind task))
+           (dolist (attack (getf properties :attacks))
+             (true (assoc attack +attacks+) "~S: ~S is an attack" kind attack))))
 
 (define-test tiles
   :parent map

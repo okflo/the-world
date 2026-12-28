@@ -2,35 +2,29 @@
 
 ;;; Harvesting, growing and eating. All rates are amounts per minute.
 
-(defparameter +harvest-by-hand+ '(:wood 15 :stone 8 :grain 15)
-  "What an actor harvests without a building.")
-
 (defun per-minute (rate seconds)
   "Return the amount for SECONDS at RATE per minute."
   (/ (* rate seconds) 60.0))
 
 ;;; :harvest - move resources from the tile to the player, until there is nothing
-;;; left. It is faster in a suitable building.
+;;; left. It is only possible in a suitable building.
 
 (defun harvest-rates (player tile)
   "Return a plist of the resources, PLAYER can harvest at TILE."
-  (let* ((building (overlay tile))
-         (rates (cond
-                  ((null building) +harvest-by-hand+)
-                  ((not (and (eq (owner building) player)
-                             (finished-p building)))
-                   nil)
-                  (t (or (kind-property +overlays+ (kind building) :harvests)
-                         +harvest-by-hand+))))
-         (growing (and building
-                       (kind-property +overlays+ (kind building) :grows))))
-    (loop for (resource rate) on rates by #'cddr
-          for amount = (known-resource player tile resource)
-          ;; hidden resources have to be found before
-          when (and amount
-                    (or (plusp amount) (getf growing resource)))
-            collect resource
-            and collect rate)))
+  (let ((building (overlay tile)))
+    (when (and building
+               (eq (owner building) player)
+               (finished-p building))
+      (loop with growing = (kind-property +overlays+ (kind building) :grows)
+            for (resource rate) on (kind-property +overlays+ (kind building)
+                                                  :harvests)
+              by #'cddr
+            for amount = (known-resource player tile resource)
+            ;; hidden resources have to be found before
+            when (and amount
+                      (or (plusp amount) (getf growing resource)))
+              collect resource
+              and collect rate))))
 
 (defmethod task-possible-p (world player (name (eql :harvest)) coords
                             &rest arguments)

@@ -8,13 +8,18 @@
   "A computer player thinks about its next orders every that many seconds.")
 
 (defparameter +computer-plan+
-  '((:sawmill :wood) (:farm :grain) (:barracks) (:mine :gold) (:farm :grain))
+  '((:sawmill :wood) (:farm :grain) (:mine :stone) (:barracks) (:mine :gold)
+    (:farm :grain))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
 nothing left of the resource, the building has to be replaced by a new one.")
 
 (defparameter +computer-stock+ '(:wood 200 :stone 100 :grain 100 :gold 40)
   "The amounts of resources, a computer player wants to have in stock.")
+
+(defparameter +computer-savings+ '(:wood 50 :stone 20)
+  "What has to be left after building anything but a sawmill. Without wood for a new
+sawmill, there would never be wood again.")
 
 (defparameter +computer-farmers+ 7
   "How many farmers a computer player wants to have.")
@@ -24,6 +29,12 @@ nothing left of the resource, the building has to be replaced by a new one.")
   "How many farmers harvest in one building. If its resource grows, it is one.")
 (defparameter +computer-reserve+ 5
   "For how many minutes there has to be grain, before warriors are trained.")
+(defparameter +computer-guards+ 4
+  "How many warriors stay at home.")
+(defparameter +computer-army+ 10
+  "How many warriors besides the guards are needed to start an attack.")
+(defparameter +computer-home+ 12
+  "Up to this distance in tiles the neighbourhood is defended.")
 (defparameter +computer-tiles+ 5000
   "Number of the tiles around its home, a computer player takes into account.")
 
@@ -36,6 +47,9 @@ nothing left of the resource, the building has to be replaced by a new one.")
          :documentation "List of lists: a tile, that farmers can reach, and the
 number of steps to it from HOME, the closest first. (The straight distance would
 be misleading, there may be a river between.)")
+   (warrior-steps :initform nil :accessor warrior-steps
+                  :documentation "Hash-table: all coords, that warriors can reach ->
+number of steps to them from HOME.")
    (seconds-left :initform 0 :accessor seconds-left
                  :documentation "Time until it thinks the next time."))
   (:documentation "Controls a player by giving orders."))
@@ -55,6 +69,8 @@ be misleading, there may be a river between.)")
 
 (defun explore-land (world computer actor)
   "Remember the tiles around ACTOR, that it can reach. It has to be at home."
+  (setf (warrior-steps computer)
+        (warrior-land world (coords actor)))
   (let ((land (loop for coords being the hash-keys
                       of (reachable-coords world actor)
                         using (hash-value steps)
@@ -85,7 +101,7 @@ VALUE is a function of a tile, returning a positive number or nil."
                  farmers))
 
 (defun without-order-p (actor)
-  (and (null (task actor)) (null (way actor))))
+  (idle-p actor))
 
 (defun closest-farmer (farmers coords)
   "Return the one of FARMERS closest to COORDS, preferably one without order."
@@ -95,7 +111,7 @@ VALUE is a function of a tile, returning a positive number or nil."
                :key (lambda (farmer) (distance (coords farmer) coords)))))
 
 (defun warriors (actors)
-  (remove-if-not (lambda (actor) (plusp (appetite actor))) actors))
+  (remove-if-not #'warrior-p actors))
 
 ;;; Building and searching
 
@@ -107,7 +123,11 @@ VALUE is a function of a tile, returning a positive number or nil."
   (or (null resource)
       (not (finished-p building))
       (grows-p building resource)
-      (>= (resource (building-tile world building) resource) 1)))
+      ;; hidden resources have to be found before
+      (>= (or (known-resource (owner building) (building-tile world building)
+                              resource)
+              0)
+          1)))
 
 (defun missing-buildings (world player)
   "Return the part of +COMPUTER-PLAN+, that PLAYER doesn't have."
@@ -134,6 +154,16 @@ VALUE is a function of a tile, returning a positive number or nil."
                        (known-resource (player computer) tile resource)
                        1))))))
 
+(defun worth-it-p (player kind)
+  "Return true, if PLAYER can pay for a building of KIND and has enough left."
+  (let ((cost (kind-property +overlays+ kind :cost)))
+    (and (affordable-p player cost)
+         (or (eq kind :sawmill)
+             (loop for (resource amount) on +computer-savings+ by #'cddr
+                   always (>= (- (resource player resource)
+                                 (getf cost resource 0))
+                              amount))))))
+
 (defun think-of-building (world computer farmers free)
   "Return an order for one of the FREE farmers to build something or nil."
   (let* ((player (player computer))
@@ -155,8 +185,7 @@ VALUE is a function of a tile, returning a positive number or nil."
                for site = (find-site computer kind resource)
                when site
                  ;; if it is too expensive, save the resources for it
-                 return (when (affordable-p player (kind-property
-                                                    +overlays+ kind :cost))
+                 return (when (worth-it-p player kind)
                           (order kind (coords site)))))))))
 
 (defun think-of-searching (world computer farmers free)
@@ -203,34 +232,23 @@ That's only needed, if the next building can't be built without."
           collect resource)))
 
 (defun find-harvest (world computer farmers resource from)
-  "Return the best tile to harvest RESOURCE or nil, preferably in a building.
-If there are several of them, it is the one closest to the coords FROM."
-  (let* ((player (player computer))
-         (buildings
+  "Return the tile of the building closest to the coords FROM to harvest RESOURCE.
+There has to be space for one more of FARMERS, otherwise return nil."
+  (let ((building
+          (closest-object
            (remove-if-not
             (lambda (building)
               (and (finished-p building)
                    (getf (kind-property +overlays+ (kind building) :harvests)
                          resource)
                    (useful-p world building resource)
-                   (known-resource player (building-tile world building) resource)
                    (< (length (farmers-with-task farmers :harvest
                                                  (coords building)))
                       (if (grows-p building resource) 1 +computer-workers+))))
-            (player-buildings world player))))
-    (cond
-      (buildings
-       (building-tile world
-                      (first (sort buildings #'<
-                                   :key (lambda (building)
-                                          (distance (coords building) from))))))
-      ((getf +harvest-by-hand+ resource)
-       (best-tile computer
-                  (lambda (tile)
-                    (let ((amount (resource tile resource)))
-                      (when (and (null (overlay tile)) (>= amount 20))
-                        ;; more isn't harvested soon anyway
-                        (min amount 100)))))))))
+            (player-buildings world (player computer)))
+           from)))
+    (when building
+      (building-tile world building))))
 
 (defun think-of-harvesting (world computer actors farmers free)
   "Return an order for one of the FREE farmers to harvest or nil.
@@ -261,7 +279,8 @@ farmers are busy, one changes from something, there is plenty of."
 ;;; Training
 
 (defun think-of-training (world computer actors farmers)
-  "Return orders to train farmers and warriors in the buildings, that do nothing."
+  "Return an order to train somebody in a building, that does nothing, or nil.
+It is only one, as each of them has to be paid."
   (let* ((player (player computer))
          (buildings (player-buildings world player))
          (waiting (loop for building in buildings
@@ -292,8 +311,61 @@ farmers are busy, one changes from something, there is plenty of."
                            (trainable-kinds building)))
             when kinds
               ;; a mixture of all kinds
-              collect (list :train (coords building)
-                            (first (sort (copy-list kinds) #'< :key #'number)))))))
+              return (list :train (coords building)
+                           (first (sort (copy-list kinds) #'< :key #'number)))))))
+
+;;; Attacking
+
+(defun reachable-enemies (world computer)
+  "Return all actors and buildings of others, that all warriors can get at.
+It is enough to reach a tile beside them."
+  (remove-if-not (lambda (object)
+                   (destructuring-bind (x y) (coords object)
+                     (and (enemy-p (player computer) object)
+                          (loop for (dx dy) in (cons '(0 0) +directions+)
+                                  thereis (gethash (list (+ x dx) (+ y dy))
+                                                   (warrior-steps computer))))))
+                 (append (loop for actor being the hash-values of (actors world)
+                               collect actor)
+                         (buildings world))))
+
+(defun closest-object (objects coords)
+  (loop with best = nil
+        for object in objects
+        when (or (null best)
+                 (< (distance (coords object) coords)
+                    (distance (coords best) coords)))
+          do
+             (setf best object)
+        finally
+           (return best)))
+
+(defun attack-order (attackers object)
+  (list :attack (mapcar #'id attackers)
+        (if (typep object 'actor) (id object) (coords object))))
+
+(defun think-of-attacking (world computer actors)
+  "Return an order for the warriors, that have nothing to do, or nil.
+Enemies near home are attacked by all, otherwise only a whole army leaves. The
+ones, that are already out, go on to the next enemy."
+  (let* ((home (home computer))
+         (idle (remove-if-not #'idle-p (warriors actors)))
+         (enemies (when idle (reachable-enemies world computer))))
+    (flet ((close-p (object)
+             (<= (distance (coords object) home) +computer-home+)))
+      (let ((intruders (remove-if-not #'close-p enemies))
+            (at-home (remove-if-not #'close-p idle))
+            (outside (remove-if #'close-p idle)))
+        (cond
+          ((null enemies) nil)
+          ((and intruders at-home)
+           (attack-order at-home (closest-object intruders home)))
+          (outside
+           (attack-order outside
+                         (closest-object enemies (coords (first outside)))))
+          ((>= (length at-home) (+ +computer-guards+ +computer-army+))
+           (attack-order (nthcdr +computer-guards+ at-home)
+                         (closest-object enemies home))))))))
 
 ;;; Thinking
 
@@ -317,7 +389,9 @@ farmers, the next one follows, when it thinks again."
       (add (think-of-searching world computer farmers free))
       (add (think-of-harvesting world computer actors farmers free)))
     (append (reverse orders)
-            (think-of-training world computer actors farmers))))
+            (remove nil (list (think-of-attacking world computer actors)
+                              (think-of-training world computer actors
+                                                 farmers))))))
 
 (defun add-computer (world player)
   "Let PLAYER be controlled by the computer from now on."

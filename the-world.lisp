@@ -12,6 +12,8 @@
               :documentation "The computer players, see computer.lisp.")
    (last-id :initform 0 :accessor last-id
             :documentation "The id given to an actor most recently.")
+   (shots :initform nil :accessor shots
+          :documentation "Everything flying to a target, see attacks.lisp.")
    (moving-actors :initform nil :accessor moving-actors
                   :documentation "All actors, that are on their way.")
    (pending-seconds :initform 0 :accessor pending-seconds
@@ -46,28 +48,41 @@ Stop, if there are at least LIMIT."
   "Return true, if ACTOR is able to reach at least SIZE tiles."
   (>= (hash-table-count (reachable-coords world actor size)) size))
 
+(defun warrior-land (world coords)
+  "Return the coords, all warriors can reach from COORDS, see REACHABLE-COORDS.
+Most of them can't cross mountains."
+  (reachable-coords world (make-instance 'actor :kind :swordsman :coords coords)))
+
 (defun find-start (world kind)
   "Return coords, where a player can start with an actor of KIND.
-There is space around and the other actors are far away."
-  (let ((best nil)
-        (best-distance nil))
+There is space around. The first player gets a large land, the others start on the
+same one, so that their warriors can meet, but far away from each other."
+  (let* ((others (loop for actor being the hash-values of (actors world)
+                       collect actor))
+         (land (when others
+                 (warrior-land world (coords (first others)))))
+         (best nil)
+         (best-score nil))
     (loop with found = 0
-          repeat 2000
-          while (< found 30)
+          repeat 4000
+          while (< found (if land 30 8))
           for coords = (mapcar #'random (size (playfield world)))
           for actor = (make-instance 'actor :kind kind :coords coords)
           when (and (accessible-p world actor coords)
                     ;; not in the mountains or swamps
                     (< (tile-cost (get-tile (playfield world) coords)) 2)
-                    (spacious-p world actor 300))
+                    (if land
+                        (gethash coords land)
+                        (spacious-p world actor 300)))
             do
                (incf found)
-               (let ((distance (loop for other being the hash-values
-                                       of (actors world)
-                                     minimize (distance coords (coords other)))))
-                 (when (or (null best) (> distance best-distance))
+               (let ((score (if land
+                                (loop for other in others
+                                      minimize (distance coords (coords other)))
+                                (hash-table-count (warrior-land world coords)))))
+                 (when (or (null best) (> score best-score))
                    (setf best coords
-                         best-distance distance))))
+                         best-score score))))
     (or best (error "There is no place to start for ~S." kind))))
 
 (defun make-world (&optional (player-names '("Player" "Computer")) seed)
@@ -111,6 +126,7 @@ MIN is expected to be less than or equal to MAX."
   "Advance WORLD for one step of time."
   (advance-computers world +seconds-per-step+)
   (advance-actors world +seconds-per-step+)
+  (advance-fights world +seconds-per-step+)
   (advance-tasks world +seconds-per-step+)
   (advance-buildings world +seconds-per-step+)
   (advance-economy world +seconds-per-step+))

@@ -76,7 +76,8 @@ Wood and gold are enough for a long game."
                                  :key (lambda (actor) (first (task actor))))))
                (advance world 1))
       (is equal '() refused)
-      (is equal '(:barracks :farm :farm :mine :sawmill) (building-kinds world))
+      (is equal '(:barracks :farm :farm :mine :mine :sawmill)
+          (building-kinds world))
       (is equal '() (missing-buildings world player))
       (is = +computer-farmers+
           (count :farmer (player-actors world player) :key #'kind))
@@ -116,11 +117,11 @@ Wood and gold are enough for a long game."
   (multiple-value-bind (world computer) (draw-computer-world)
     (let ((player (bert world)))
       (finished-building world player :sawmill 0 0)
-      ;; enough for barracks, but the farm is more important
-      (set-stock player :wood 59 :stone 100)
+      ;; the farm costs 60 wood, and there has to be enough left for a sawmill
+      (set-stock player :wood 109 :stone 100)
       (false (find :build (think world computer) :key #'first))
       (true (find :harvest (think world computer) :key #'first))
-      (set-stock player :wood 60)
+      (set-stock player :wood 110 :stone 100)
       (is eq :farm (third (find :build (think world computer) :key #'first))))))
 
 (define-test nobody-left
@@ -141,3 +142,59 @@ Wood and gold are enough for a long game."
       (advance world 720)
       (true (subsetp '(:sawmill :farm :barracks) (building-kinds world)))
       (true (warriors (player-actors world player))))))
+
+(define-test army
+  :parent computer
+  (let* ((world (draw-world "................................"))
+         (bert (bert world))
+         (farmer (place-actor world bert :farmer '(0 0)))
+         (computer (add-computer world bert))
+         (enemy (place-actor world (anna world) :farmer '(31 0))))
+    (flet ((attack ()
+             (think-of-attacking world computer (player-actors world bert))))
+      (loop repeat (+ +computer-guards+ +computer-army+ -1)
+            do
+               (place-actor world bert :orc '(0 0)))
+      (false (attack) "They are too few")
+      (place-actor world bert :orc '(0 0))
+      (destructuring-bind (name ids target) (attack)
+        (is eq :attack name)
+        (is = +computer-army+ (length ids) "The guards stay at home")
+        (is = (id enemy) target)
+        (false (member (id farmer) ids)))
+      ;; somebody comes too close
+      (let ((intruder (place-actor world (anna world) :farmer '(9 0))))
+        (is = (+ +computer-guards+ +computer-army+) (length (second (attack))))
+        (is = (id intruder) (third (attack)))))))
+
+(define-test conquest
+  :parent computer
+  (let* ((world (draw-world "......................"))
+         (bert (bert world)))
+    (place-actor world bert :farmer '(0 0))
+    (add-computer world bert)
+    (loop repeat (+ +computer-guards+ +computer-army+)
+          do
+             (place-actor world bert :orc '(0 0)))
+    (set-stock bert :grain 1000)
+    (place-actor world (anna world) :farmer '(20 0))
+    (setf (life (finished-building world (anna world) :farm 21 0)) 100)
+    (advance world 120)
+    (true (defeated-p world (anna world)))))
+
+(define-test enemies-behind-mountains
+  :parent computer
+  ;; swordsmen can't cross them, so the army would only stand around
+  (let* ((world (draw-world ".......................mm......."))
+         (bert (bert world)))
+    (place-actor world bert :farmer '(0 0))
+    (let ((computer (add-computer world bert)))
+      (loop repeat (+ +computer-guards+ +computer-army+)
+            do
+               (place-actor world bert :swordsman '(0 0)))
+      (place-actor world (anna world) :farmer '(30 0))
+      (false (think-of-attacking world computer (player-actors world bert)))
+      (let ((miner (place-actor world (anna world) :farmer '(23 0))))
+        (is = (id miner)
+            (third (think-of-attacking world computer (player-actors world bert)))
+            "It is enough to stand beside him")))))

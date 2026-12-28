@@ -48,6 +48,27 @@ nil           a continuous line")
 (defparameter +path-width+ 6
   "Width of this line in pixels of the screen, or nil to not show it.")
 
+;;; How attacks look like
+
+(defparameter +attack-looks+
+  '((:bow         :shape :arrow :color (60 40 20) :size 60)
+    (:crossbow    :shape :arrow :color (20 20 20) :size 44)
+    (:cannon      :shape :ball  :color (30 30 30) :size 16)
+    (:fire-breath :shape :ball  :color (240 110 20) :size 34)
+    (:fireball    :shape :ball  :color (240 80 20) :size 26)
+    (:lightning   :shape :bolt  :color (250 190 0) :size 12)
+    (:frost       :shape :ball  :color (90 190 250) :size 24)
+    (:heal        :shape :glow  :color (40 190 90) :size 70))
+  "Kind of attack -> how it is drawn, direct attacks don't need it:
+:SHAPE  :arrow, :ball, :bolt (from the actor to the target) or :glow (around the
+        target only).
+:COLOR  list of red, green and blue from 0 to 255.
+:SIZE   length of an arrow, radius of a ball or a glow, width of a bolt. A tile
+        is 256 wide.
+After the hit, an attack with a :RADIUS in +ATTACKS+ spreads out up to it.")
+(defparameter +strike-seconds+ 0.35
+  "How long an actor dashes forward to strike with a direct attack.")
+
 (defclass view ()
   ((world :initarg :world :accessor world)
    (shown-player :initarg :player :accessor shown-player
@@ -62,6 +83,9 @@ nil           a continuous line")
    (chosen-action :initform nil :accessor chosen-action
                   :documentation "The action, for which a tile has to be selected
 now, or nil, see CURRENT-ACTION.")
+   (area-start :initform nil :accessor area-start
+               :documentation "The tile, where the player has started to select an
+area with the mouse, or nil.")
    (popup-tile :initform nil :accessor popup-tile
                :documentation "The tile, whose actors are listed in the popup, or
 nil, if it is closed.")
@@ -135,7 +159,8 @@ The bar is red, if nobody is working on it."
                             (if (paused-p (world view) building)
                                 :maroon
                                 :darkgray))
-     (raylib:draw-rectangle-lines (+ x 28) (+ y 226) 200 16 :black))))
+     (raylib:draw-rectangle-lines (+ x 28) (+ y 226) 200 16 :black)))
+  (draw-life building (+ x 64) (+ y 4) 128))
 
 (defun repaint-tile (view tile)
   (let ((x (* (first (coords tile)) +tile-width+))
@@ -301,9 +326,27 @@ If there is not enough space, the last row is left for this number."
   "Return the selected actors to show and the number of the others."
   (limit-rows (reverse (selected-actors view)) +selection-box-rows+))
 
-(defun able-actors (view task)
-  "Return the selected actors, that are able to do TASK."
-  (remove-if-not (lambda (actor) (able-p actor task)) (selected-actors view)))
+(defun able-actors (view task &optional attack)
+  "Return the selected actors, that are able to do TASK.
+For :ATTACK they need to have any attack or the given one."
+  (remove-if-not (lambda (actor)
+                   (cond
+                     ((not (eq task :attack)) (able-p actor task))
+                     (attack (member attack (attacks actor)))
+                     (t (attacks actor))))
+                 (selected-actors view)))
+
+(defun able-for-action (view action)
+  "Return the selected actors, that are able to do ACTION."
+  (destructuring-bind (name &optional kind) action
+    (able-actors view name (when (eq name :attack) kind))))
+
+(defun choosable-attacks (view)
+  "Return the attacks of the selected actors, that have more than one."
+  (remove-duplicates (loop for actor in (selected-actors view)
+                           when (rest (attacks actor))
+                             append (attacks actor))
+                     :from-end t))
 
 (defun actions (view)
   "Return the actions to show as buttons for the selected actors or building.
@@ -311,6 +354,10 @@ An action is a list of its name and arguments."
   (append (when (selected-building view)
             (loop for kind in (trainable-kinds (selected-building view))
                   collect (list :train kind)))
+          (when (able-actors view :attack)
+            (list '(:attack)))
+          (loop for attack in (choosable-attacks view)
+                collect (list :attack attack))
           (when (able-actors view :search)
             (list '(:search)))
           (when (able-actors view :harvest)
@@ -321,7 +368,7 @@ An action is a list of its name and arguments."
 
 (defun button-height (action)
   (ecase (first action)
-    ((:search :harvest) 30)
+    ((:search :harvest :attack) 30)
     ;; with an image and the cost below
     ((:build :train) 74)))
 
@@ -428,13 +475,29 @@ The second value is, how high it is above the ground, in tiles."
                                                 (coords actor))))
       (values appearance (* height (jump-height (kind actor)))))))
 
+(defun strike-offset (actor)
+  "Return, how far ACTOR dashes towards its target now, as x and y in tiles."
+  (let ((attack (last-attack actor)))
+    (if (or (null attack)
+            (attack-property attack :speed)
+            (> (attack-property attack :range 0) 1)
+            (<= (busy-seconds actor) 0))
+        (list 0 0)
+        (let* ((passed (- (attack-property attack :seconds) (busy-seconds actor)))
+               (part (if (<= 0 passed +strike-seconds+)
+                         (sin (* pi (/ passed +strike-seconds+)))
+                         0))
+               (distance (max 1 (distance (location actor) (last-place actor)))))
+          (mapcar (lambda (from to) (* 0.3 part (/ (- to from) distance)))
+                  (location actor) (last-place actor))))))
+
 (defun actor-center (view actor)
   "Return x and y of the center of ACTOR, as it is drawn on the map, as values.
 The third value is, how high it is above the ground."
   (destructuring-bind (dx dy scale) (gethash actor (poses view) '(0 0 1.0))
     (declare (ignore scale))
     (multiple-value-bind (location height) (drawn-location view actor)
-      (destructuring-bind (x y) location
+      (destructuring-bind (x y) (mapcar #'+ location (strike-offset actor))
         (let ((height (* height +tile-height+)))
           (values (+ (* (+ x 0.5) +tile-width+) dx)
                   (- (+ (* (+ y 0.5) +tile-height+) dy) height)
@@ -532,6 +595,20 @@ own actors."
     (building
      (select-building view entry))))
 
+(defun forget-dead (view)
+  "Deselect everything, that isn't alive any more."
+  (when (notevery #'alive-p (selected-actors view))
+    (setf (selected-actors view)
+          (remove-if-not #'alive-p (selected-actors view))))
+  (when (and (selected-building view)
+             (not (alive-p (selected-building view))))
+    (setf (selected-building view) nil))
+  (loop for actor being the hash-keys of (poses view)
+        unless (alive-p actor)
+          do
+             ;; removing the current key is allowed
+             (remhash actor (poses view))))
+
 (defun close-popup (view)
   (setf (popup-tile view) nil
         (popup-first view) 0))
@@ -565,12 +642,23 @@ TILE is nil outside of the map."
   (or (raylib:is-key-down :key-left-shift)
       (raylib:is-key-down :key-right-shift)))
 
+(defun finish-area (view)
+  "Search in the selected area, as soon as the mouse-button is released."
+  (when (and (area-start view)
+             (not (mouse-button-down-p :mouse-button-left)))
+    (when (equal (current-action view) '(:search))
+      (order-search view (area-start view) (pointed-tile view)))
+    (setf (area-start view) nil)))
+
 (defun handle-map-click (view)
   "Select the moving actor under the mouse-pointer or else what is on the tile.
 If this actor is already selected, a second click selects the tile below.
 If an action has been chosen, the click selects its target instead."
   (let ((actor (moving-actor-under-pointer view)))
     (cond
+      ;; an area begins here, it is finished by FINISH-AREA
+      ((equal (current-action view) '(:search))
+       (setf (area-start view) (tile-under-pointer view)))
       ((current-action view)
        (click-target view (tile-under-pointer view)))
       ((and actor
@@ -639,26 +727,58 @@ It is beside its tile, but always completely inside of the window."
           (clamp (+ (popup-first view) rows)
                  0 (max 0 (- number +popup-rows+))))))
 
+(defun attack-target (view tile &optional attack)
+  "Return the actor or building at TILE to use ATTACK for, or nil.
+Warriors come first, buildings last. A healing spell is for the one hurt most."
+  (let* ((objects (append (remove-if-not #'warrior-p
+                                         (get-actors (world view) (coords tile)))
+                          (remove-if #'warrior-p
+                                     (get-actors (world view) (coords tile)))
+                          (when (overlay tile)
+                            (list (overlay tile)))))
+         (possible (remove-if-not (lambda (object)
+                                    (possible-target-p (player view) object attack))
+                                  objects)))
+    (if (and attack (healing-p attack))
+        (first (sort possible #'<
+                     :key (lambda (actor) (/ (life actor) (max-life actor)))))
+        (first possible))))
+
+(defun order-attack (view tile &optional attack)
+  "Let the selected actors attack, what is on TILE. Return true, if they do."
+  (let ((object (attack-target view tile attack))
+        (actors (able-actors view :attack attack)))
+    (when (and object actors)
+      (apply #'give-order view :attack (mapcar #'id actors)
+             (if (typep object 'actor) (id object) (coords object))
+             (when attack (list attack))))))
+
+(defun send-to-tile (view tile)
+  "Send the selected actors to TILE or let them attack, if an enemy is there."
+  (setf (chosen-action view) nil)
+  (or (order-attack view tile)
+      (give-order view :move (mapcar #'id (selected-actors view)) (coords tile))))
+
 (defun send-selected-actors (view)
   "Send the selected actors to the tile under the mouse-pointer."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
-      (setf (chosen-action view) nil)
-      (give-order view :move (mapcar #'id (selected-actors view)) (coords tile)))))
+      (send-to-tile view tile))))
 
-(defun order-action (view action actors coords)
-  "Let ACTORS do ACTION at COORDS."
-  (destructuring-bind (task &rest arguments) action
-    (apply #'give-order view task (mapcar #'id actors)
-           (append arguments (list coords)))))
+(defun order-action (view action tile)
+  "Let the selected actors, that are able to, do ACTION at TILE."
+  (destructuring-bind (name &rest arguments) action
+    (if (eq name :attack)
+        (order-attack view tile (first arguments))
+        (apply #'give-order view name (mapcar #'id (able-for-action view action))
+               (append arguments (list (coords tile)))))))
 
 (defun action-at-pointer (view action)
   "Let the selected actors do ACTION at the tile under the mouse-pointer."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
       (setf (chosen-action view) nil)
-      (order-action view action (able-actors view (first action))
-                    (coords tile)))))
+      (order-action view action tile))))
 
 ;;; Actions of actors need a target: a click at the button chooses the action,
 ;;; then a frame follows the mouse-pointer until a tile is clicked.
@@ -666,7 +786,7 @@ It is beside its tile, but always completely inside of the window."
 (defun current-action (view)
   "Return the action, for which a tile has to be selected now, or nil."
   (let ((action (chosen-action view)))
-    (when (and action (able-actors view (first action)))
+    (when (and action (able-for-action view action))
       action)))
 
 (defun click-action (view action)
@@ -683,6 +803,11 @@ It is beside its tile, but always completely inside of the window."
   "Return, why the selected actors can't do ACTION on TILE, as text or nil."
   (destructuring-bind (name &optional kind) action
     (cond
+      ((eq name :attack)
+       (cond
+         ((attack-target view tile kind) nil)
+         ((and kind (healing-p kind)) "Nobody is hurt")
+         (t "Nobody to attack")))
       ((notany (lambda (actor) (can-enter-p actor tile)) (able-actors view name))
        "Can't go there")
       ((eq name :build)
@@ -702,18 +827,38 @@ It is beside its tile, but always completely inside of the window."
     (ecase name
       (:search "Search for gold")
       (:harvest "Harvest")
+      (:attack (if kind (kind-name kind) "Attack"))
       (:build
        ;; if it is possible, although there is a building, it is unfinished
        (format nil "~:[Build~;Continue~] ~(~A~)"
                (and (overlay tile) (not (action-problem view action tile)))
                (kind-name kind))))))
 
+(defun order-search (view from to)
+  "Let the selected actors search the area between the tiles FROM and TO.
+If there is nothing to search, the action stays chosen."
+  (when (give-order view :search
+                    (mapcar #'id (able-actors view :search))
+                    (coords from) (coords to))
+    (setf (chosen-action view) nil)))
+
+(defun target-area (view tile)
+  "Return the two corners of the area to select, if the mouse is over TILE."
+  (list (coords (or (area-start view) tile)) (coords tile)))
+
+(defun area-text (view area)
+  "Return, what would be done in AREA, and as second value, why it isn't possible."
+  (let ((number (length (searchable-coords (world view) (player view)
+                                           (able-actors view :search) area))))
+    (values (format nil "Search ~D tile~:P for gold" number)
+            (when (zerop number) "Nothing left to search"))))
+
 (defun click-target (view tile)
   "Let the selected actors do the chosen action on TILE, if it is possible.
 Otherwise it stays chosen, so another tile can be clicked."
   (let ((action (current-action view)))
     (when (and tile (not (action-problem view action tile)))
-      (order-action view action (able-actors view (first action)) (coords tile))
+      (order-action view action tile)
       (setf (chosen-action view) nil))))
 
 (defun handle-menu-click (view)
@@ -750,6 +895,7 @@ the map on a selected one or let the selected ones do something."
       (let ((tile (tile-under-pointer view)))
         (when tile
           (setf (pointed-tile view) tile))))
+    (forget-dead view)
     ;; everybody has left
     (when (and (popup-tile view)
                (null (tile-entries view (popup-tile view))))
@@ -787,6 +933,8 @@ the map on a selected one or let the selected ones do something."
        (action-at-pointer view '(:build :farm)))
       (:key-h
        (action-at-pointer view '(:harvest)))
+      (:key-a
+       (action-at-pointer view '(:attack)))
       (:key-c
        (show-next-player view))
       (:key-t
@@ -821,12 +969,14 @@ the map on a selected one or let the selected ones do something."
     (when (mouse-button-pressed-p :mouse-button-right)
       (cond
         ((current-action view)
-         (setf (chosen-action view) nil))
+         (setf (chosen-action view) nil
+               (area-start view) nil))
         (t
          (unless (mouse-over-menu-p view)
            (close-popup view))
          (send-selected-actors view))))
     ;; mouse-botton-left
+    (finish-area view)
     (cond
       ;; clicks on the menu don't reach the map
       ((mouse-over-menu-p view)
@@ -894,6 +1044,19 @@ So nothing jumps, if actors come to a tile or leave it."
 (defun player-color (player)
   (apply #'raylib:make-rgba (append (color player) '(255))))
 
+(defun draw-life (object x y width)
+  "Draw a bar with the life of OBJECT at X, Y, if it is hurt."
+  (when (and (hurt-p object) (alive-p object))
+    (let ((part (/ (life object) (max-life object)))
+          (height (max 4 (round width 9))))
+      (raylib:draw-rectangle (round x) (round y) (round width) height :black)
+      (raylib:draw-rectangle (+ (round x) 1) (+ (round y) 1)
+                             (round (* part (- width 2))) (- height 2)
+                             (cond
+                               ((> part 0.6) (raylib:make-rgba 40 180 70 255))
+                               ((> part 0.3) (raylib:make-rgba 240 170 0 255))
+                               (t (raylib:make-rgba 220 40 40 255)))))))
+
 (defun draw-actor (view actor selected-p)
   "Draw ACTOR in its pose and return x and y of its upper left corner as values."
   (multiple-value-bind (center-x center-y height) (actor-center view actor)
@@ -911,7 +1074,12 @@ So nothing jumps, if actors come to a tile or leave it."
         (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
                              (raylib:make-rgba 0 0 0 90)))
       (raylib:draw-texture-ex (texture-of actor) (vec left top)
-                              0.0 (float scale 1.0) :white)
+                              0.0 (float scale 1.0)
+                              ;; bluish, if it is slowed down
+                              (if (> (slowness actor) 1)
+                                  (raylib:make-rgba 150 200 255 255)
+                                  :white))
+      (draw-life actor (+ left (* 0.5 half)) (- top (* 0.1 half)) half)
       (values left top))))
 
 (defun draw-actor-stack (view actors center-dx center-dy scale)
@@ -1098,9 +1266,14 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.3 (0.0 -0.52) (0.08 -0.44) (0.0 -0.36) (-0.08 -0.44) (0.0 -0.52))
      (0.18 (-0.5 -0.5) (-0.3 -0.12) (0.3 -0.12) (0.5 -0.5))
      (0.26 (0.0 -0.12) (0.0 0.25))
-     (0.18 (-0.3 0.72) (0.0 0.2) (0.3 0.72))))
+     (0.18 (-0.3 0.72) (0.0 0.2) (0.3 0.72)))
+    (:fight
+     (0.17 (-0.6 -0.6) (0.45 0.45))
+     (0.17 (0.6 -0.6) (-0.45 0.45))
+     (0.17 (0.15 0.6) (0.6 0.15))
+     (0.17 (-0.15 0.6) (-0.6 0.15))))
   "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork, and
-:TRAIN for buildings: somebody doing exercises.
+:TRAIN for buildings: somebody doing exercises, and :FIGHT: crossed swords.
 A line is a list of its thickness and its points. The symbol reaches from -1 to 1
 in both directions.")
 (defparameter +symbol-radius+ 38
@@ -1139,7 +1312,9 @@ There is one for each task and player and one, if its building is training."
             (remove-duplicates
              (loop for actor in (get-actors (world view) (coords tile))
                    when (eq (status actor) :working)
-                     collect (list (first (task actor)) (owner actor)))
+                     collect (list (first (task actor)) (owner actor))
+                   when (eq (status actor) :fighting)
+                     collect (list :fight (owner actor)))
              :test #'equal :from-end t))))
 
 (defun draw-tasks (view)
@@ -1164,41 +1339,66 @@ or trained."
 
 ;;; The frame to select the target of an action
 
+(defun draw-frame (view area possible-p)
+  "Draw a frame around the tiles of AREA, green, if it is POSSIBLE-P, or red."
+  (destructuring-bind ((x1 y1) (x2 y2)) area
+    (let* ((x (* (min x1 x2) +tile-width+))
+           (y (* (min y1 y2) +tile-height+))
+           (width (* (1+ (abs (- x1 x2))) +tile-width+))
+           (height (* (1+ (abs (- y1 y2))) +tile-height+))
+           (rgb (if possible-p '(20 160 70) '(200 40 40)))
+           (color (apply #'raylib:make-rgba (append rgb '(255))))
+           ;; at the screen it is always as thick
+           (thick (/ 5.0 (raylib:camera2d-zoom (camera view))))
+           (length (* +tile-width+ 0.28)))
+      (raylib:draw-rectangle x y width height
+                             (apply #'raylib:make-rgba (append rgb '(45))))
+      ;; only the corners
+      (loop for (corner-x corner-y dx dy) in `((,x ,y 1 1)
+                                               (,(+ x width) ,y -1 1)
+                                               (,x ,(+ y height) 1 -1)
+                                               (,(+ x width) ,(+ y height) -1 -1))
+            for corner = (vec corner-x corner-y)
+            do
+               (raylib:draw-line-ex corner
+                                    (vec (+ corner-x (* dx length)) corner-y)
+                                    thick color)
+               (raylib:draw-line-ex corner
+                                    (vec corner-x (+ corner-y (* dy length)))
+                                    thick color)
+               (raylib:draw-circle-v corner (/ thick 2) color)))))
+
 (defun draw-target-frame (view action tile)
-  "Draw a frame around TILE, green if ACTION is possible there and red if not.
+  "Draw a frame around TILE or the area to select, where ACTION would be done.
 A building to build is already shown palely."
-  (let* ((x (* (first (coords tile)) +tile-width+))
-         (y (* (second (coords tile)) +tile-height+))
-         (possible-p (not (action-problem view action tile)))
-         (rgb (if possible-p '(20 160 70) '(200 40 40)))
-         (color (apply #'raylib:make-rgba (append rgb '(255))))
-         ;; at the screen it is always as thick
-         (thick (/ 5.0 (raylib:camera2d-zoom (camera view))))
-         (length (* +tile-width+ 0.28)))
+  (let ((possible-p (not (nth-value 1 (target-texts view action tile)))))
     (when (and (eq (first action) :build) possible-p (null (overlay tile)))
-      (raylib:draw-texture (overlay-texture (second action) (player view)) x y
+      (raylib:draw-texture (overlay-texture (second action) (player view))
+                           (* (first (coords tile)) +tile-width+)
+                           (* (second (coords tile)) +tile-height+)
                            (raylib:make-rgba 255 255 255 150)))
-    (raylib:draw-rectangle x y +tile-width+ +tile-height+
-                           (apply #'raylib:make-rgba (append rgb '(45))))
-    ;; only the corners
-    (loop for (corner-x corner-y dx dy) in `((,x ,y 1 1)
-                                             (,(+ x +tile-width+) ,y -1 1)
-                                             (,x ,(+ y +tile-height+) 1 -1)
-                                             (,(+ x +tile-width+)
-                                              ,(+ y +tile-height+) -1 -1))
-          for corner = (vec corner-x corner-y)
-          do
-             (raylib:draw-line-ex corner (vec (+ corner-x (* dx length)) corner-y)
-                                  thick color)
-             (raylib:draw-line-ex corner (vec corner-x (+ corner-y (* dy length)))
-                                  thick color)
-             (raylib:draw-circle-v corner (/ thick 2) color))))
+    (draw-frame view (target-area view tile) possible-p)))
+
+(defun target-texts (view action tile)
+  "Return the text for doing ACTION, if the mouse is over TILE, and the problem."
+  (if (and (equal action '(:search)) (area-start view)
+           (not (eq (area-start view) tile)))
+      (area-text view (target-area view tile))
+      (values (action-text view action tile)
+              (action-problem view action tile))))
 
 (defun draw-target-label (view action tile)
   "Draw below TILE, what a click would do or why it isn't possible."
-  (let* ((problem (action-problem view action tile))
-         (text (action-text view action tile))
-         (hint (or problem "Right click: cancel"))
+  (multiple-value-bind (text problem) (target-texts view action tile)
+    (draw-label view tile text problem
+                (or problem
+                    (if (and (equal action '(:search)) (null (area-start view)))
+                        "Drag: select an area"
+                        "Right click: cancel")))))
+
+(defun draw-label (view tile text problem hint)
+  "Draw a box with TEXT and HINT below TILE. If there is a PROBLEM, HINT is red."
+  (let* (
          (width (+ (max (raylib:measure-text text +menu-font-size+)
                         (raylib:measure-text hint +menu-font-size+))
                    (* 2 +menu-padding+)))
@@ -1216,6 +1416,91 @@ A building to build is already shown palely."
     (raylib:draw-text hint (+ x +menu-padding+)
                       (+ y +menu-padding+ (menu-line-height))
                       +menu-font-size+ (if problem :maroon :gray))))
+
+;;; Attacks
+
+(defun shot-position (shot)
+  "Return the position of SHOT in tiles."
+  (let ((part (if (plusp (seconds shot))
+                  (- 1 (/ (max 0 (seconds-left shot)) (seconds shot)))
+                  1)))
+    (mapcar (lambda (from to) (+ from (* part (- to from))))
+            (from shot) (to shot))))
+
+(defun map-position (location)
+  "Return the center of LOCATION, a position in tiles, on the map."
+  (apply #'vec (mapcar (lambda (x) (* +tile-width+ (+ x 0.5))) location)))
+
+(defun draw-bolt (from to width color)
+  "Draw a flash between two positions on the map. It looks different each time."
+  (let* ((parts 7)
+         (direction (v- to from))
+         (points (loop for i from 0 to parts
+                       for wobble = (if (< 0 i parts) (- (random 60.0) 30) 0)
+                       for point = (v+ from (v* direction (/ i parts 1.0)))
+                       collect (vec (+ (vx point) wobble) (- (vy point) wobble)))))
+    (loop for (thick ink) in (list (list (* 2.0 width) :black) (list width color))
+          do
+             (loop for (a b) on points
+                   while b
+                   do
+                      (raylib:draw-line-ex a b (float thick 1.0) ink)))))
+
+(defun draw-shot (shot)
+  "Draw SHOT, while it is flying and shortly after it has hit."
+  (let ((look (rest (assoc (attack shot) +attack-looks+))))
+    (when look
+      (destructuring-bind (&key shape color size) look
+        (flet ((ink (alpha)
+                 (apply #'raylib:make-rgba (append color (list (round alpha))))))
+          (let ((position (map-position (shot-position shot)))
+                (radius (attack-property (attack shot) :radius))
+                ;; from 0 to 1 after the hit
+                (rest (min 1 (max 0 (/ (- (seconds-left shot)) +shot-rest+)))))
+            (cond
+              ((plusp (seconds-left shot))
+               (ecase shape
+                 (:arrow
+                  (let* ((way (v- (map-position (to shot)) (map-position (from shot))))
+                         (tail (v- position (v* (vunit way) size))))
+                    (raylib:draw-line-ex tail position 12.0 :white)
+                    (raylib:draw-line-ex tail position 6.0 (ink 255))
+                    (raylib:draw-circle-v position 9.0 (ink 255))))
+                 (:ball
+                  (raylib:draw-circle-v position (* 1.3 size) (ink 110))
+                  (raylib:draw-circle-v position (float size 1.0) (ink 255)))
+                 ((:bolt :glow))))
+              ((eq shape :bolt)
+               (draw-bolt (map-position (from shot)) position size
+                          (ink (* 255 (- 1 rest)))))
+              ((eq shape :glow)
+               (raylib:draw-circle-v position (* size (+ 0.5 rest))
+                                     (ink (* 170 (- 1 rest)))))
+              (radius
+               (raylib:draw-circle-v position
+                                     (* +tile-width+ (+ radius 0.5) (sqrt rest))
+                                     (ink (* 150 (- 1 rest))))))))))))
+
+(defun draw-shots (view)
+  (dolist (shot (shots (world view)))
+    (draw-shot shot)))
+
+(defun result-text (view)
+  "Return \"You have lost\" or \"You have won\" or nil, if it isn't decided."
+  (let ((others (remove (player view) (players (world view)))))
+    (cond
+      ((defeated-p (world view) (player view)) "You have lost")
+      ((and others
+            (every (lambda (player) (defeated-p (world view) player)) others))
+       "You have won"))))
+
+(defun draw-result (view)
+  (let ((text (result-text view)))
+    (when text
+      (let* ((width (+ (raylib:measure-text text 60) 60))
+             (x (floor (- (raylib:get-screen-width) width) 2)))
+        (draw-box x 60 width 100)
+        (raylib:draw-text text (+ x 30) 80 60 (player-color (player view)))))))
 
 (defun draw-menu-background (x y width height)
   (raylib:draw-rectangle x y width height
@@ -1253,6 +1538,8 @@ A building to build is already shown palely."
 (defun activity-text (world actor)
   "Return, what ACTOR is doing, f.e. \"building 6 s\"."
   (cond
+    ((eq (status actor) :fighting) "fighting")
+    ((and (way actor) (target actor)) "attacking")
     ((way actor) "moving")
     ((eq (first (task actor)) :harvest)
      (harvest-text world actor))
@@ -1436,6 +1723,10 @@ If there is a PROBLEM, it is shown as not possible."
       ((:search :harvest)
        (raylib:draw-text (if (eq name :search) "Search for gold" "Harvest")
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
+      (:attack
+       ;; single attacks belong to the button above
+       (raylib:draw-text (if kind (kind-name kind) "Attack")
+                         (+ x (if kind 28 8)) (+ y 5) +menu-font-size+ :black))
       (:build
        (let ((cost (kind-property +overlays+ kind :cost)))
          (draw-image-button (overlay-texture kind (player view)) +tile-width+
@@ -1489,7 +1780,8 @@ If there is a PROBLEM, it is shown as not possible."
                            (fitting-actor-text (world view) actor
                                                (- width +actor-row-height+ 10
                                                   (* 2 +menu-padding+)))
-                           inner-x row-y))
+                           inner-x row-y)
+                 (draw-life actor inner-x row-y +actor-row-height+))
         (draw-hidden-number actors hidden inner-x inner-y)
         (when (selected-building view)
           (draw-selected-building view inner-x inner-y))
@@ -1535,7 +1827,9 @@ If there is a PROBLEM, it is shown as not possible."
                      (draw-row (texture-of entry)
                                (if (typep entry 'actor) +actor-size+ +tile-width+)
                                text inner-x row-y
-                               (if own-p :black :gray))))
+                               (if own-p :black :gray)))
+                 (unless (eq entry :all)
+                   (draw-life entry inner-x row-y +actor-row-height+)))
         ;; which part of the rows is shown
         (when (> number +popup-rows+)
           (let ((row (/ (* +popup-rows+ +actor-row-height+) number)))
@@ -1590,13 +1884,15 @@ a box describing the tile under the mouse-pointer and one with the selection."
                   5.0 :red)))
       (draw-paths view)
       (draw-actors view)
+      (draw-shots view)
       (draw-tasks view)
       (when (target-tile view)
         (draw-target-frame view (current-action view) (target-tile view))))
     (draw-compass)
     (when (target-tile view)
       (draw-target-label view (current-action view) (target-tile view)))
-    (draw-menu view)))
+    (draw-menu view)
+    (draw-result view)))
 
 (defun the-world ()
   (raylib:set-config-flags 4)

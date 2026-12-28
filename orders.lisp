@@ -44,9 +44,16 @@ Return true, if it has been performed."
       t)))
 
 (defmethod perform-order (world player (name (eql :search)) &rest arguments)
-  "(:search ids coords) Let the own actors with IDS search for gold at COORDS."
-  (destructuring-bind (ids coords) arguments
-    (order-task world player ids :search coords)))
+  "(:search ids coords &optional corner) Let the own actors with IDS search for gold
+at COORDS or in the whole area between COORDS and the opposite CORNER."
+  (destructuring-bind (ids coords &optional corner) arguments
+    (if (or (null corner) (equal coords corner))
+        (order-task world player ids :search coords)
+        (let ((actors (remove-if-not (lambda (actor) (able-p actor :search))
+                                     (own-actors world player ids)))
+              (area (list coords corner)))
+          (when (searchable-coords world player actors area)
+            (search-area world actors area))))))
 
 (defmethod perform-order (world player (name (eql :harvest)) &rest arguments)
   "(:harvest ids coords) Let the own actors with IDS harvest at COORDS."
@@ -57,6 +64,23 @@ Return true, if it has been performed."
   "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
   (destructuring-bind (ids kind coords) arguments
     (order-task world player ids :build coords kind)))
+
+(defmethod perform-order (world player (name (eql :attack)) &rest arguments)
+  "(:attack ids target &optional attack) Let the own actors with IDS attack TARGET.
+It is the id of an actor or the coords of a building. ATTACK is the preferred one
+of their attacks. For a healing spell, TARGET is an own actor."
+  (destructuring-bind (ids target &optional attack) arguments
+    (let ((object (find-target world target))
+          (actors (remove-if-not (lambda (actor)
+                                   (if attack
+                                       (member attack (attacks actor))
+                                       (attacks actor)))
+                                 (own-actors world player ids))))
+      (when (and object actors (possible-target-p player object attack))
+        (dolist (actor actors)
+          (stop-task actor)
+          (set-target actor object :ordered-p t :attack attack))
+        t))))
 
 (defmethod perform-order (world player (name (eql :train)) &rest arguments)
   "(:train coords kind) Train an actor of KIND in the own building at COORDS."

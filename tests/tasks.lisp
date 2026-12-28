@@ -129,3 +129,78 @@
     (false (task farmer))
     (false (overlay (tile-at world 1 0)))
     (is = 0 (resource player :wood))))
+
+;;; Searching a whole area
+
+(define-test areas
+  :parent tasks
+  (is equal '((1 2) (2 2) (1 3) (2 3)) (area-coords '((1 2) (2 3))))
+  (is equal '((1 2) (2 2) (1 3) (2 3)) (area-coords '((2 3) (1 2))) "Any corners")
+  (is equal '((1 2)) (area-coords '((1 2) (1 2)))))
+
+(define-test search-area
+  :parent tasks
+  (let* ((world (draw-world "......"
+                            "......"
+                            "......"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0)))
+         (area (area-coords '((1 0) (3 1)))))
+    (true (order world player :search (list (id farmer)) '(1 0) '(3 1)))
+    (advance world 14)
+    (is = 1 (count-if (lambda (coords) (searched-p player coords)) area)
+        "One tile after another")
+    (true (task farmer))
+    (advance world 90)
+    (true (every (lambda (coords) (searched-p player coords)) area))
+    (false (searched-p player '(0 0)) "Only the area")
+    (false (searched-p player '(4 0)))
+    (is eq :idle (status farmer))
+    (false (order world player :search (list (id farmer)) '(1 0) '(3 1))
+           "There is nothing left")))
+
+(define-test search-area-together
+  :parent tasks
+  (let* ((world (draw-world "......"))
+         (player (anna world))
+         (farmers (loop repeat 3
+                        collect (place-actor world player :farmer '(0 0)))))
+    (order world player :search (mapcar #'id farmers) '(0 0) '(5 0))
+    (is = 3 (length (remove-duplicates (mapcar #'second (mapcar #'task farmers))
+                                       :test #'equal))
+        "Everybody begins at another tile")
+    (advance world 45)
+    (true (every (lambda (coords) (searched-p player coords))
+                 (area-coords '((0 0) (5 0)))))
+    (true (every (lambda (farmer) (eq (status farmer) :idle)) farmers))))
+
+(define-test search-area-with-obstacles
+  :parent tasks
+  (let* ((world (draw-world "...~."
+                            "...~~"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(1 0))))
+    (true (order world player :search (list (id farmer)) '(4 1) '(2 0)))
+    (is equal '((2 0) (4 0) (2 1))
+        (searchable-coords world player (list farmer) '((4 1) (2 0)))
+        "Not in the water")
+    (advance world 60)
+    (true (searched-p player '(2 0)))
+    (true (searched-p player '(2 1)))
+    (false (searched-p player '(4 0)) "There is no way")
+    (is eq :idle (status farmer) "It gives up")
+    (false (order world player :search (list (id farmer)) '(3 0) '(3 1))
+           "Only water")))
+
+(define-test stop-searching-an-area
+  :parent tasks
+  (let* ((world (draw-world "......"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0))))
+    (order world player :search (list (id farmer)) '(0 0) '(5 0))
+    (advance world 11)
+    (order world player :move (list (id farmer)) '(0 0))
+    (advance world 30)
+    (is eq :idle (status farmer))
+    (is = 1 (count-if (lambda (coords) (searched-p player coords))
+                      (area-coords '((0 0) (5 0)))))))

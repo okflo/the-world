@@ -27,9 +27,6 @@
          (player (anna world))
          (farmer (place-actor world player :farmer '(0 0))))
     (is string= "Farmer (idle)" (actor-text world farmer))
-    (order world player :harvest (list (id farmer)) '(0 0))
-    (advance world 1)
-    (is string= "Farmer (harvesting wood)" (actor-text world farmer))
     (order world player :build (list (id farmer)) :sawmill '(0 0))
     (advance world 9)
     (is string= "Farmer (building 6 s)" (actor-text world farmer))
@@ -212,9 +209,9 @@
       (is eq nil (problem 3 :search))
       (setf (gethash '(3 0) (the-world::searched player)) t)
       (is string= "Already searched" (problem 3 :search))
-      (is eq nil (problem 0 :harvest))
-      (setf (resources (tile-at world 0 0)) nil)
       (is string= "Nothing to harvest" (problem 0 :harvest))
+      (finished-building world player :farm 1 0)
+      (is eq nil (problem 1 :harvest))
       (set-stock player :wood 10)
       (is string= "Too expensive" (problem 0 :build :sawmill))
       (is string= "Build sawmill" (text 0 :build :sawmill))
@@ -373,6 +370,7 @@
              (order world player :harvest (list (id farmer)) (list x 0))
              (advance world 10)
              (actor-text world farmer)))
+      (finished-building world player :sawmill 0 0)
       (finished-building world player :mine 1 0)
       (finished-building world player :farm 2 0)
       (setf (resource hills :gold) 100)
@@ -384,3 +382,150 @@
       (setf (resource hills :stone) 0)
       (is string= "Farmer (harvesting gold)" (text-at 1) "The stone is used up")
       (is string= "Farmer (harvesting grain)" (text-at 2)))))
+
+;;; Fighting
+
+(define-test attack-looks
+  :parent gui
+  (true (assoc :fight +task-symbols+))
+  (loop for (name) in +attacks+
+        for look = (rest (assoc name +attack-looks+))
+        do
+           (when (> (attack-property name :range) 1)
+             (true look "~S can be seen flying" name))
+           (when look
+             (true (member (getf look :shape) '(:arrow :ball :bolt :glow)) "~S" name)
+             (is = 3 (length (getf look :color)) "~S" name)
+             (true (plusp (getf look :size)) "~S" name))))
+
+(define-test attack-buttons
+  :parent gui
+  (let* ((world (draw-world "...."))
+         (view (make-view world)))
+    (flet ((buttons (&rest kinds)
+             (setf (selected-actors view)
+                   (loop for kind in kinds
+                         collect (place-actor world (anna world) kind '(0 0))))
+             (remove :attack (actions view) :key #'first :test-not #'eq)))
+      (is equal '((:attack)) (buttons :swordsman :orc))
+      (is equal '((:attack) (:attack :crossbow) (:attack :dagger))
+          (buttons :amazon :swordsman))
+      (is = 6 (length (buttons :wizard)))
+      (is equal '() (buttons :goose)))))
+
+(define-test attack-by-clicking
+  :parent gui
+  (let* ((world (draw-world "........."))
+         (view (make-view world))
+         (swordsman (place-actor world (anna world) :swordsman '(0 0)))
+         (tile (tile-at world 8 0))
+         (farmer (place-actor world (bert world) :farmer '(8 0)))
+         (orc (place-actor world (bert world) :orc '(8 0))))
+    (setf (selected-actors view) (list swordsman))
+    (is eq orc (attack-target view tile) "Warriors first")
+    (is string= "Nobody to attack"
+        (action-problem view '(:attack) (tile-at world 3 0)))
+    (is eq nil (action-problem view '(:attack) tile))
+    ;; with the frame
+    (click-action view '(:attack))
+    (click-target view (tile-at world 3 0))
+    (false (target swordsman))
+    (click-target view tile)
+    (is eq orc (target swordsman))
+    ;; with a right click
+    (send-to-tile view (tile-at world 2 0))
+    (false (target swordsman))
+    (true (way swordsman))
+    (send-to-tile view tile)
+    (is eq orc (target swordsman))
+    (is string= "Swordsman (attacking)"
+        (progn (advance world 0.1) (actor-text world swordsman)))
+    (remhash (id orc) (actors world))
+    (setf (get-actors world '(8 0)) (list farmer))
+    (is eq farmer (attack-target view tile))
+    (setf (get-actors world '(8 0)) nil)
+    (is eq (finished-building world (bert world) :farm 8 0)
+        (attack-target view tile))))
+
+(define-test healing-by-clicking
+  :parent gui
+  (let* ((world (draw-world "..."))
+         (view (make-view world))
+         (wizard (place-actor world (anna world) :wizard '(0 0)))
+         (orc (place-actor world (anna world) :orc '(1 0)))
+         (other (place-actor world (anna world) :orc '(1 0)))
+         (tile (tile-at world 1 0)))
+    (setf (selected-actors view) (list wizard))
+    (is string= "Nobody is hurt" (action-problem view '(:attack :heal) tile))
+    (setf (life orc) 120
+          (life other) 110)
+    (is eq other (attack-target view tile :heal) "The one, who needs it most")
+    (is eq nil (attack-target view tile) "Friends aren't attacked")
+    (click-action view '(:attack :heal))
+    (click-target view tile)
+    (advance world 0.5)
+    (is = 135 (life other))))
+
+(define-test forget-the-dead
+  :parent gui
+  (let* ((world (draw-world ".."))
+         (view (make-view world))
+         (orc (place-actor world (anna world) :orc '(0 0)))
+         (farmer (place-actor world (anna world) :farmer '(0 0)))
+         (farm (finished-building world (anna world) :farm 1 0)))
+    (setf (selected-actors view) (list orc farmer)
+          (life orc) 0)
+    (forget-dead view)
+    (is equal (list farmer) (selected-actors view))
+    (setf (selected-building view) farm)
+    (forget-dead view)
+    (is eq farm (selected-building view))
+    (setf (life farm) 0)
+    (forget-dead view)
+    (false (selected-building view))))
+
+(define-test strike
+  :parent gui
+  (multiple-value-bind (world orc farmer) (duel ".." :orc 0 :farmer 1)
+    (is equalp '(0 0) (strike-offset orc))
+    (order world (anna world) :attack (list (id orc)) (id farmer))
+    (advance world 0.2)
+    (true (< 0.1 (first (strike-offset orc)) 0.5) "It dashes to the right")
+    (is equal (list (list :fight (anna world)))
+        (tile-symbols (make-view world) (tile-at world 0 0)))
+    (advance world 0.5)
+    (is equalp '(0 0) (strike-offset orc))))
+
+(define-test result
+  :parent gui
+  (multiple-value-bind (world orc farmer) (duel ".." :orc 0 :farmer 1)
+    (let ((view (make-view world)))
+      (is eq nil (result-text view))
+      (remhash (id farmer) (actors world))
+      (is string= "You have won" (result-text view))
+      (place-actor world (bert world) :farmer '(1 0))
+      (remhash (id orc) (actors world))
+      (is string= "You have lost" (result-text view)))))
+
+(define-test search-area-by-dragging
+  :parent gui
+  (let* ((world (draw-world "...~"
+                            "...~"))
+         (view (make-view world))
+         (farmer (place-actor world (anna world) :farmer '(0 0)))
+         (action '(:search)))
+    (flet ((texts (x y)
+             (multiple-value-list (target-texts view action (tile-at world x y)))))
+      (setf (selected-actors view) (list farmer))
+      (click-action view action)
+      (is equal '("Search for gold" nil) (texts 0 0))
+      (setf (area-start view) (tile-at world 1 0))
+      (is equal '("Search for gold" nil) (texts 1 0) "Only one tile")
+      (is equal '("Search 4 tiles for gold" nil) (texts 3 1))
+      (setf (area-start view) (tile-at world 3 0))
+      (is equal '("Search 0 tiles for gold" "Nothing left to search") (texts 3 1))
+      (order-search view (tile-at world 3 0) (tile-at world 3 1))
+      (is equal action (current-action view) "It stays chosen")
+      (order-search view (tile-at world 1 0) (tile-at world 2 1))
+      (false (current-action view))
+      (is equal '(:search (1 0)) (subseq (task farmer) 0 2)))))

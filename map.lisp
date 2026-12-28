@@ -40,18 +40,18 @@
 
 ;; The order has to be the same as in the sheet of the overlays.
 (defparameter +overlays+
-  '((:mine :cost (:wood 100) :seconds 20
+  '((:mine :cost (:wood 100) :seconds 20 :life 800
            :ground (:mountain :hills :desert :stoney-plain)
            :harvests (:stone 40 :gold 10))
     (:factory)
-    (:barracks :cost (:wood 200 :stone 100) :seconds 30
+    (:barracks :cost (:wood 200 :stone 100) :seconds 30 :life 1500
                :ground (:meadow :hills :desert :stoney-plain)
                :trains (:elf :amazon :orc :swordsman))
-    (:sawmill :cost (:wood 50 :stone 20) :seconds 15
+    (:sawmill :cost (:wood 50 :stone 20) :seconds 15 :life 600
               :ground (:light-wood :dense-wood)
               :harvests (:wood 60))
     (:wizards-tower)
-    (:farm :cost (:wood 60) :seconds 15
+    (:farm :cost (:wood 60) :seconds 15 :life 600
            :ground (:meadow)
            :harvests (:grain 60)
            :grows (:grain 40)
@@ -63,7 +63,8 @@
 :GROUND   list of the kinds of tiles, it can be built on.
 :TRAINS   list of the kinds of actors, that can be trained there.
 :HARVESTS what each actor working there harvests per minute.
-:GROWS    how much the resources of the tile grow per minute.")
+:GROWS    how much the resources of the tile grow per minute.
+:LIFE     damage, it endures, until it is destroyed.")
 
 (defclass world-object ()
   ((kind :initarg :kind :accessor kind
@@ -71,7 +72,12 @@
    (coords :initarg :coords :accessor coords :initform (list 0 0)
            :documentation "Coordinates x,y as list and in integers.")))
 
-(defclass building (world-object)
+(defclass mortal (world-object)
+  ((life :accessor life
+         :documentation "How much it still endures, see attacks.lisp."))
+  (:documentation "Something, that can be attacked."))
+
+(defclass building (mortal)
   ((owner :initform nil :initarg :owner :accessor owner
           :documentation "The player, who owns the building, or nil.")
    (seconds-left :initform 0 :initarg :seconds-left :accessor seconds-left

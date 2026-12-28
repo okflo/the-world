@@ -31,15 +31,21 @@
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
                 #:+tasks+ #:buildable-kinds #:build-problem #:known-resource
-                #:searched-p
+                #:searched-p #:area-coords #:searchable-coords
                 ;; economy
                 #:harvest-rates #:workers #:paused-p
+                ;; attacks
+                #:+attacks+ #:+alert-distance+ #:+healing-rate+ #:+shot-rest+
+                #:attack-property #:attacks #:warrior-p #:life #:max-life
+                #:alive-p #:hurt-p #:defeated-p #:target #:recharging #:slowness
+                #:attack-reaches-p #:shots #:set-target
                 ;; orders
                 #:execute-order
                 ;; computer
                 #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
                 #:add-computer #:think #:land #:player-actors #:player-buildings
                 #:missing-buildings #:warriors
+                #:+computer-guards+ #:+computer-army+ #:think-of-attacking
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
@@ -50,5 +56,8 @@
                 #:actor-center
                 #:dashes #:path-points #:path-parts #:path-targets
                 #:tile-symbols
+                #:order-search #:area-start #:target-texts
+                #:actions #:attack-target #:send-to-tile #:forget-dead
+                #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text))

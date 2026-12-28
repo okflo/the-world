@@ -1,0 +1,16 @@
+
+* improvements
+** DONE search for gold
+CLOSED: [2026-12-28 Mon]
+make it, that a target area can be selected, the farmers searches one
+tile after another in this area.
+** TODO buildings running out for tile-resources
+buildings that run out of the resources should have an indicator, that
+they are obsolete, because no resources are available from the tile.
+exception: farms, they regenerate grain.
+
+* bugs
+** DONE farmer at plain tile
+CLOSED: [2026-12-28 Mon]
+sending a farmer to an tile without a building, her can harvest,
+  this shouldn't happen.
