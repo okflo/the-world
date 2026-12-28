@@ -72,6 +72,12 @@ f.e. for a mine, farmers have different tasks, f.e. harvesting gold
 plus harvesting stones, make two (or even more if we have that usecase
 in the future) symbols one partly covering the next..
 
+** DONE further eyecandy
+CLOSED: [2026-12-28 Mon]
+- desert: show lamas, camels, or desert fox.
+- stoney plain: show eagles.
+- hills: show (friendly and grumpy) giants.
+all in the known style. 
 
 * bugs
 ** DONE farmer at plain tile

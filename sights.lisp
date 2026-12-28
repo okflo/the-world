@@ -8,8 +8,8 @@
 ;; The order has to be the same as in the sheet of the sights.
 (defparameter +sight-images+
   '((:fox) (:wolf) (:rabbit) (:sheep) (:eagle) (:eagle-flapping)
-    (:toad))
-  "All images of animals.")
+    (:toad) (:camel) (:llama) (:desert-fox) (:friendly-giant) (:grumpy-giant))
+  "All images of animals and giants.")
 
 (defparameter +sights+
   '((:water
@@ -18,7 +18,19 @@
      (:fox  :motion :peek :chance 0.02 :seconds 4 :size 46
             :places ((62 38) (195 51) (128 160)))
      (:wolf :motion :peek :chance 0.015 :seconds 5 :size 46
-            :places ((62 38) (195 51) (128 160))))
+            :places ((62 38) (195 51) (128 160)))
+     (:friendly-giant :motion :peek :chance 0.007 :seconds 8 :size 84
+                      :places ((128 160)))
+     (:grumpy-giant :motion :peek :chance 0.007 :seconds 8 :size 84
+                    :places ((128 160))))
+    (:desert
+     (:desert-fox :motion :peek :chance 0.025 :seconds 5 :size 44
+                  :places ((80 38) (192 132) (52 194)))
+     (:camel :motion :graze :chance 0.012 :seconds 24 :size 66 :number 2)
+     (:llama :motion :graze :chance 0.012 :seconds 20 :size 54 :number 3))
+    (:stoney-plain
+     (:eagle :motion :circle :chance 0.03 :seconds 16 :size 60
+             :places ((128 90) (128 160))))
     (:mountain
      (:eagle :motion :circle :chance 0.08 :seconds 16 :size 60
              :places ((128 62))))
@@ -103,16 +115,22 @@ optionally, which part of its height is shown, seen from the top."))
   (declare (ignore seed))
   (list (list (first sight) 128 128 (fading passed 0.3) nil)))
 
+(defparameter +peek-depth+ 30
+  "What peeks out is drawn up to so far below the top of what is in front.")
+
 (defmethod sight-poses ((motion (eql :peek)) sight passed seed)
   (destructuring-bind (x top) (sight-place sight seed)
     (let* ((size (getf (rest sight) :size))
-           (up (fading passed)))
-      ;; from completely hidden to two thirds visible
+           ;; from completely hidden to two thirds visible
+           (upper-edge (+ top 14 (* (fading passed) (- (+ 14 (* 0.67 size))))))
+           ;; what is in front may be lower than the animal is high
+           (part (min 1 (/ (- (+ top +peek-depth+) upper-edge) size))))
       (list (list (first sight)
-                  x (+ top 14 (/ size 2) (* up (- (+ 14 (* 0.67 size)))))
+                  x (+ upper-edge (* 1/2 part size))
                   1
                   ;; it looks around
-                  (< 0.35 passed 0.65))))))
+                  (< 0.35 passed 0.65)
+                  part)))))
 
 (defmethod sight-poses ((motion (eql :emerge)) sight passed seed)
   (destructuring-bind (x surface) (sight-place sight seed)
@@ -139,12 +157,14 @@ optionally, which part of its height is shown, seen from the top."))
 
 (defmethod sight-poses ((motion (eql :graze)) sight passed seed)
   (destructuring-bind (x y) (sight-place sight seed)
-    (sort (loop for number from 0 below (getf (rest sight) :number 1)
+    (sort (loop with herd = (getf (rest sight) :number 1)
+                for number from 0 below herd
                 for chance = (apply #'chance-number 6 number seed)
                 for left-p = (< chance 0.5)
                 for way = (* 24 (- passed 0.5))
                 collect (list (first sight)
-                              (+ x (* 48 (- (mod number 3) 1))
+                              (+ x (* 0.92 (getf (rest sight) :size)
+                                      (- number (/ (1- herd) 2)))
                                  (if left-p (- way) way))
                               (+ y (* 50 (- (apply #'chance-number 7 number seed)
                                             0.5)))

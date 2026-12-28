@@ -106,3 +106,16 @@
             do
                (true (< (abs (- 80 (first (pose passed)))) 0.001)
                      "Its lower edge stays at the surface")))))
+
+(define-test giant
+  :parent sights
+  ;; he is higher than the hill
+  (let ((sight '(:friendly-giant :motion :peek :seconds 5 :size 84
+                 :places ((128 160)))))
+    (loop for passed from 0 to 1 by 0.05
+          for (nil nil y nil nil part) = (first (sight-poses :peek sight passed
+                                                             '(1 2 3 4)))
+          do
+             (true (< 0 part))
+             (true (<= part 1))
+             (true (<= (+ y (* 42 part)) 190.01) "He never sticks out below it"))))
