@@ -186,8 +186,13 @@ If it is not reachable, they go as close to it as possible."
   "Move all actors, that are on their way, for SECONDS."
   (loop for actor in (moving-actors world)
         do
+           (setf (previous-location actor) (location actor)))
+  ;; keep the ones, that arrive now, for one more step, so that their previous
+  ;; location becomes the final one as well
+  (setf (moving-actors world)
+        (remove nil (moving-actors world) :key #'way))
+  (loop for actor in (moving-actors world)
+        do
            (advance-actor world actor seconds)
            (unless (way actor)
-             (setf (status actor) :idle)))
-  (setf (moving-actors world)
-        (remove nil (moving-actors world) :key #'way)))
+             (setf (status actor) :idle))))

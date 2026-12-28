@@ -3,29 +3,72 @@
 (defclass world ()
   ((playfield :initarg :playfield :accessor playfield
               :documentation "Playfield.")
-   (camera :initarg :camera :accessor camera)
-   (selected-tile :initform nil :accessor selected-tile
-                  :documentation "The selected tile or nil.")
-   (selected-actors :initform nil :accessor selected-actors)
+   (players :initform nil :initarg :players :accessor players)
+   (actors :initform (make-hash-table) :accessor actors
+           :documentation "Id -> actor, all actors of the world.")
+   (last-id :initform 0 :accessor last-id
+            :documentation "The id given to an actor most recently.")
    (moving-actors :initform nil :accessor moving-actors
                   :documentation "All actors, that are on their way.")
-   (actors-menu-open-p :initform nil :accessor actors-menu-open-p
-                       :documentation "True, if the actors-menu is unfolded.")
-   (arena)
-   (message :initform "" :initarg :message :accessor message)))
+   (pending-seconds :initform 0 :accessor pending-seconds
+                    :documentation "Time passed, but too short for a whole step."))
+  (:documentation "The state of the game. What a player sees of it and has selected,
+is not part of it, see the class view."))
 
+(defun spacious-p (world actor size)
+  "Return true, if ACTOR is able to reach at least SIZE tiles."
+  (let ((seen (make-hash-table :test 'equal))
+        (open (list (coords actor))))
+    (setf (gethash (coords actor) seen) t)
+    (loop while (and open (< (hash-table-count seen) size))
+          for (x y) = (pop open)
+          do
+             (loop for (dx dy) in '((1 0) (-1 0) (0 1) (0 -1))
+                   for next = (list (+ x dx) (+ y dy))
+                   when (and (not (gethash next seen))
+                             (accessible-p world actor next))
+                     do
+                        (setf (gethash next seen) t)
+                        (push next open)))
+    (>= (hash-table-count seen) size)))
 
-(defun make-world (camera)
-  "Return a new world with a generated map, viewed through CAMERA."
-  (make-instance 'world
-                 :playfield
-                 (make-instance 'playfield
-                                :size '(200 200)
-                                :field  (generate-map '(200 200))
-                                ;;(load-map "~/the-world.map" '(100 100))
-                                :arena (make-array '(200 200) :initial-element nil)
-                                )
-                 :camera camera))
+(defun find-start (world kind)
+  "Return coords, where a player can start with an actor of KIND.
+There is space around and the other actors are far away."
+  (let ((best nil)
+        (best-distance nil))
+    (loop with found = 0
+          repeat 2000
+          while (< found 30)
+          for coords = (mapcar #'random (size (playfield world)))
+          for actor = (make-instance 'actor :kind kind :coords coords)
+          when (and (accessible-p world actor coords)
+                    (spacious-p world actor 300))
+            do
+               (incf found)
+               (let ((distance (loop for other being the hash-values
+                                       of (actors world)
+                                     minimize (distance coords (coords other)))))
+                 (when (or (null best) (> distance best-distance))
+                   (setf best coords
+                         best-distance distance))))
+    (or best (error "There is no place to start for ~S." kind))))
+
+(defun make-world (&optional (player-names '("Player" "Computer")))
+  "Return a new world with a generated map. Each player starts with one farmer."
+  (let ((world (make-instance 'world
+                              :players (make-players player-names)
+                              :playfield
+                              (make-instance 'playfield
+                                             :size '(200 200)
+                                             :field  (generate-map '(200 200))
+                                             ;;(load-map "~/the-world.map" '(100 100))
+                                             :arena (make-array '(200 200)
+                                                                :initial-element nil)))))
+    (loop for player in (players world)
+          do
+             (place-actor world player :farmer (find-start world :farmer)))
+    world))
 
 (defun clamp (v min max)
   "Return V limited to the inclusive range [MIN, MAX].
@@ -42,8 +85,22 @@ MIN is expected to be less than or equal to MAX."
   (list (ceiling (vx vec))
         (ceiling (vy vec))))
 
-(defun handle-calcs (world seconds)
-  "Update WORLD, SECONDS have passed since the last time."
-  (advance-actors world seconds))
+(defparameter +seconds-per-step+ 0.05
+  "The world advances in steps of this time, regardless of the frame rate.")
+(defparameter +max-steps+ 20
+  "Maximum number of steps at once, more are skipped (f.e. after a long pause).")
+
+(defun step-world (world)
+  "Advance WORLD for one step of time."
+  (advance-actors world +seconds-per-step+))
+
+(defun advance-world (world seconds)
+  "Advance WORLD, SECONDS have passed since the last time."
+  (multiple-value-bind (steps rest)
+      (floor (+ (pending-seconds world) seconds) +seconds-per-step+)
+    (setf (pending-seconds world) rest)
+    (loop repeat (min steps +max-steps+)
+          do
+             (step-world world))))
 
 (defparameter +last-world+ nil)

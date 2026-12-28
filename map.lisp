@@ -81,10 +81,6 @@ It is negative below the level of the sea."
 (defun change-tile (tile new-kind)
   (setf (kind tile) new-kind))
 
-(defun change-selected-tile (world new-kind)
-  (when (selected-tile world)
-    (change-tile (selected-tile world) new-kind)))
-
 (defparameter +unknown-tile+
   nil)
 

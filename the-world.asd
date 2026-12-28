@@ -8,12 +8,16 @@
                (:file "map-generation" :depends-on ("packages"))
                (:file "map"
                 :depends-on ("packages" "map-generation"))
-               (:file "actors" :depends-on ("packages" "map"))
+               (:file "players" :depends-on ("packages"))
+               (:file "actors" :depends-on ("packages" "map" "players"))
                (:file "load-assets" :depends-on ("packages" "map" "actors"))
                (:file "the-world" :depends-on ("packages" "map" "actors"))
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
+               (:file "orders"
+                :depends-on ("packages" "map" "players" "actors" "the-world"
+                             "movement"))
                (:file "gui"
                 :depends-on ("packages" "load-assets" "map" "actors" "the-world"
-                             "movement"))))
+                             "movement" "orders"))))
 

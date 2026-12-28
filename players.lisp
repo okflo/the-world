@@ -1,0 +1,25 @@
+(in-package :the-world)
+
+;;; The players. How they are controlled (at the screen, by the computer or via
+;;; network) doesn't matter here: all of them act by orders, see orders.lisp.
+
+(defclass player ()
+  ((id :initarg :id :accessor id
+       :documentation "Distinct id of the player.")
+   (name :initarg :name :accessor name)
+   (color :initarg :color :accessor color
+          :documentation "List of red, green and blue from 0 to 255.")))
+
+(defparameter +player-colors+
+  '((40 90 220) (210 40 40) (30 150 60) (150 60 180) (240 130 20) (0 160 170))
+  "The colors of the players in the order of their creation.")
+
+(defun make-players (names)
+  "Return a list of players with NAMES."
+  (loop for name in names
+        for id from 1
+        collect (make-instance 'player
+                               :id id
+                               :name name
+                               :color (nth (mod (1- id) (length +player-colors+))
+                                           +player-colors+))))

@@ -31,10 +31,14 @@
 (defclass actor (world-object)
   ((id :initarg :id :accessor id
        :documentation "Distinct id of an actor.")
+   (owner :initform nil :initarg :owner :accessor owner
+          :documentation "The player, who owns the actor, or nil.")
    (status :initform :idle :initarg :status :accessor status
            :documentation "The status of an actor: :idle, :moving, :fighting.")
    (location :initarg :location :accessor location
              :documentation "Exact position x,y in tiles, see movement.lisp.")
+   (previous-location :initarg :location :accessor previous-location
+                      :documentation "LOCATION one step of time before.")
    (way :initform nil :accessor way
         :documentation "List of the coords, the actor still has to pass.")))
 
@@ -72,11 +76,20 @@
   (setf (aref (arena (playfield world)) (first coords) (second coords))
         actors))
 
-(defun place-actor (world kind coords)
-  "Place a new actor of KIND at COORDS."
-  (push (make-instance 'actor :kind kind :coords coords
-                              :location (mapcar #'float coords))
-        (get-actors world coords)))
+(defun find-actor (world id)
+  "Return the actor with ID or nil."
+  (gethash id (actors world)))
+
+(defun place-actor (world owner kind coords)
+  "Place a new actor of KIND at COORDS, belonging to the player OWNER. Return it."
+  (let ((actor (make-instance 'actor :id (incf (last-id world))
+                                     :owner owner
+                                     :kind kind
+                                     :coords coords
+                                     :location (mapcar #'float coords))))
+    (setf (gethash (id actor) (actors world)) actor)
+    (push actor (get-actors world coords))
+    actor))
 
 (defun move-actor (world actor coords)
   "Change the tile of ACTOR to COORDS and return true, or nil, if it can't enter it.
