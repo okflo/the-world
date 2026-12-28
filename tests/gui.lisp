@@ -115,8 +115,14 @@
     (click-tile view (tile-at world 0 0) nil)
     (is eq barracks (selected-building view))
     (click-tile view (tile-at world 1 0) nil)
-    (is equal (list farmer) (selected-actors view)
-        "The sawmill can't be given orders, so there is no choice")
+    (is equal (list sawmill farmer) (popup-entries view))
+    (is string= "Sawmill (wood)" (entry-text view sawmill))
+    (click-popup view sawmill nil)
+    (is eq sawmill (selected-building view))
+    (is equal '() (actions view) "There is nothing to do for now")
+    (click-tile view (tile-at world 1 0) nil)
+    (click-popup view farmer nil)
+    (is equal (list farmer) (selected-actors view))
     (false (selected-building view))
     (click-tile view (tile-at world 0 0) t)
     (is equal (list farmer) (selected-actors view)
@@ -621,3 +627,19 @@
     (is equal '(0 0) (area 0 0))
     (is equal '(256 768) (area 1 3))
     (is equal (area 1 3) (area (+ 1 +ripple-tiles+) (+ 3 +ripple-tiles+)))))
+
+(define-test select-all-kinds-of-buildings
+  :parent gui
+  (loop for (kind) in +overlays+
+        do
+           (let* ((world (draw-world "."))
+                  (view (make-view world))
+                  (tile (tile-at world 0 0))
+                  (building (finished-building world (anna world) kind 0 0)))
+             (click-tile view tile nil)
+             (is eq building (selected-building view) "~A, nobody is there" kind)
+             (place-actor world (anna world) :farmer '(0 0))
+             (click-tile view tile nil)
+             (true (member building (popup-entries view))
+                   "~A with a farmer" kind)
+             (true (stringp (entry-text view building))))))

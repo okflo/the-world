@@ -689,19 +689,15 @@ In this case, they are deselected, if all of them already were selected."
 
 (defun tile-entries (view tile)
   "Return a list of everything on TILE to list in the popup.
-These are its standing actors, the oldest first, and an own building, if it can
-be given orders or nobody is there. The first one is :ALL, if there are several
-own actors."
+These are its standing actors, the oldest first, and an own building, if it is
+finished. The first one is :ALL, if there are several own actors."
   (let* ((actors (reverse (standing-actors (world view) (coords tile))))
          (building (overlay tile)))
     (append (when (> (count-if (lambda (actor) (own-p view actor)) actors) 1)
               '(:all))
             (when (and building
                        (own-p view building)
-                       (finished-p building)
-                       (or (null actors)
-                           (trainable-kinds building)
-                           (choosable-products building)))
+                       (finished-p building))
               (list building))
             actors)))
 
@@ -1972,7 +1968,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
              (cond
                ((queue entry) "training")
                ((exhausted-p (world view) entry) "exhausted")
-               ((choosable-products entry)
+               ((harvestable-kinds entry)
                 (string-downcase
                  (current-product (owner entry)
                                   (building-tile (world view) entry))))
