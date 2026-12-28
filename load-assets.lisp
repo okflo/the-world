@@ -72,12 +72,79 @@ are COLORS, the keys are lists of kind and color (nil for the original one)."
                (raylib:unload-image img)))
     (raylib:unload-image sheet)))
 
+;;; Water ripples: a shader (a small program for the graphics card) moves each
+;;; pixel of its texture a bit by a sum of waves.
+
+(defparameter +rippling-kinds+ '(:water :seamonster)
+  "The kinds of tiles, that ripple.")
+(defparameter +ripple-tiles+ 8
+  "The ripples are repeated after that many tiles in each direction.")
+(defparameter +ripples+
+  '((0 5 16 3 3.1)
+    (0 3 -11 5 4.3)
+    (7 0 3 9 5.7)
+    (3 1 -5 14 3.7))
+  "List of waves, that are added. Each consists of
+- how far it moves the picture to the right and down in pixels of the texture,
+- how many waves there are in +RIPPLE-TILES+ tiles to the right and down, these
+  have to be integers, otherwise there would be visible edges,
+- the seconds for one wave to pass.
+Without any wave, the water stands still. The window has to be opened again to see
+changes.")
+
+(defparameter +ripple-shader+ nil
+  "The loaded shader or nil.")
+(defparameter +ripple-time+ nil
+  "Location of the variable of the shader for the time.")
+
+(defun ripple-source (&optional (ripples +ripples+))
+  "Return the source code of the shader for RIPPLES."
+  (format nil "#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform float time;
+out vec4 finalColor;
+void main()
+{
+    vec2 place = fragTexCoord; // in tiles
+    vec2 shift = vec2(0.0);
+~:{    shift += vec2(~,3F, ~,3F) * sin(6.2831853 * (dot(place, vec2(~,3F, ~,3F)) / ~,3F - time / ~,3F));
+~}    finalColor = texture(texture0, place + shift / vec2(textureSize(texture0, 0))) * fragColor;
+}
+"
+          (loop for (right down waves-right waves-down seconds) in ripples
+                collect (list right down waves-right waves-down
+                              +ripple-tiles+ seconds))))
+
+(defun load-ripples ()
+  "Load the shader and prepare the textures for it."
+  (setf +ripple-shader+ (raylib:load-shader-from-memory (cffi:null-pointer) ; the default one
+                                                         (ripple-source))
+        +ripple-time+ (raylib:get-shader-location +ripple-shader+ "time"))
+  (dolist (kind +rippling-kinds+)
+    (let ((texture (gethash kind +tile-textures+)))
+      ;; it is moved by parts of pixels and beyond its edges
+      (raylib:set-texture-filter texture 1) ; bilinear
+      (raylib:set-texture-wrap texture :texture-wrap-repeat))))
+
+(defun unload-ripples ()
+  (raylib:unload-shader +ripple-shader+)
+  (setf +ripple-shader+ nil))
+
+(defun set-ripple-time (seconds)
+  (cffi:with-foreign-object (value :float)
+    (setf (cffi:mem-ref value :float) (float seconds 1.0))
+    (raylib:set-shader-value +ripple-shader+ +ripple-time+ value
+                             :shader-uniform-float)))
+
 (defun load-sheets ()
   "Load all textures. The window has to be open."
   (load-sheet +tile-textures+ +tiles+ "tileset.png" 256)
   (load-sheet +actor-textures+ +actors+ "actors_sheet.png" 160 +player-colors+)
   (load-sheet +overlay-textures+ +overlays+ "overlays_sheet.png" 256
               +player-colors+)
+  (load-ripples)
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
@@ -87,6 +154,7 @@ are COLORS, the keys are lists of kind and color (nil for the original one)."
   (clrhash textures))
 
 (defun unload-sheets ()
+  (unload-ripples)
   (unload-sheet +tile-textures+)
   (unload-sheet +actor-textures+)
   (unload-sheet +overlay-textures+)

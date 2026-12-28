@@ -603,3 +603,21 @@
   :parent gui
   (is equal '((2 -1 3)) (mirrored-curl '((1 -2 3))))
   (is equal +gold-curl+ (mirrored-curl (mirrored-curl +gold-curl+))))
+
+(define-test ripples
+  :parent gui
+  (loop for (nil nil waves-right waves-down seconds) in +ripples+
+        do
+           (true (and (integerp waves-right) (integerp waves-down))
+                 "Otherwise there are edges between the tiles")
+           (true (plusp seconds)))
+  (true (subsetp +rippling-kinds+ (mapcar #'first +tiles+)))
+  (true (search "shift += vec2(1.000, 2.000) * sin(6.2831853 * (dot(place, vec2(-3.000, 4.000)) / 8.000 - time / 5.000));"
+                (ripple-source '((1 2 -3 4 5)))))
+  (false (search "+=" (ripple-source '())) "The water stands still")
+  (flet ((area (x y)
+           (multiple-value-list
+            (ripple-source-area (make-tile :water (list x y) nil)))))
+    (is equal '(0 0) (area 0 0))
+    (is equal '(256 768) (area 1 3))
+    (is equal (area 1 3) (area (+ 1 +ripple-tiles+) (+ 3 +ripple-tiles+)))))

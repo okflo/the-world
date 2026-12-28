@@ -12,7 +12,8 @@ exception: farms, they regenerate grain.
 ** DONE replace the orange dot
 CLOSED: [2026-12-28 Mon]
 replace the orange dot for found gold with the symbol of aurum.
-** TODO animate the water
+** DONE animate the water
+CLOSED: [2026-12-28 Mon]
 animate the water, give it smooth rippeling effects.
 
 
@@ -25,3 +26,7 @@ sending a farmer to an tile without a building, her can harvest,
 CLOSED: [2026-12-28 Mon]
 similar to farms, mines have also to be selectable. Then one has the
 option to select whether gold or stones are farmed, as applicable.
+** TODO sawmill not selectable
+The sawmill is not selectable. Even, as the sawmill has no further
+action for now, for similarity, it should be selectable, like farm and
+mine. chack for other buildings, if they have the same bug.

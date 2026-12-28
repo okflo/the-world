@@ -175,10 +175,39 @@ The bar is red, if nobody is working on it. An exhausted building is dark."
      (raylib:draw-rectangle-lines (+ x 28) (+ y 226) 200 16 :black)))
   (draw-life building (+ x 64) (+ y 4) 128))
 
+(defun rippling-p (tile)
+  (member (kind tile) +rippling-kinds+))
+
+(defun ripple-source-area (tile)
+  "Return x and y of the part of the endlessly repeated texture to draw at TILE.
+So the waves pass from one tile to the next without an edge."
+  (destructuring-bind (x y) (coords tile)
+    (values (* +tile-width+ (mod x +ripple-tiles+))
+            (* +tile-height+ (mod y +ripple-tiles+)))))
+
+(defun draw-water (tiles)
+  "Draw those of TILES, that ripple."
+  (set-ripple-time (raylib:get-time))
+  (raylib:with-shader-mode (+ripple-shader+)
+    (loop for tile in (remove-if-not #'rippling-p tiles)
+          for (x y) = (coords tile)
+          do
+             (multiple-value-bind (source-x source-y) (ripple-source-area tile)
+               (flet ((area (x y)
+                        (raylib:make-rectangle :x x :y y
+                                               :width +tile-width+
+                                               :height +tile-height+)))
+                 (raylib:draw-texture-pro
+                  (texture-of tile) (area source-x source-y)
+                  (area (* x +tile-width+) (* y +tile-height+))
+                  (vec 0 0) 0.0 :white))))))
+
 (defun repaint-tile (view tile)
+  "Draw TILE and its building. Water is already there, see DRAW-WATER."
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
-    (raylib:draw-texture (texture-of tile) x y :white)
+    (unless (rippling-p tile)
+      (raylib:draw-texture (texture-of tile) x y :white))
     (when (overlay tile)
       (draw-building view (overlay tile) x y))))
 
@@ -2017,6 +2046,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (raylib:with-drawing
     (raylib:clear-background :lightgray)
     (raylib:with-mode-2d ((camera view))
+      (draw-water (tiles-currently-visible view))
       (loop for i in (tiles-currently-visible view)
             do
                (repaint-tile view i)

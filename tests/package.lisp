@@ -55,7 +55,8 @@
                 #:jump #:jump-height #:+jump-seconds+ #:drawn-location
                 #:actor-center
                 #:dashes #:path-points #:path-parts #:path-targets
-                #:tile-symbols #:gold-found-p #:+gold-curl+ #:mirrored-curl
+                #:tile-symbols #:+ripples+ #:+ripple-tiles+ #:+rippling-kinds+ #:ripple-source
+                #:ripple-source-area #:gold-found-p #:+gold-curl+ #:mirrored-curl
                 #:order-search #:area-start #:target-texts
                 #:actions #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
