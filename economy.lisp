@@ -9,22 +9,46 @@
 ;;; :harvest - move resources from the tile to the player, until there is nothing
 ;;; left. It is only possible in a suitable building.
 
-(defun harvest-rates (player tile)
-  "Return a plist of the resources, PLAYER can harvest at TILE."
+(defun harvestable-kinds (building)
+  "Return the kinds of resources, that can be harvested in BUILDING."
+  (loop for (resource) on (kind-property +overlays+ (kind building) :harvests)
+          by #'cddr
+        collect resource))
+
+(defun product-problem (player tile resource)
+  "Return, why PLAYER can't harvest RESOURCE in the building on TILE, or nil.
+It is one of :impossible, :unknown (hidden resources have to be found before) and
+:empty."
   (let ((building (overlay tile)))
-    (when (and building
-               (eq (owner building) player)
-               (finished-p building))
-      (loop with growing = (kind-property +overlays+ (kind building) :grows)
-            for (resource rate) on (kind-property +overlays+ (kind building)
-                                                  :harvests)
-              by #'cddr
-            for amount = (known-resource player tile resource)
-            ;; hidden resources have to be found before
-            when (and amount
-                      (or (plusp amount) (getf growing resource)))
-              collect resource
-              and collect rate))))
+    (if (and building
+             (eq (owner building) player)
+             (finished-p building)
+             (member resource (harvestable-kinds building)))
+        (let ((amount (known-resource player tile resource)))
+          (cond
+            ((null amount) :unknown)
+            ((plusp amount) nil)
+            ((getf (kind-property +overlays+ (kind building) :grows) resource)
+             nil)
+            (t :empty)))
+        :impossible)))
+
+(defun current-product (player tile)
+  "Return the resource, PLAYER harvests in the building on TILE, or nil.
+It is the chosen one. If there is nothing left of it, it is the first other one."
+  (let ((building (overlay tile)))
+    (when building
+      (find-if-not (lambda (resource) (product-problem player tile resource))
+                   (cons (product building) (harvestable-kinds building))))))
+
+(defun harvest-rates (player tile)
+  "Return a plist of the resources, PLAYER harvests at TILE.
+It is only one, see CURRENT-PRODUCT."
+  (let ((resource (current-product player tile)))
+    (when resource
+      (list resource
+            (getf (kind-property +overlays+ (kind (overlay tile)) :harvests)
+                  resource)))))
 
 (defmethod task-possible-p (world player (name (eql :harvest)) coords
                             &rest arguments)
@@ -58,6 +82,15 @@
   "Return true, if BUILDING is unfinished and nobody is working on it."
   (and (not (finished-p building))
        (null (workers world building))))
+
+(defun exhausted-p (world building)
+  "Return true, if BUILDING is for harvesting, but there is nothing left to do so.
+Only what its owner knows counts: an exhausted mine is useful again, after gold has
+been found there. Where resources grow, a building never is exhausted."
+  (and (finished-p building)
+       (kind-property +overlays+ (kind building) :harvests)
+       (null (harvest-rates (owner building)
+                            (get-tile (playfield world) (coords building))))))
 
 ;;; Growing
 

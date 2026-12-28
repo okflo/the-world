@@ -62,7 +62,8 @@
 :SECONDS  time one actor needs to build it.
 :GROUND   list of the kinds of tiles, it can be built on.
 :TRAINS   list of the kinds of actors, that can be trained there.
-:HARVESTS what each actor working there harvests per minute.
+:HARVESTS what each actor working there harvests per minute. If there are several
+          resources, it is one at a time: the chosen one, else the first one left.
 :GROWS    how much the resources of the tile grow per minute.
 :LIFE     damage, it endures, until it is destroyed.")
 
@@ -85,7 +86,10 @@
    (queue :initform nil :accessor queue
           :documentation "List of the kinds of actors to train, the current one first.")
    (training-seconds :initform 0 :accessor training-seconds
-                     :documentation "Time still needed for the first of QUEUE."))
+                     :documentation "Time still needed for the first of QUEUE.")
+   (product :initform nil :accessor product
+            :documentation "The resource, the owner has chosen to harvest here, or
+nil, see CURRENT-PRODUCT."))
   (:documentation "Something built on a tile, its kind is one of +OVERLAYS+."))
 
 (defun finished-p (building)

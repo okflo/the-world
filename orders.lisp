@@ -91,6 +91,14 @@ of their attacks. For a healing spell, TARGET is an own actor."
         (train-actor building kind)
         t))))
 
+(defmethod perform-order (world player (name (eql :produce)) &rest arguments)
+  "(:produce coords resource) Harvest RESOURCE in the own building at COORDS."
+  (destructuring-bind (coords resource) arguments
+    (let ((tile (get-tile (playfield world) coords)))
+      (when (and tile (not (product-problem player tile resource)))
+        (setf (product (overlay tile)) resource)
+        t))))
+
 ;;; The following orders are for trying things out. They have to be restricted,
 ;;; as soon as there are real opponents.
 

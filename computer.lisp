@@ -129,19 +129,41 @@ VALUE is a function of a tile, returning a positive number or nil."
               0)
           1)))
 
+(defun planned-buildings (world player)
+  "Return +COMPUTER-PLAN+ with the building of PLAYER or nil added to each entry."
+  (let ((buildings (player-buildings world player)))
+    (flet ((other-uses (building)
+             (count-if (lambda (resource) (useful-p world building resource))
+                       (harvestable-kinds building))))
+      (loop for (kind resource) in +computer-plan+
+            ;; keep the ones with several resources for the others
+            for building = (first
+                            (sort (remove-if-not
+                                   (lambda (building)
+                                     (and (eq (kind building) kind)
+                                          (useful-p world building resource)))
+                                   buildings)
+                                  #'< :key #'other-uses))
+            collect (list kind resource building)
+            do
+               (setf buildings (remove building buildings))))))
+
 (defun missing-buildings (world player)
   "Return the part of +COMPUTER-PLAN+, that PLAYER doesn't have."
-  (let ((buildings (player-buildings world player)))
-    (loop for (kind resource) in +computer-plan+
-          for building = (find-if (lambda (building)
-                                    (and (eq (kind building) kind)
-                                         (useful-p world building resource)))
-                                  buildings)
-          if building
-            do
-               (setf buildings (remove building buildings))
-          else
-            collect (list kind resource))))
+  (loop for (kind resource building) in (planned-buildings world player)
+        unless building
+          collect (list kind resource)))
+
+(defun think-of-producing (world computer)
+  "Return the orders for buildings to harvest the resource, they are planned for."
+  (let ((player (player computer)))
+    (loop for (nil resource building) in (planned-buildings world player)
+          for tile = (when (and building resource)
+                       (building-tile world building))
+          when (and tile
+                    (not (eq resource (current-product player tile)))
+                    (not (product-problem player tile resource)))
+            collect (list :produce (coords building) resource))))
 
 (defun find-site (computer kind resource)
   "Return the best tile to build a building of KIND for RESOURCE or nil."
@@ -239,8 +261,8 @@ There has to be space for one more of FARMERS, otherwise return nil."
            (remove-if-not
             (lambda (building)
               (and (finished-p building)
-                   (getf (kind-property +overlays+ (kind building) :harvests)
-                         resource)
+                   (eq resource (current-product (player computer)
+                                                 (building-tile world building)))
                    (useful-p world building resource)
                    (< (length (farmers-with-task farmers :harvest
                                                  (coords building)))
@@ -389,6 +411,7 @@ farmers, the next one follows, when it thinks again."
       (add (think-of-searching world computer farmers free))
       (add (think-of-harvesting world computer actors farmers free)))
     (append (reverse orders)
+            (think-of-producing world computer)
             (remove nil (list (think-of-attacking world computer actors)
                               (think-of-training world computer actors
                                                  farmers))))))

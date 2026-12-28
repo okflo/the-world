@@ -198,3 +198,17 @@ Wood and gold are enough for a long game."
         (is = (id miner)
             (third (think-of-attacking world computer (player-actors world bert)))
             "It is enough to stand beside him")))))
+
+(define-test computer-mines
+  :parent computer
+  (multiple-value-bind (world computer) (draw-computer-world)
+    (let ((player (bert world)))
+      (finished-building world player :mine 6 4)
+      ;; there is stone and gold, and it is the newer one
+      (finished-building world player :mine 8 6)
+      (false (think-of-producing world computer) "It doesn't know about the gold")
+      (setf (gethash '(8 6) (searched player)) t)
+      (is equal '((:produce (8 6) :gold)) (think-of-producing world computer))
+      (order world player :produce '(8 6) :gold)
+      (false (think-of-producing world computer))
+      (is eq :stone (current-product player (tile-at world 6 4))))))

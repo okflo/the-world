@@ -4,13 +4,24 @@
 CLOSED: [2026-12-28 Mon]
 make it, that a target area can be selected, the farmers searches one
 tile after another in this area.
-** TODO buildings running out for tile-resources
+** DONE buildings running out for tile-resources
+CLOSED: [2026-12-28 Mon]
 buildings that run out of the resources should have an indicator, that
 they are obsolete, because no resources are available from the tile.
 exception: farms, they regenerate grain.
+** DONE replace the orange dot
+CLOSED: [2026-12-28 Mon]
+replace the orange dot for found gold with the symbol of aurum.
+** TODO animate the water
+animate the water, give it smooth rippeling effects.
+
 
 * bugs
 ** DONE farmer at plain tile
 CLOSED: [2026-12-28 Mon]
 sending a farmer to an tile without a building, her can harvest,
   this shouldn't happen.
+** DONE mines can't farm gold
+CLOSED: [2026-12-28 Mon]
+similar to farms, mines have also to be selectable. Then one has the
+option to select whether gold or stones are farmed, as applicable.

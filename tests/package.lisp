@@ -31,9 +31,9 @@
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
                 #:+tasks+ #:buildable-kinds #:build-problem #:known-resource
-                #:searched-p #:area-coords #:searchable-coords
+                #:searched-p #:searched #:area-coords #:searchable-coords
                 ;; economy
-                #:harvest-rates #:workers #:paused-p
+                #:harvest-rates #:product #:product-problem #:current-product #:workers #:paused-p #:exhausted-p
                 ;; attacks
                 #:+attacks+ #:+alert-distance+ #:+healing-rate+ #:+shot-rest+
                 #:attack-property #:attacks #:warrior-p #:life #:max-life
@@ -44,7 +44,7 @@
                 ;; computer
                 #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
                 #:add-computer #:think #:land #:player-actors #:player-buildings
-                #:missing-buildings #:warriors
+                #:missing-buildings #:think-of-producing #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
@@ -55,9 +55,9 @@
                 #:jump #:jump-height #:+jump-seconds+ #:drawn-location
                 #:actor-center
                 #:dashes #:path-points #:path-parts #:path-targets
-                #:tile-symbols
+                #:tile-symbols #:gold-found-p #:+gold-curl+ #:mirrored-curl
                 #:order-search #:area-start #:target-texts
-                #:actions #:attack-target #:send-to-tile #:forget-dead
+                #:actions #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text))

@@ -144,12 +144,25 @@ It is attached to the right side of the menu."
       (- 1 (/ (seconds-left building)
               (kind-property +overlays+ (kind building) :seconds)))))
 
+(defparameter +exhausted-tint+ '(150 150 150 255)
+  "Color (red, green, blue, alpha) to darken buildings with nothing left to harvest.")
+
+(defun seen-exhausted-p (world building player)
+  "Return true, if BUILDING is exhausted and PLAYER may know it.
+For others it isn't shown, as it would tell, if the owner has found gold."
+  (and (eq (owner building) player)
+       (exhausted-p world building)))
+
 (defun draw-building (view building x y)
   "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished.
-The bar is red, if nobody is working on it."
+The bar is red, if nobody is working on it. An exhausted building is dark."
   (cond
     ((finished-p building)
-     (raylib:draw-texture (texture-of building) x y :white))
+     (raylib:draw-texture (texture-of building) x y
+                          (if (seen-exhausted-p (world view) building
+                                                (player view))
+                              (apply #'raylib:make-rgba +exhausted-tint+)
+                              :white)))
     (t
      (raylib:draw-texture (texture-of building) x y
                           (raylib:make-rgba 255 255 255 110))
@@ -169,14 +182,81 @@ The bar is red, if nobody is working on it."
     (when (overlay tile)
       (draw-building view (overlay tile) x y))))
 
+(defparameter +gold-curl+
+  '((0.39 -0.39 0.11) (0.49 -0.52 0.10) (0.53 -0.67 0.09) (0.51 -0.82 0.08)
+    (0.43 -0.94 0.07) (0.31 -1.01 0.07) (0.18 -1.00 0.06) (0.08 -0.92 0.06)
+    (0.06 -0.80 0.06) (0.14 -0.76 0.11))
+  "The left one of the two curls of the alchemists' symbol for gold, from the ring
+to its end: x, y and half of the thickness. The center of the ring is at 0, 0, and
+the whole symbol is 2 wide and high.")
+(defparameter +gold-spike+ '((0.40 -0.74) (0.74 -0.40) (1.39 -1.42))
+  "The corners of the spike of the symbol, counterclockwise.")
+(defparameter +gold-ring+ '(0.58 0.41 0.16)
+  "Radius of the ring of the symbol, of the gold in it and of the dot.")
+(defparameter +gold-mark-size+ 80
+  "Width and height of the symbol on the map.")
+(defparameter +gold-mark-pixels+ 30
+  "The symbol doesn't get smaller than this at the screen.")
+
+(defun gold-found-p (view tile)
+  "Return true, if the player has found gold on TILE and there is some left."
+  (plusp (or (known-resource (player view) tile :gold) 0)))
+
+(defun mirrored-curl (curl)
+  "Return CURL mirrored at the axis of the symbol, that leads to the upper right."
+  (loop for (x y radius) in curl
+        collect (list (- y) (- x) radius)))
+
+(defun draw-gold-symbol (x y size)
+  "Draw the alchemists' symbol for gold in the square at X, Y, being SIZE wide.
+It has a white edge, to be visible on every ground."
+  (let* ((scale (/ size 2.0))
+         (ring (first +gold-ring+))
+         (center-x (+ x (* scale ring)))
+         (center-y (+ y (* scale (- 2 ring)))))
+    (labels ((place (px py)
+               (vec (+ center-x (* scale px)) (+ center-y (* scale py))))
+             (disc (px py radius color)
+               (raylib:draw-circle-v (place px py) (* scale radius) color))
+             (curl (points edge color)
+               (loop for ((x1 y1 r1) (x2 y2 r2)) on points
+                     do
+                        (disc x1 y1 (+ r1 edge) color)
+                        (when x2
+                          (raylib:draw-line-ex (place x1 y1) (place x2 y2)
+                                               (* scale (+ r1 r2 (* 2 edge)))
+                                               color))))
+             (outline (edge color)
+               (disc 0 0 (+ ring edge) color)
+               (curl +gold-curl+ edge color)
+               (curl (mirrored-curl +gold-curl+) edge color)
+               ;; the spike and its root between the curls
+               (raylib:draw-line-ex (place 0.35 -0.35) (place 0.58 -0.58)
+                                    (* scale (+ 0.3 (* 2 edge))) color)
+               (destructuring-bind (a b c) +gold-spike+
+                 (raylib:draw-triangle (apply #'place a) (apply #'place b)
+                                       (apply #'place c) color)
+                 (when (plusp edge)
+                   (loop for (from to) in (list (list a c) (list b c))
+                         do
+                            (raylib:draw-line-ex (apply #'place from)
+                                                 (apply #'place to)
+                                                 (* scale 2 edge) color))))))
+      (outline 0.07 :white)
+      (outline 0 :black)
+      (disc 0 0 (second +gold-ring+) :gold)
+      (disc 0 0 (third +gold-ring+) :black))))
+
 (defun draw-known-gold (view tile)
-  "Mark TILE, if the player has found gold there."
-  (when (and (searched-p (player view) (coords tile))
-             (plusp (resource tile :gold)))
-    (let ((x (+ (* (first (coords tile)) +tile-width+) 26))
-          (y (+ (* (second (coords tile)) +tile-height+) 26)))
-      (raylib:draw-circle x y 18.0 :black)
-      (raylib:draw-circle x y 15.0 :gold))))
+  "Mark TILE at its upper left corner, if the player has found gold there."
+  (when (gold-found-p view tile)
+    (draw-gold-symbol (+ (* (first (coords tile)) +tile-width+) 6)
+                      ;; below the bar with the life of a building
+                      (+ (* (second (coords tile)) +tile-height+) 20)
+                      (min (* 3/4 +tile-width+)
+                           (max +gold-mark-size+
+                                (/ +gold-mark-pixels+
+                                   (raylib:camera2d-zoom (camera view))))))))
 
 (defun tile-under-pointer (view)
   "Returns the tile-object, that is currently under the mouse-pointer."
@@ -348,12 +428,21 @@ For :ATTACK they need to have any attack or the given one."
                              append (attacks actor))
                      :from-end t))
 
+(defun choosable-products (building)
+  "Return the resources to choose from in BUILDING, if there are several."
+  (let ((resources (harvestable-kinds building)))
+    (when (rest resources)
+      resources)))
+
 (defun actions (view)
   "Return the actions to show as buttons for the selected actors or building.
 An action is a list of its name and arguments."
   (append (when (selected-building view)
             (loop for kind in (trainable-kinds (selected-building view))
                   collect (list :train kind)))
+          (when (selected-building view)
+            (loop for resource in (choosable-products (selected-building view))
+                  collect (list :produce resource)))
           (when (able-actors view :attack)
             (list '(:attack)))
           (loop for attack in (choosable-attacks view)
@@ -368,7 +457,7 @@ An action is a list of its name and arguments."
 
 (defun button-height (action)
   (ecase (first action)
-    ((:search :harvest :attack) 30)
+    ((:search :harvest :attack :produce) 30)
     ;; with an image and the cost below
     ((:build :train) 74)))
 
@@ -581,7 +670,9 @@ own actors."
             (when (and building
                        (own-p view building)
                        (finished-p building)
-                       (or (null actors) (trainable-kinds building)))
+                       (or (null actors)
+                           (trainable-kinds building)
+                           (choosable-products building)))
               (list building))
             actors)))
 
@@ -790,8 +881,11 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
       action)))
 
 (defun click-action (view action)
-  "Choose ACTION, a second click cancels it. Training starts immediately."
+  "Choose ACTION, a second click cancels it. Orders for buildings are given
+immediately."
   (cond
+    ((eq (first action) :produce)
+     (give-order view :produce (coords (selected-building view)) (second action)))
     ((eq (first action) :train)
      (give-order view :train (coords (selected-building view)) (second action)))
     (t
@@ -1271,11 +1365,18 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.17 (-0.6 -0.6) (0.45 0.45))
      (0.17 (0.6 -0.6) (-0.45 0.45))
      (0.17 (0.15 0.6) (0.6 0.15))
-     (0.17 (-0.15 0.6) (-0.6 0.15))))
+     (0.17 (-0.15 0.6) (-0.6 0.15)))
+    (:exhausted
+     (0.17 (0.0 -0.5) (0.35 -0.35) (0.5 0.0) (0.35 0.35) (0.0 0.5)
+      (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
+     (0.17 (-0.6 0.6) (0.6 -0.6))))
   "Kind of task -> the lines of its symbol: magnifier, hammer and pitchfork, and
-:TRAIN for buildings: somebody doing exercises, and :FIGHT: crossed swords.
+:TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
+:EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 A line is a list of its thickness and its points. The symbol reaches from -1 to 1
 in both directions.")
+(defparameter +still-symbols+ '(:exhausted)
+  "The symbols, that don't swing, as nobody is working.")
 (defparameter +symbol-radius+ 38
   "Size of the symbols on the map.")
 (defparameter +symbol-pixels+ 19
@@ -1283,10 +1384,12 @@ in both directions.")
 
 (defun draw-task-symbol (name x y radius color)
   "Draw the symbol of the task NAME with its center at X, Y in a ring of COLOR.
-It swings, as somebody is working."
+It swings, as somebody is working, unless it is one of +STILL-SYMBOLS+."
   (raylib:draw-circle-v (vec x y) (float radius 1.0) color)
   (raylib:draw-circle-v (vec x y) (* radius 0.86) :white)
-  (let* ((angle (* 0.35 (sin (* 6 (raylib:get-time)))))
+  (let* ((angle (if (member name +still-symbols+)
+                    0
+                    (* 0.35 (sin (* 6 (raylib:get-time))))))
          (size radius))
     (flet ((place (point)
              (destructuring-bind (px py) point
@@ -1305,9 +1408,13 @@ It swings, as somebody is working."
 
 (defun tile-symbols (view tile)
   "Return a list of the symbols to show at TILE: the name and the player.
-There is one for each task and player and one, if its building is training."
+There is one for each task and player and one, if its building is training or
+exhausted."
   (let ((building (overlay tile)))
-    (append (when (and building (queue building))
+    (append (when (and building
+                       (seen-exhausted-p (world view) building (player view)))
+              (list (list :exhausted (owner building))))
+            (when (and building (queue building))
               (list (list :train (owner building))))
             (remove-duplicates
              (loop for actor in (get-actors (world view) (coords tile))
@@ -1319,7 +1426,7 @@ There is one for each task and player and one, if its building is training."
 
 (defun draw-tasks (view)
   "Draw symbols in the upper right corner of the tiles, where somebody is working
-or trained."
+or trained or where a building is exhausted."
   (let ((radius (min (/ +tile-width+ 4)
                      (max +symbol-radius+
                           (/ +symbol-pixels+
@@ -1526,7 +1633,7 @@ A building to build is already shown palely."
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
-  "Return, what ACTOR is harvesting, f.e. \"harvesting stone, gold\"."
+  "Return, what ACTOR is harvesting, f.e. \"harvesting stone\"."
   (format nil "~A~@[ ~{~(~A~)~^, ~}~]"
           (cdr (assoc :harvest +activities+))
           (loop for (resource) on (harvest-rates (owner actor)
@@ -1561,13 +1668,15 @@ Its image shows the kind anyway."
         text
         (string-upcase (activity-text world actor) :end 1))))
 
-(defun building-text (world building)
-  "Return the kind of BUILDING and its state, f.e. \"Sawmill 65% paused\"."
-  (format nil "~A~:[ ~D%~:[~; paused~]~;~]"
+(defun building-text (world building &optional (player (owner building)))
+  "Return the kind of BUILDING and its state, as PLAYER may know it.
+F.e. \"Sawmill 65% paused\" or \"Sawmill exhausted\"."
+  (format nil "~A~:[ ~D%~:[~; paused~]~;~*~*~:[~; exhausted~]~]"
           (kind-name (kind building))
           (finished-p building)
           (floor (* 100 (building-progress building)))
-          (paused-p world building)))
+          (paused-p world building)
+          (seen-exhausted-p world building player)))
 
 (defun draw-actors-menu (view)
   "Draw the unfolded actors-menu to the right of the menu."
@@ -1689,7 +1798,8 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                              (- width (* 2 +menu-padding+)) 1 :darkgray)
       (if building
           (draw-row (texture-of building) +tile-width+
-                    (building-text (world view) building) inner-x building-y)
+                    (building-text (world view) building (player view))
+                    inner-x building-y)
           (draw-row-info "No building" inner-x building-y))
       (if actors
           (draw-actor-groups actors inner-x actors-y)
@@ -1711,10 +1821,35 @@ If there is a PROBLEM, it is shown as not possible."
   (raylib:draw-text info (+ x 8) (+ y 50) +menu-font-size+
                     (if problem :maroon :darkgray)))
 
+(defun active-action-p (view action)
+  "Return true, if the target of ACTION is selected now, or if it is the resource,
+that is harvested in the selected building."
+  (if (eq (first action) :produce)
+      (eq (second action)
+          (current-product (player view)
+                           (building-tile (world view) (selected-building view))))
+      (equal action (current-action view))))
+
+(defun product-text (view resource)
+  "Return the text to choose RESOURCE in the selected building and as second value,
+if there is a problem, f.e. \"Gold: not found yet\"."
+  (let ((problem (product-problem (player view)
+                                  (building-tile (world view)
+                                                 (selected-building view))
+                                  resource)))
+    (values (if problem
+                (format nil "~A: ~A" (kind-name resource)
+                        (ecase problem
+                          (:unknown "not found yet")
+                          (:empty "nothing left")
+                          (:impossible "not possible")))
+                (format nil "Harvest ~(~A~)" (kind-name resource)))
+            problem)))
+
 (defun draw-button (view action x y width height)
-  "Draw the button for ACTION. It is yellow, while its target is selected."
+  "Draw the button for ACTION. It is yellow, if it is active."
   (raylib:draw-rectangle x y width height
-                         (if (equal action (current-action view))
+                         (if (active-action-p view action)
                              (raylib:make-rgba 255 190 0 200)
                              :lightgray))
   (raylib:draw-rectangle-lines x y width height :darkgray)
@@ -1723,6 +1858,10 @@ If there is a PROBLEM, it is shown as not possible."
       ((:search :harvest)
        (raylib:draw-text (if (eq name :search) "Search for gold" "Harvest")
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
+      (:produce
+       (multiple-value-bind (text problem) (product-text view kind)
+         (raylib:draw-text text (+ x 8) (+ y 5) +menu-font-size+
+                           (if problem :gray :black))))
       (:attack
        ;; single attacks belong to the button above
        (raylib:draw-text (if kind (kind-name kind) "Attack")
@@ -1751,7 +1890,8 @@ If there is a PROBLEM, it is shown as not possible."
   (let* ((building (selected-building view))
          (queue (queue building))
          (next-y (+ y +actor-row-height+)))
-    (draw-row (texture-of building) +tile-width+ (kind-name (kind building)) x y)
+    (draw-row (texture-of building) +tile-width+
+              (building-text (world view) building) x y)
     (if queue
         (draw-row (actor-texture (first queue) (owner building)) +actor-size+
                   (format nil "~A ~D s~[~:;  +~:*~D~]"
@@ -1799,8 +1939,15 @@ If there is a PROBLEM, it is shown as not possible."
                                         (coords (popup-tile view))))))
     (actor (actor-text (world view) entry))
     (building
-     (format nil "~A (~:[idle~;training~])" (kind-name (kind entry))
-             (queue entry)))))
+     (format nil "~A (~A)" (kind-name (kind entry))
+             (cond
+               ((queue entry) "training")
+               ((exhausted-p (world view) entry) "exhausted")
+               ((choosable-products entry)
+                (string-downcase
+                 (current-product (owner entry)
+                                  (building-tile (world view) entry))))
+               (t "idle"))))))
 
 (defun draw-popup (view)
   "Draw the popup with everything on its tile. Foreign actors are gray."
