@@ -11,22 +11,30 @@
 ;; The order has to be the same as in the sheet of the actors.
 (defparameter +actors+
   '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain))
-    (:elf        :seconds-per-tile 1.5 :terrain (:land))
-    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain))
-    (:swordsman  :seconds-per-tile 2.0 :terrain (:land))
-    (:farmer     :seconds-per-tile 2.5 :terrain (:land))
+    (:elf        :seconds-per-tile 1.5 :terrain (:land)
+                 :cost (:grain 40 :gold 20) :training-seconds 25)
+    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain)
+                 :cost (:grain 50) :training-seconds 20)
+    (:swordsman  :seconds-per-tile 2.0 :terrain (:land)
+                 :cost (:grain 40) :training-seconds 15)
+    (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain)
+                 :tasks (:search :build))
     (:paper-ship :seconds-per-tile 2.0 :terrain (:sea))
     (:swan       :seconds-per-tile 1.5 :terrain (:sea :meadow))
     (:goose      :seconds-per-tile 0.8 :terrain :any)
     (:colibri    :seconds-per-tile 0.6 :terrain :any)
     (:dragon     :seconds-per-tile 0.5 :terrain :any)
-    (:amazon     :seconds-per-tile 1.5 :terrain (:land))
+    (:amazon     :seconds-per-tile 1.5 :terrain (:land)
+                 :cost (:grain 40 :gold 10) :training-seconds 20)
     (:ship       :seconds-per-tile 1.0 :terrain (:sea)))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
 :TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor
                    is allowed to enter. :ANY is for flying actors: they may
-                   enter every tile and aren't slowed down by its :COST.")
+                   enter every tile and aren't slowed down by its :COST.
+:TASKS             list of names of +TASKS+, the actor is able to do.
+:COST              resources needed to train the actor in a building.
+:TRAINING-SECONDS  time needed for it.")
 
 (defclass actor (world-object)
   ((id :initarg :id :accessor id
@@ -34,13 +42,17 @@
    (owner :initform nil :initarg :owner :accessor owner
           :documentation "The player, who owns the actor, or nil.")
    (status :initform :idle :initarg :status :accessor status
-           :documentation "The status of an actor: :idle, :moving, :fighting.")
+           :documentation "The status of an actor: :idle, :moving, :working, :fighting.")
    (location :initarg :location :accessor location
              :documentation "Exact position x,y in tiles, see movement.lisp.")
    (previous-location :initarg :location :accessor previous-location
                       :documentation "LOCATION one step of time before.")
    (way :initform nil :accessor way
-        :documentation "List of the coords, the actor still has to pass.")))
+        :documentation "List of the coords, the actor still has to pass.")
+   (task :initform nil :accessor task
+         :documentation "List of name, coords and arguments, see tasks.lisp, or nil.")
+   (task-seconds :initform 0 :accessor task-seconds
+                 :documentation "Time still needed for the task.")))
 
 (defun actor-seconds-per-tile (actor)
   "Return the seconds ACTOR needs to move through a normal tile."

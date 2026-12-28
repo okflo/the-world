@@ -28,6 +28,9 @@
    (selected-tile :initform nil :accessor selected-tile
                   :documentation "The selected tile or nil.")
    (selected-actors :initform nil :accessor selected-actors)
+   (selected-building :initform nil :accessor selected-building
+                      :documentation "The selected building or nil. Either a building
+or actors are selected, but not both.")
    (actors-menu-open-p :initform nil :accessor actors-menu-open-p
                        :documentation "True, if the actors-menu is unfolded.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
@@ -70,12 +73,42 @@ It is attached to the right side of the menu."
    :rotation 0.0
    :zoom 0.5))
 
+(defun building-progress (building)
+  "Return, how much of BUILDING is built, from 0 to 1."
+  (if (finished-p building)
+      1
+      (- 1 (/ (seconds-left building)
+              (kind-property +overlays+ (kind building) :seconds)))))
+
+(defun draw-building (building x y)
+  "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished."
+  (cond
+    ((finished-p building)
+     (raylib:draw-texture (texture-of building) x y :white))
+    (t
+     (raylib:draw-texture (texture-of building) x y
+                          (raylib:make-rgba 255 255 255 110))
+     (raylib:draw-rectangle (+ x 28) (+ y 226) 200 16 :white)
+     (raylib:draw-rectangle (+ x 28) (+ y 226)
+                            (round (* 200 (building-progress building))) 16
+                            :darkgray)
+     (raylib:draw-rectangle-lines (+ x 28) (+ y 226) 200 16 :black))))
+
 (defun repaint-tile (tile)
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
     (raylib:draw-texture (texture-of tile) x y :white)
     (when (overlay tile)
-      (raylib:draw-texture (overlay-texture (overlay tile)) x y :white))))
+      (draw-building (overlay tile) x y))))
+
+(defun draw-known-gold (view tile)
+  "Mark TILE, if the player has found gold there."
+  (when (and (searched-p (player view) (coords tile))
+             (plusp (resource tile :gold)))
+    (let ((x (+ (* (first (coords tile)) +tile-width+) 224))
+          (y (+ (* (second (coords tile)) +tile-height+) 32)))
+      (raylib:draw-circle x y 18.0 :black)
+      (raylib:draw-circle x y 15.0 :gold))))
 
 (defun tile-under-pointer (view)
   "Returns the tile-object, that is currently under the mouse-pointer."
@@ -178,11 +211,38 @@ Moving actors may reach into the window from the tiles around."
   "The image of the tile is as high as the three lines of text beside it."
   (* 3 (menu-line-height)))
 
-(defun tile-box-actors-y ()
-  "Return y of the first actor in the box describing the selected tile."
+(defun resources-height ()
+  "Return the height of the table of resources, which has two columns."
+  (* (ceiling (length +resources+) 2) (menu-line-height)))
+
+(defun tile-box-resources-y ()
+  "Return y of the resources in the box describing the selected tile."
   (+ (nth-value 1 (tile-box-area))
      (tile-box-image-size)
-     (* 3 +menu-padding+)))
+     (* 2 +menu-padding+)))
+
+(defun player-box-area ()
+  "Return x, y, width and height of the box describing the player as values.
+It is at the lower end of the menu."
+  (multiple-value-bind (x y width height) (menu-area)
+    (let ((box-height (+ (menu-line-height)
+                         (resources-height)
+                         (* 2 +menu-padding+))))
+      (values (+ x +menu-padding+)
+              (- (+ y height) +menu-padding+ box-height)
+              (- width (* 2 +menu-padding+))
+              box-height))))
+
+(defun tile-box-building-y ()
+  "Return y of the row for the building in the box of the selected tile."
+  (+ (tile-box-resources-y)
+     (resources-height)
+     (* 2 +menu-padding+)))
+
+(defun tile-box-actors-y (view)
+  "Return y of the first actor in the box describing the selected tile."
+  (+ (tile-box-building-y)
+     (if (overlay (selected-tile view)) +actor-row-height+ 0)))
 
 (defun limit-rows (actors rows)
   "Return the ACTORS to show in at most ROWS rows and the number of the others.
@@ -202,20 +262,51 @@ If there is not enough space, the last row is left for this number."
   "Return the selected actors to show and the number of the others."
   (limit-rows (reverse (selected-actors view)) +selection-box-rows+))
 
+(defun able-actors (view task)
+  "Return the selected actors, that are able to do TASK."
+  (remove-if-not (lambda (actor) (able-p actor task)) (selected-actors view)))
+
+(defun actions (view)
+  "Return the actions to show as buttons for the selected actors or building.
+An action is a list of its name and arguments."
+  (append (when (selected-building view)
+            (loop for kind in (trainable-kinds (selected-building view))
+                  collect (list :train kind)))
+          (when (able-actors view :search)
+            (list '(:search)))
+          (when (able-actors view :build)
+            (loop for kind in (buildable-kinds)
+                  collect (list :build kind)))))
+
+(defun button-height (action)
+  (ecase (first action)
+    (:search 30)
+    ;; with an image and the cost below
+    ((:build :train) 74)))
+
+(defun buttons-height (view)
+  "Return the height of all buttons and the gaps above them."
+  (loop for action in (actions view)
+        sum (+ (button-height action) 6)))
+
 (defun selection-box-height (view)
-  "Return the height of the box showing the selected actors, 0 without any."
-  (if (selected-actors view)
-      (+ (multiple-value-call #'rows-height (selection-box-actors view))
+  "Return the height of the box showing the selected actors or building or 0."
+  (if (or (selected-actors view) (selected-building view))
+      (+ (if (selected-building view)
+             ;; the building and what it is doing
+             (* 2 +actor-row-height+)
+             (multiple-value-call #'rows-height (selection-box-actors view)))
+         (buttons-height view)
          (* 2 +menu-padding+))
       0))
 
 (defun tile-box-actors (view)
   "Return the standing actors to list for the selected tile, the oldest first.
 The second value is the number of actors, there is no space for."
-  (multiple-value-bind (x y width height) (menu-area)
-    (declare (ignore x width))
-    (let ((space (- (+ y height)
-                    (tile-box-actors-y)
+  (multiple-value-bind (player-box-x player-box-y) (player-box-area)
+    (declare (ignore player-box-x))
+    (let ((space (- player-box-y
+                    (tile-box-actors-y view)
                     (selection-box-height view)
                     (* 3 +menu-padding+))))
       (limit-rows (reverse (standing-actors (world view)
@@ -224,12 +315,12 @@ The second value is the number of actors, there is no space for."
 
 (defun tile-box-height (view)
   "Return the height of the box describing the selected tile."
-  (+ (- (tile-box-actors-y) (nth-value 1 (tile-box-area)))
+  (+ (- (tile-box-actors-y view) (nth-value 1 (tile-box-area)))
      (multiple-value-call #'rows-height (tile-box-actors view))
      +menu-padding+))
 
 (defun selection-box-area (view)
-  "Return x, y, width and height of the box showing the selected actors as values.
+  "Return x, y, width and height of the box showing the selection as values.
 It is below the box of the selected tile, if there is one."
   (multiple-value-bind (x y width) (tile-box-area)
     (values x
@@ -253,13 +344,36 @@ The first row is at X, Y."
     (multiple-value-bind (x y width) (tile-box-area)
       (declare (ignore y))
       (row-under-pointer (values (tile-box-actors view))
-                         x (tile-box-actors-y) width))))
+                         x (tile-box-actors-y view) width))))
 
 (defun selection-box-actor-under-pointer (view)
-  "Return the actor under the mouse-pointer in the box of selected actors or nil."
+  "Return the actor under the mouse-pointer in the box of the selection or nil."
   (multiple-value-bind (x y width) (selection-box-area view)
     (row-under-pointer (values (selection-box-actors view))
                        x (+ y +menu-padding+) width)))
+
+(defun map-buttons (function view)
+  "Call FUNCTION with action, x, y, width and height of each button.
+Return a list of the results."
+  (when (or (selected-actors view) (selected-building view))
+    (multiple-value-bind (x y width height) (selection-box-area view)
+      (loop with button-y = (- (+ y height) +menu-padding+ (buttons-height view))
+            for action in (actions view)
+            do
+               (incf button-y 6)
+            collect (funcall function action
+                             (+ x +menu-padding+) button-y
+                             (- width (* 2 +menu-padding+)) (button-height action))
+            do
+               (incf button-y (button-height action))))))
+
+(defun action-under-pointer (view)
+  "Return the action of the button under the mouse-pointer or nil."
+  (find-if #'identity
+           (map-buttons (lambda (action &rest area)
+                          (when (apply #'mouse-over-area-p area)
+                            action))
+                        view)))
 
 (defun drawn-location (view actor)
   "Return, where ACTOR is between the previous and the current step of time."
@@ -313,15 +427,32 @@ If there are several, it is the one, whose center is the closest."
 
 (defun toggle-actor-selection (view actor)
   (when (own-p view actor)
+    (setf (selected-building view) nil)
     (setf (selected-actors view)
           (if (member actor (selected-actors view))
               (remove actor (selected-actors view))
               (cons actor (selected-actors view))))))
 
+(defun mouse-over-building-row-p (view)
+  "Return true, if the mouse-pointer is over the building of the selected tile."
+  (when (and (selected-tile view) (overlay (selected-tile view)))
+    (multiple-value-bind (x y width) (tile-box-area)
+      (declare (ignore y))
+      (mouse-over-area-p x (tile-box-building-y) width +actor-row-height+))))
+
+(defun toggle-building-selection (view)
+  "Select or deselect the building of the selected tile, if it is an own one."
+  (let ((building (overlay (selected-tile view))))
+    (when (and (own-p view building) (finished-p building))
+      (setf (selected-actors view) nil)
+      (setf (selected-building view)
+            (if (eq building (selected-building view)) nil building)))))
+
 (defun select-tile (view tile)
-  "Select TILE (or nothing, if it is nil). Another tile deselects all actors."
+  "Select TILE (or nothing, if it is nil). Another tile deselects everything else."
   (unless (eq tile (selected-tile view))
-    (setf (selected-actors view) nil))
+    (setf (selected-actors view) nil
+          (selected-building view) nil))
   (setf (selected-tile view) tile))
 
 (defun handle-map-click (view)
@@ -336,7 +467,8 @@ If this actor is already selected, a second click selects the tile below."
        (setf (selected-actors view) nil)
        (select-tile view (tile-under-pointer view)))
       (t
-       (setf (selected-actors view) (list actor))))))
+       (setf (selected-building view) nil
+             (selected-actors view) (list actor))))))
 
 (defun send-selected-actors (view)
   "Send the selected actors to the tile under the mouse-pointer."
@@ -344,12 +476,46 @@ If this actor is already selected, a second click selects the tile below."
     (when (and tile (not (mouse-over-menu-p view)))
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile)))))
 
+(defun order-action (view action actors coords)
+  "Let ACTORS do ACTION at COORDS."
+  (destructuring-bind (task &rest arguments) action
+    (apply #'give-order view task (mapcar #'id actors)
+           (append arguments (list coords)))))
+
+(defun action-at-pointer (view action)
+  "Let the selected actors do ACTION at the tile under the mouse-pointer."
+  (let ((tile (tile-under-pointer view)))
+    (when (and tile (not (mouse-over-menu-p view)))
+      (order-action view action (able-actors view (first action))
+                    (coords tile)))))
+
+(defun action-here (view action)
+  "Let the selected actors or building do ACTION, where they are."
+  (let ((actors (able-actors view (first action))))
+    (ecase (first action)
+      (:train
+       (give-order view :train (coords (selected-building view))
+                   (second action)))
+      ;; each one on its own tile
+      (:search
+       (loop for actor in actors
+             do
+                (order-action view action (list actor) (coords actor))))
+      ;; all together
+      (:build
+       (order-action view action actors (build-coords view))))))
+
+(defun build-coords (view)
+  "Return the coords, where the selected actors build, if a button is clicked."
+  (coords (first (last (able-actors view :build)))))
+
 (defun handle-menu-click (view)
   "Fold or unfold the actors-menu, place an actor, select one of the tile or
 center the map on a selected one."
   (let ((kind (actor-under-pointer view))
         (actor (tile-box-actor-under-pointer view))
-        (selected-actor (selection-box-actor-under-pointer view)))
+        (selected-actor (selection-box-actor-under-pointer view))
+        (action (action-under-pointer view)))
     (cond
       (kind
        (place-actor-on-selected-tile view kind))
@@ -359,7 +525,11 @@ center the map on a selected one."
       (actor
        (toggle-actor-selection view actor))
       (selected-actor
-       (center-map view selected-actor)))))
+       (center-map view selected-actor))
+      (action
+       (action-here view action))
+      ((mouse-over-building-row-p view)
+       (toggle-building-selection view)))))
 
 (defun change-selected-tile (view kind)
   (when (selected-tile view)
@@ -389,6 +559,10 @@ center the map on a selected one."
        (change-selected-tile view :meadow))
       (:key-m
        (send-selected-actors view))
+      (:key-g
+       (action-at-pointer view '(:search)))
+      (:key-b
+       (action-at-pointer view '(:build :barracks)))
       (:key-t
        (print
         (mapcar (lambda (x)
@@ -486,7 +660,7 @@ So nothing jumps, if actors come to a tile or leave it."
   (apply #'raylib:make-rgba (append (color player) '(255))))
 
 (defun draw-actor (view actor selected-p pose)
-  "Draw ACTOR standing on the color of its owner. Return its upper left corner."
+  "Draw ACTOR and return x and y of its upper left corner as values."
   (destructuring-bind (dx dy scale) pose
     (destructuring-bind (x y) (drawn-location view actor)
       (let* ((center-x (+ (* (+ x 0.5) +tile-width+) dx))
@@ -497,9 +671,6 @@ So nothing jumps, if actors come to a tile or leave it."
         (when selected-p
           (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
                                (raylib:make-rgba 255 190 0 200)))
-        (when (owner actor)
-          (raylib:draw-ellipse feet-x feet-y (* 0.5 half) (* 0.18 half)
-                               (player-color (owner actor))))
         (raylib:draw-texture-ex (texture-of actor)
                                 (vec (- center-x half) (- center-y half))
                                 0.0 (float scale 1.0) :white)
@@ -580,30 +751,36 @@ player are stacked."
   (let ((name (substitute #\Space #\- (string-downcase kind))))
     (string-upcase name :end 1)))
 
-(defun draw-actor-row (kind text x y)
-  "Draw the small image of the actor KIND and TEXT beside it."
-  (raylib:draw-texture-ex (actor-texture kind) (vec x y) 0.0
-                          (/ +actor-row-height+ +actor-size+ 1.0)
+(defun draw-row (texture size text x y)
+  "Draw TEXTURE, being SIZE wide, as small image and TEXT beside it."
+  (raylib:draw-texture-ex texture (vec x y) 0.0
+                          (/ +actor-row-height+ size 1.0)
                           :white)
   (raylib:draw-text text
                     (+ x +actor-row-height+ 10)
                     (+ y (floor (- +actor-row-height+ +menu-font-size+) 2))
                     +menu-font-size+ :black))
 
-(defun draw-actors-menu ()
+(defun draw-actors-menu (view)
   "Draw the unfolded actors-menu to the right of the menu."
   (multiple-value-bind (x y width height) (actors-menu-area)
     (draw-menu-background x y width height)
     (loop for (kind) in +actors+
           for row-y from (+ y +menu-padding+) by +actor-row-height+
           do
-             (draw-actor-row kind (kind-name kind) (+ x +menu-padding+) row-y))))
+             (draw-row (actor-texture kind (player view)) +actor-size+
+                       (kind-name kind) (+ x +menu-padding+) row-y))))
 
 (defun draw-box (x y width height)
   (raylib:draw-rectangle x y width height :white)
   (raylib:draw-rectangle-lines-ex
    (raylib:make-rectangle :x x :y y :width width :height height)
    2.0 :darkgray))
+
+(defun draw-row-selection (x y width)
+  "Mark the row at Y in a box at X, being WIDTH wide, as selected."
+  (raylib:draw-rectangle (+ x 4) y (- width 8) +actor-row-height+
+                         (raylib:make-rgba 255 190 0 200)))
 
 (defun draw-row-info (text x y)
   "Draw TEXT in the row for an actor at X, Y."
@@ -625,6 +802,34 @@ player are stacked."
       ((zerop feet) "At sea level")
       (t (format nil "~D ft ~:[below~;above~] sea" (abs feet) (plusp feet))))))
 
+(defun draw-resources (x y width amount)
+  "Draw a table of all resources at X, Y.
+The function AMOUNT returns the amount of a resource or nil, if it is unknown."
+  (loop for resource in +resources+
+        for i from 0
+        for (row column) = (multiple-value-list (floor i 2))
+        for value = (funcall amount resource)
+        do
+           (raylib:draw-text (format nil "~A ~:[?~;~:*~D~]" (kind-name resource)
+                                     (and value (floor value)))
+                             (+ x (* column (floor width 2)))
+                             (+ y (* row (menu-line-height)))
+                             +menu-font-size+
+                             (if (eql value 0) :lightgray :darkgray))))
+
+(defun draw-player-box (view)
+  "Draw a box with the name of the player and the resources owned."
+  (multiple-value-bind (x y width height) (player-box-area)
+    (let ((player (player view))
+          (inner-x (+ x +menu-padding+))
+          (inner-y (+ y +menu-padding+)))
+      (draw-box x y width height)
+      (raylib:draw-text (name player) inner-x inner-y +menu-font-size+
+                        (player-color player))
+      (draw-resources inner-x (+ inner-y (menu-line-height))
+                      (- width (* 2 +menu-padding+))
+                      (lambda (resource) (resource player resource))))))
+
 (defun draw-tile-box (view)
   "Draw a box with the properties of the selected tile and its standing actors."
   (multiple-value-bind (x y width) (tile-box-area)
@@ -633,7 +838,7 @@ player are stacked."
             (inner-x (+ x +menu-padding+))
             (inner-y (+ y +menu-padding+))
             (image-size (tile-box-image-size))
-            (actors-y (tile-box-actors-y)))
+            (actors-y (tile-box-actors-y view)))
         (draw-box x y width (tile-box-height view))
         ;; the tile
         (raylib:draw-texture-ex (texture-of tile) (vec inner-x inner-y) 0.0
@@ -648,28 +853,97 @@ player are stacked."
               do
                  (raylib:draw-text text (+ inner-x image-size +menu-padding+)
                                    text-y +menu-font-size+ color))
-        (raylib:draw-rectangle inner-x (- actors-y +menu-padding+)
+        (draw-resources inner-x (tile-box-resources-y)
+                        (- width (* 2 +menu-padding+))
+                        (lambda (resource)
+                          (known-resource (player view) tile resource)))
+        (raylib:draw-rectangle inner-x (- (tile-box-building-y) +menu-padding+)
                                (- width (* 2 +menu-padding+)) 1 :darkgray)
+        (when (overlay tile)
+          (let ((building (overlay tile)))
+            (when (eq building (selected-building view))
+              (draw-row-selection x (tile-box-building-y) width))
+            (draw-row (texture-of building) +tile-width+
+                      (format nil "~A~:[ ~D%~;~]"
+                              (kind-name (kind building))
+                              (finished-p building)
+                              (floor (* 100 (building-progress building))))
+                      inner-x (tile-box-building-y))))
         ;; the actors
         (loop for actor in actors
               for row-y from actors-y by +actor-row-height+
               do
                  (when (member actor (selected-actors view))
-                   (raylib:draw-rectangle (+ x 4) row-y
-                                          (- width 8) +actor-row-height+
-                                          (raylib:make-rgba 255 190 0 200)))
-                 (draw-actor-row (kind actor) (kind-name (kind actor))
-                                 inner-x row-y)
-                 (when (owner actor)
-                   (raylib:draw-circle (- (+ x width) 24)
-                                       (+ row-y (floor +actor-row-height+ 2))
-                                       7.0 (player-color (owner actor)))))
+                   (draw-row-selection x row-y width))
+                 (draw-row (texture-of actor) +actor-size+
+                           (kind-name (kind actor)) inner-x row-y))
         (draw-hidden-number actors hidden inner-x actors-y)
         (when (and (null actors) (zerop hidden))
           (draw-row-info "No actors" inner-x actors-y))))))
 
+(defun cost-text (cost)
+  "Return the plist COST to display, f.e. \"Wood 200  Stone 100\"."
+  (format nil "~{~A ~D~^  ~}"
+          (loop for (resource amount) on cost by #'cddr
+                collect (kind-name resource)
+                collect amount)))
+
+(defun draw-image-button (texture size label info problem x y)
+  "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and INFO below.
+If there is a PROBLEM, it is shown as not possible."
+  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size) :white)
+  (raylib:draw-text label (+ x 58) (+ y 16) +menu-font-size+
+                    (if problem :gray :black))
+  (raylib:draw-text info (+ x 8) (+ y 50) +menu-font-size+
+                    (if problem :maroon :darkgray)))
+
+(defun draw-button (view action x y width height)
+  "Draw the button for ACTION."
+  (raylib:draw-rectangle x y width height :lightgray)
+  (raylib:draw-rectangle-lines x y width height :darkgray)
+  (destructuring-bind (name &optional kind) action
+    (ecase name
+      (:search
+       (raylib:draw-text "Search for gold" (+ x 8) (+ y 5)
+                         +menu-font-size+ :black))
+      (:build
+       (let ((problem (build-problem (world view) (player view) kind
+                                     (build-coords view))))
+         (draw-image-button (overlay-texture kind (player view)) +tile-width+
+                            (format nil "Build ~(~A~)" (kind-name kind))
+                            (case problem
+                              (:occupied "There is a building")
+                              (:ground "Not on this ground")
+                              (t (cost-text (kind-property +overlays+ kind
+                                                           :cost))))
+                            problem x y)))
+      (:train
+       (let ((problem (train-problem (player view) (selected-building view)
+                                     kind)))
+         (draw-image-button (actor-texture kind (player view)) +actor-size+
+                            (format nil "Train ~(~A~)" (kind-name kind))
+                            (if (eq problem :full)
+                                "Queue is full"
+                                (cost-text (kind-property +actors+ kind :cost)))
+                            problem x y))))))
+
+(defun draw-selected-building (view x y)
+  "Draw the rows for the selected building and what it is doing at X, Y."
+  (let* ((building (selected-building view))
+         (queue (queue building))
+         (next-y (+ y +actor-row-height+)))
+    (draw-row (texture-of building) +tile-width+ (kind-name (kind building)) x y)
+    (if queue
+        (draw-row (actor-texture (first queue) (owner building)) +actor-size+
+                  (format nil "~A ~D s~[~:;  +~:*~D~]"
+                          (kind-name (first queue))
+                          (ceiling (training-seconds building))
+                          (length (rest queue)))
+                  x next-y)
+        (draw-row-info "Nothing to do" x next-y))))
+
 (defun draw-selection-box (view)
-  "Draw a box with the selected actors and where they currently are."
+  "Draw a box with the selected actors or building and their actions."
   (multiple-value-bind (x y width height) (selection-box-area view)
     (multiple-value-bind (actors hidden) (selection-box-actors view)
       (let ((inner-x (+ x +menu-padding+))
@@ -678,12 +952,22 @@ player are stacked."
         (loop for actor in actors
               for row-y from inner-y by +actor-row-height+
               do
-                 (draw-actor-row (kind actor)
-                                 (format nil "~A at ~{~D, ~D~}"
-                                         (kind-name (kind actor))
-                                         (coords actor))
-                                 inner-x row-y))
-        (draw-hidden-number actors hidden inner-x inner-y)))))
+                 (draw-row (texture-of actor) +actor-size+
+                           (if (eq (status actor) :working)
+                               (format nil "~A: ~(~A~) ~D s"
+                                       (kind-name (kind actor))
+                                       (first (task actor))
+                                       (ceiling (task-seconds actor)))
+                               (format nil "~A at ~{~D, ~D~}"
+                                       (kind-name (kind actor))
+                                       (coords actor)))
+                           inner-x row-y))
+        (draw-hidden-number actors hidden inner-x inner-y)
+        (when (selected-building view)
+          (draw-selected-building view inner-x inner-y))
+        (map-buttons (lambda (action x y width height)
+                       (draw-button view action x y width height))
+                     view)))))
 
 (defun draw-menu (view)
   "Draw the menu on the left side: the line to unfold the actors-menu and below it
@@ -697,11 +981,12 @@ a box describing the selected tile and one with the selected actors."
                       +menu-font-size+ :black)
     (when (selected-tile view)
       (draw-tile-box view))
-    (when (selected-actors view)
+    (when (or (selected-actors view) (selected-building view))
       (draw-selection-box view))
+    (draw-player-box view)
     (raylib:end-scissor-mode)
     (when (actors-menu-open-p view)
-      (draw-actors-menu))))
+      (draw-actors-menu view))))
 
 (defun handle-drawing (view)
   (raylib:with-drawing
@@ -710,6 +995,7 @@ a box describing the selected tile and one with the selected actors."
       (loop for i in (tiles-currently-visible view)
             do
                (repaint-tile i)
+               (draw-known-gold view i)
                (when (eq i (selected-tile view))
                  (raylib:draw-rectangle-lines-ex
                   (raylib:make-rectangle

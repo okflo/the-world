@@ -5,21 +5,27 @@
 ;;; according sheet. The textures are not part of the model, see TEXTURE-OF.
 
 (defparameter +tiles+
-  '((:mountain :cost 4)
-    (:hills :cost 2)
-    (:desert :cost 1.5)
-    (:light-wood :cost 1.5)
-    (:dense-wood :cost 2.5)
-    (:meadow :cost 1)
-    (:water :cost 1)
-    (:stoney-plain :cost 1.5)
-    (:swamp :cost 3)
-    (:village :cost 1)
-    (:city :cost 1)
-    (:seamonster :cost 1)
-    (:unknown :cost 1))
+  '((:mountain     :cost 4   :resources (:stone 1000 :gold 300)
+                             :chances (:gold 0.3))
+    (:hills        :cost 2   :resources (:stone 400 :wood 50 :gold 150)
+                             :chances (:gold 0.15))
+    (:desert       :cost 1.5 :resources (:stone 100 :gold 100)
+                             :chances (:gold 0.05))
+    (:light-wood   :cost 1.5 :resources (:wood 400))
+    (:dense-wood   :cost 2.5 :resources (:wood 900))
+    (:meadow       :cost 1   :resources (:grain 200 :wood 20))
+    (:water        :cost 1)
+    (:stoney-plain :cost 1.5 :resources (:stone 500 :gold 100)
+                             :chances (:gold 0.1))
+    (:swamp        :cost 3   :resources (:wood 100))
+    (:village      :cost 1)
+    (:city         :cost 1)
+    (:seamonster   :cost 1)
+    (:unknown      :cost 1))
   "All kinds of tiles with their properties:
-:COST  factor for the time needed to move through the tile, 1 is normal.")
+:COST       factor for the time needed to move through the tile, 1 is normal.
+:RESOURCES  average initial amounts, see +RESOURCE-VARIATION+.
+:CHANCES    probability of resources, that are not on every tile of this kind.")
 
 (defun kind-property (definitions kind property &optional default)
   "Return PROPERTY of KIND in DEFINITIONS (f.e. +TILES+) or DEFAULT."
@@ -32,8 +38,22 @@
 (defconstant +tile-width+ 256)
 (defconstant +tile-height+ 256)
 
+;; The order has to be the same as in the sheet of the overlays.
 (defparameter +overlays+
-  '((:mine) (:factory) (:barracks) (:sawmill) (:wizards-tower) (:farm) (:harbour)))
+  '((:mine)
+    (:factory)
+    (:barracks :cost (:wood 200 :stone 100) :seconds 30
+               :ground (:meadow :hills :desert :stoney-plain)
+               :trains (:elf :amazon :orc :swordsman))
+    (:sawmill)
+    (:wizards-tower)
+    (:farm)
+    (:harbour))
+  "All kinds of buildings with their properties:
+:COST     resources needed to build it. Without, it can't be built.
+:SECONDS  time one actor needs to build it.
+:GROUND   list of the kinds of tiles, it can be built on.
+:TRAINS   list of the kinds of actors, that can be trained there.")
 
 (defclass world-object ()
   ((kind :initarg :kind :accessor kind
@@ -41,11 +61,27 @@
    (coords :initarg :coords :accessor coords :initform (list 0 0)
            :documentation "Coordinates x,y as list and in integers.")))
 
+(defclass building (world-object)
+  ((owner :initform nil :initarg :owner :accessor owner
+          :documentation "The player, who owns the building, or nil.")
+   (seconds-left :initform 0 :initarg :seconds-left :accessor seconds-left
+                 :documentation "Time still needed to build it, 0 if finished.")
+   (queue :initform nil :accessor queue
+          :documentation "List of the kinds of actors to train, the current one first.")
+   (training-seconds :initform 0 :accessor training-seconds
+                     :documentation "Time still needed for the first of QUEUE."))
+  (:documentation "Something built on a tile, its kind is one of +OVERLAYS+."))
+
+(defun finished-p (building)
+  (<= (seconds-left building) 0))
+
 (defclass tile (world-object)
   ((overlay :initform nil :initarg :overlay :accessor overlay
-            :documentation "Kind of the overlay as keyword, f.e. :harbour, :mine, etc. or nil.")
+            :documentation "The building on the tile or nil.")
    (height :initform nil :initarg :height :accessor height
-           :documentation "Height from 0 (lowest) to 1 or nil, if unknown.")))
+           :documentation "Height from 0 (lowest) to 1 or nil, if unknown.")
+   (resources :initform nil :initarg :resources :accessor resources
+              :documentation "Plist of the amounts of resources.")))
 
 (defclass playfield ()
   ((size :initarg :size :accessor size
@@ -55,12 +91,22 @@
    (arena :initarg :arena :accessor arena
           :initform (make-array '(100 100) :initial-element nil))))
 
-(defun make-tile (kind coords height &optional overlay)
+(defun initial-resources (kind)
+  "Return random resources for a tile of KIND."
+  (vary-resources (kind-property +tiles+ kind :resources)
+                  (kind-property +tiles+ kind :chances)))
+
+(defun make-tile (kind coords height
+                  &optional overlay (resources (initial-resources kind)))
+  "Return a new tile. OVERLAY is the kind of a finished building on it or nil."
   (make-instance 'tile
                  :kind kind
                  :coords coords
                  :height height
-                 :overlay overlay))
+                 :overlay (when overlay
+                            (make-instance 'building :kind overlay
+                                                      :coords coords))
+                 :resources resources))
 
 (defparameter +highest-feet+ 10000
   "Feet above the sea of the height 1.")
@@ -79,7 +125,8 @@ It is negative below the level of the sea."
                    10)))))
 
 (defun change-tile (tile new-kind)
-  (setf (kind tile) new-kind))
+  (setf (kind tile) new-kind
+        (resources tile) (initial-resources new-kind)))
 
 (defparameter +unknown-tile+
   nil)
@@ -118,9 +165,13 @@ CITIES and VILLAGES are the maximum numbers per continent."
     (loop for i in input
           do
              (setf (aref field (second i) (third i))
-                   ;; maps saved by older versions don't contain the height
-                   (make-tile (first i) (list (second i) (third i))
-                              (fifth i) (fourth i))))
+                   ;; maps saved by older versions contain neither the height
+                   ;; nor the resources
+                   (destructuring-bind (kind x y overlay
+                                        &optional height
+                                          (resources (initial-resources kind)))
+                       i
+                     (make-tile kind (list x y) height overlay resources))))
     field))
 
 (defun save-map (map filename)
@@ -133,8 +184,12 @@ CITIES and VILLAGES are the maximum numbers per continent."
                       (push (list (kind tile)
                                   (first (coords tile))
                                   (second (coords tile))
-                                  (overlay tile)
-                                  (height tile))
+                                  ;; only finished ones, without their owner
+                                  (let ((building (overlay tile)))
+                                    (when (and building (finished-p building))
+                                      (kind building)))
+                                  (height tile)
+                                  (resources tile))
                             output)))
     (with-open-file (f filename :direction :output :if-exists :supersede)
       (print output f))))

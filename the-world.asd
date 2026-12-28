@@ -6,18 +6,24 @@
   :depends-on (:cl-raylib :cffi) 
   :components ((:file "packages")
                (:file "map-generation" :depends-on ("packages"))
+               (:file "resources" :depends-on ("packages"))
                (:file "map"
-                :depends-on ("packages" "map-generation"))
-               (:file "players" :depends-on ("packages"))
+                :depends-on ("packages" "map-generation" "resources"))
+               (:file "players" :depends-on ("packages" "resources"))
                (:file "actors" :depends-on ("packages" "map" "players"))
-               (:file "load-assets" :depends-on ("packages" "map" "actors"))
+               (:file "load-assets" :depends-on ("packages" "map" "players" "actors"))
                (:file "the-world" :depends-on ("packages" "map" "actors"))
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
+               (:file "buildings"
+                :depends-on ("packages" "resources" "map" "players" "actors"))
+               (:file "tasks"
+                :depends-on ("packages" "map" "players" "actors" "movement"
+                             "buildings"))
                (:file "orders"
                 :depends-on ("packages" "map" "players" "actors" "the-world"
-                             "movement"))
+                             "movement" "buildings" "tasks"))
                (:file "gui"
                 :depends-on ("packages" "load-assets" "map" "actors" "the-world"
-                             "movement" "orders"))))
+                             "movement" "buildings" "tasks" "orders"))))
 

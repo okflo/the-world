@@ -12,15 +12,49 @@
 
 (defparameter +tile-textures+ (make-hash-table)
   "Kind of tile -> texture.")
-(defparameter +actor-textures+ (make-hash-table)
-  "Kind of actor -> texture.")
-(defparameter +overlay-textures+ (make-hash-table)
-  "Kind of overlay -> texture.")
+(defparameter +actor-textures+ (make-hash-table :test 'equal)
+  "List of the kind of actor and the color of its owner or nil -> texture.")
+(defparameter +overlay-textures+ (make-hash-table :test 'equal)
+  "List of the kind of overlay and the color of its owner or nil -> texture.")
 (defparameter +compass+ nil)
 
-(defun load-sheet (textures definitions filename width)
+(defparameter +ink+ '(203 55 60)
+  "The red of the hatching in the sheets, which is replaced by the players' colors.")
+
+(defun replace-ink (pixels number color)
+  "Replace the red ink by COLOR in NUMBER PIXELS (a pointer to RGBA-bytes).
+The edges are mixed with white or black, so replace as much as there is of it."
+  (let ((ink-strength (- (first +ink+) (second +ink+))))
+    (loop for i from 0 below (* 4 number) by 4
+          for red = (cffi:mem-ref pixels :unsigned-char i)
+          for green = (cffi:mem-ref pixels :unsigned-char (+ i 1))
+          for blue = (cffi:mem-ref pixels :unsigned-char (+ i 2))
+          for part = (/ (float (- red (max green blue))) ink-strength)
+          when (> part 0.02)
+            do
+               (loop for value in (list red green blue)
+                     for from in +ink+
+                     for to in color
+                     for offset from i
+                     do
+                        (setf (cffi:mem-ref pixels :unsigned-char offset)
+                              (max 0 (min 255 (round (+ value
+                                                        (* (min part 1.0)
+                                                           (- to from)))))))))))
+
+(defun load-colored-texture (image width color)
+  "Return a texture of IMAGE, WIDTH wide and high, with its red ink in COLOR."
+  (let ((texture (raylib:load-texture-from-image image))
+        (pixels (raylib:load-image-colors image)))
+    (replace-ink pixels (* width width) color)
+    (raylib:update-texture texture pixels)
+    (raylib:unload-image-colors pixels)
+    texture))
+
+(defun load-sheet (textures definitions filename width &optional colors)
   "Fill the hash-table TEXTURES with the images of the first row of a sheet.
-The images are WIDTH wide and high and in the same order as DEFINITIONS."
+The images are WIDTH wide and high and in the same order as DEFINITIONS. If there
+are COLORS, the keys are lists of kind and color (nil for the original one)."
   (let ((sheet (raylib:load-image (assets-file filename))))
     (loop for (kind) in definitions
           for x from 0 by width
@@ -29,16 +63,21 @@ The images are WIDTH wide and high and in the same order as DEFINITIONS."
                          sheet
                          (raylib:make-rectangle :x x :y 0.0
                                                 :width width :height width))))
-               (setf (gethash kind textures)
+               (setf (gethash (if colors (list kind nil) kind) textures)
                      (raylib:load-texture-from-image img))
+               (loop for color in colors
+                     do
+                        (setf (gethash (list kind color) textures)
+                              (load-colored-texture img width color)))
                (raylib:unload-image img)))
     (raylib:unload-image sheet)))
 
 (defun load-sheets ()
   "Load all textures. The window has to be open."
   (load-sheet +tile-textures+ +tiles+ "tileset.png" 256)
-  (load-sheet +actor-textures+ +actors+ "actors_sheet.png" 160)
-  (load-sheet +overlay-textures+ +overlays+ "overlays_sheet.png" 256)
+  (load-sheet +actor-textures+ +actors+ "actors_sheet.png" 160 +player-colors+)
+  (load-sheet +overlay-textures+ +overlays+ "overlays_sheet.png" 256
+              +player-colors+)
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
@@ -54,20 +93,24 @@ The images are WIDTH wide and high and in the same order as DEFINITIONS."
   (raylib:unload-texture +compass+)
   (setf +compass+ nil))
 
-(defun find-texture (kind textures)
-  "Return the texture of KIND, or the one of the :unknown tile, if there is none."
-  (or (gethash kind textures)
+(defun find-texture (key textures)
+  "Return the texture of KEY, or the one of the :unknown tile, if there is none."
+  (or (gethash key textures)
       (gethash :unknown +tile-textures+)))
 
-(defun actor-texture (kind)
-  (find-texture kind +actor-textures+))
+(defun actor-texture (kind &optional owner)
+  "Return the texture for the actor KIND in the color of the player OWNER."
+  (find-texture (list kind (and owner (color owner))) +actor-textures+))
 
-(defun overlay-texture (kind)
-  (find-texture kind +overlay-textures+))
+(defun overlay-texture (kind &optional owner)
+  "Return the texture for the building KIND in the color of the player OWNER."
+  (find-texture (list kind (and owner (color owner))) +overlay-textures+))
 
 (defgeneric texture-of (object)
   (:documentation "Return the texture to draw OBJECT with.")
   (:method ((tile tile))
     (find-texture (kind tile) +tile-textures+))
   (:method ((actor actor))
-    (actor-texture (kind actor))))
+    (actor-texture (kind actor) (owner actor)))
+  (:method ((building building))
+    (overlay-texture (kind building) (owner building))))

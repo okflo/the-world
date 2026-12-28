@@ -6,6 +6,8 @@
    (players :initform nil :initarg :players :accessor players)
    (actors :initform (make-hash-table) :accessor actors
            :documentation "Id -> actor, all actors of the world.")
+   (buildings :initform nil :accessor buildings
+              :documentation "All buildings of the players.")
    (last-id :initform 0 :accessor last-id
             :documentation "The id given to an actor most recently.")
    (moving-actors :initform nil :accessor moving-actors
@@ -43,6 +45,8 @@ There is space around and the other actors are far away."
           for coords = (mapcar #'random (size (playfield world)))
           for actor = (make-instance 'actor :kind kind :coords coords)
           when (and (accessible-p world actor coords)
+                    ;; not in the mountains or swamps
+                    (< (tile-cost (get-tile (playfield world) coords)) 2)
                     (spacious-p world actor 300))
             do
                (incf found)
@@ -92,7 +96,9 @@ MIN is expected to be less than or equal to MAX."
 
 (defun step-world (world)
   "Advance WORLD for one step of time."
-  (advance-actors world +seconds-per-step+))
+  (advance-actors world +seconds-per-step+)
+  (advance-tasks world +seconds-per-step+)
+  (advance-buildings world +seconds-per-step+))
 
 (defun advance-world (world seconds)
   "Advance WORLD, SECONDS have passed since the last time."

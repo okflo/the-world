@@ -29,7 +29,37 @@ Return true, if it has been performed."
   (destructuring-bind (ids coords) arguments
     (let ((actors (own-actors world player ids)))
       (when (and actors (get-tile (playfield world) coords))
+        (mapc #'stop-task actors)
         (send-actors world actors coords)
+        t))))
+
+(defun order-task (world player ids name coords &rest arguments)
+  "Give the task NAME to the actors of PLAYER with IDS, that are able to do it."
+  (let ((actors (remove-if-not (lambda (actor) (able-p actor name))
+                               (own-actors world player ids))))
+    (when (and actors
+               (get-tile (playfield world) coords)
+               (apply #'task-possible-p world player name coords arguments))
+      (apply #'give-task world actors name coords arguments)
+      t)))
+
+(defmethod perform-order (world player (name (eql :search)) &rest arguments)
+  "(:search ids coords) Let the own actors with IDS search for gold at COORDS."
+  (destructuring-bind (ids coords) arguments
+    (order-task world player ids :search coords)))
+
+(defmethod perform-order (world player (name (eql :build)) &rest arguments)
+  "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
+  (destructuring-bind (ids kind coords) arguments
+    (order-task world player ids :build coords kind)))
+
+(defmethod perform-order (world player (name (eql :train)) &rest arguments)
+  "(:train coords kind) Train an actor of KIND in the own building at COORDS."
+  (destructuring-bind (coords kind) arguments
+    (let* ((tile (get-tile (playfield world) coords))
+           (building (and tile (overlay tile))))
+      (unless (train-problem player building kind)
+        (train-actor building kind)
         t))))
 
 ;;; The following orders are for trying things out. They have to be restricted,
