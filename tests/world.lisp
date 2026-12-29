@@ -32,28 +32,27 @@
 
 (define-test start
   :parent world
-  (with-seed (2)
-    (let* ((world (make-world '("Anna" "Bert" "Cleo") 2))
-           (actors (loop for actor being the hash-values of (actors world)
-                         collect actor)))
-      (is equal '(:farmer :swordsman :farmer :swordsman :farmer :swordsman)
-          (mapcar #'kind actors))
-      (is = 3 (length (remove-duplicates (mapcar #'owner actors))))
-      (is = 6 (length (remove-duplicates (mapcar #'id actors))))
-      (loop for (farmer swordsman) on actors by #'cddr
-            do
-               (true (<= (distance (coords farmer) (coords swordsman)) 1)
-                     "They start side by side")
-               (true (the-world::good-start-p
-                      world (coords farmer)
-                      (the-world::warrior-land world (coords farmer)))
-                     "All resources are near"))
-      (is = 3 (length (remove-duplicates (mapcar #'color (players world))
-                                         :test #'equal)))
-      (dolist (actor actors)
-        (true (accessible-p world actor (coords actor)))
-        (true (>= (hash-table-count (reachable-coords world actor)) 300)
-              "There is space to start")
-        (true (gethash (coords (first actors))
-                       (the-world::warrior-land world (coords actor)))
-              "Their warriors can meet")))))
+  (let* ((world (make-world '("Anna" "Bert" "Cleo") 2))
+         (actors (loop for actor being the hash-values of (actors world)
+                       collect actor)))
+    (is equal '(:farmer :swordsman :farmer :swordsman :farmer :swordsman)
+        (mapcar #'kind actors))
+    (is = 3 (length (remove-duplicates (mapcar #'owner actors))))
+    (is = 6 (length (remove-duplicates (mapcar #'id actors))))
+    (loop for (farmer swordsman) on actors by #'cddr
+          do
+             (true (<= (distance (coords farmer) (coords swordsman)) 1)
+                   "They start side by side")
+             (true (the-world::good-start-p
+                    world (coords farmer)
+                    (the-world::warrior-land world (coords farmer)))
+                   "All resources are near"))
+    (is = 3 (length (remove-duplicates (mapcar #'color (players world))
+                                       :test #'equal)))
+    (dolist (actor actors)
+      (true (accessible-p world actor (coords actor)))
+      (true (>= (hash-table-count (reachable-coords world actor)) 300)
+            "There is space to start")
+      (true (gethash (coords (first actors))
+                     (the-world::warrior-land world (coords actor)))
+            "Their warriors can meet"))))

@@ -15,22 +15,20 @@
 (defparameter +resource-variation+ 0.5
   "How much the initial amount of a tile varies: 0.5 is from 50% to 150%.")
 
-(defvar +random-state+ (make-random-state t))
-
 (defun resource (holder resource)
   "Return the amount of RESOURCE, HOLDER (a tile or a player) has."
   (getf (resources holder) resource 0))
 
-(defun vary-resources (amounts chances)
-  "Return a random variation of the plist AMOUNTS.
+(defun vary-resources (amounts chances chance)
+  "Return a random variation of the plist AMOUNTS, CHANCE is the source of it.
 CHANCES is a plist with the probability of resources, that are not always there."
   (loop for (resource amount) on amounts by #'cddr
-        when (< (random 1.0 +random-state+) (getf chances resource 1))
+        when (< (chance-part chance) (getf chances resource 1))
           collect resource
           and collect (round (* amount
                                 (+ (- 1 +resource-variation+)
-                                   (random (* 2.0 +resource-variation+)
-                                           +random-state+))))))
+                                   (* 2.0 +resource-variation+
+                                      (chance-part chance)))))))
 
 (defun (setf resource) (amount holder resource)
   "Set, how much of RESOURCE HOLDER (a tile or a player) has."

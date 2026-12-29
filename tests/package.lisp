@@ -10,6 +10,14 @@
   (:import-from :the-world
                 ;; features
                 #:+features+ #:feature-p
+                ;; session
+                #:session #:host-session #:guest-session #:submit-order
+                #:advance-session #:receive-message #:messages #:different-p
+                #:host-step #:step-number #:pending-seconds #:checksum #:world-checksum
+                #:+guest-delay+ #:+check-seconds+ #:+guest-patience+
+                ;; chance
+                #:chance #:make-chance #:random-seed #:next-bits #:chance-below
+                #:chance-part
                 ;; resources
                 #:+resources+ #:+hidden-resources+ #:resource #:resources
                 #:affordable-p #:pay #:vary-resources
@@ -110,6 +118,6 @@
                 #:map-game-menu #:minimap-area
                 ;; the delivered game
                 #:+root+ #:root-path #:assets-file #:library-files #:log-error
-                #:+log-size+ #:renew-chance #:+random-state+ #:run-program
+                #:+log-size+ #:renew-chance #:run-program
                 #:no-window #:software-drawing-file #:open-software-drawing
                 #:program-directory #:+version+))

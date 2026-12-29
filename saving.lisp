@@ -3,7 +3,7 @@
 ;;; Saving the whole state of a game to a file and loading it again. The file is one
 ;;; S-expression, made to be read by humans, too:
 ;;;
-;;;   (:the-world 1                      ; the version of the format
+;;;   (:the-world 2                      ; the version of the format
 ;;;    :saved "2026-12-29 17:30"
 ;;;    :player (:player 1)               ; the one in front of the screen
 ;;;    :view (...)                       ; what the GUI wants to remember
@@ -23,9 +23,10 @@
 ;;; too. A slot, that is missing in a file, gets its initial value, so older files can
 ;;; still be loaded. What shouldn't be saved is listed in +UNSAVED-SLOTS+.
 
-(defparameter +save-version+ 1
+(defparameter +save-version+ 2
   "The version of the format. Increase it, if older files can't be understood any more
-without help, and give RESTORE-GAME this help.")
+without help, and give RESTORE-GAME this help, or if older versions of the game can't load
+the new ones. Since 2, the source of chance is saved.")
 
 (defparameter +unsaved-slots+
   '((world playfield players actors  ; they have an own place in the file
@@ -123,7 +124,7 @@ tables come last, as they are long."
 
 ;;; Plain data -> objects
 
-(defparameter +saved-classes+ '(computer shot)
+(defparameter +saved-classes+ '(computer shot chance)
   "The classes, whose objects are written in place, as nobody else refers to them.")
 
 (defun decode (data find)

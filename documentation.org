@@ -126,6 +126,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =packages.lisp=       | the package, it exports nothing                               |
 | =features.lisp=       | features to switch on and off                                 |
 | =map-generation.lisp= | generates landscapes; an own package, its comments are German |
+| =chance.lisp=         | random numbers, each world has its own source of them         |
 | =resources.lisp=      | wood, stone, grain and gold                                   |
 | =map.lisp=            | kinds of tiles and buildings, tiles                           |
 | =players.lisp=        | players and factions                                          |
@@ -145,6 +146,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =computer.lisp=       | computer players                                              |
 | =computer-ships.lisp= | how they cross the sea                                        |
 | =game.lisp=           | who takes part in a game                                      |
+| =session.lisp=        | one game on several computers, but without the network itself |
 | =saving.lisp=         | saving and loading the state of a game                        |
 | =gui.lisp=            | camera, input, menus and drawing                              |
 | =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
@@ -206,7 +208,7 @@ A world can be made without a window, f.e. to try something out:
 
 #+begin_src lisp
 (in-package :the-world)
-(defvar *world* (start-game (default-participants 2) 42)) ; 42: seed of the map
+(defvar *world* (start-game (default-participants 2) 42)) ; 42: the seed
 (loop repeat 6000 do (step-world *world*))                ; five minutes
 (mapcar #'kind (buildings *world*))
 #+end_src
@@ -220,9 +222,39 @@ with the list of the actors on each tile. A tile has a kind, a height, resources
 perhaps a building, its /overlay/.
 
 =map-generation.lisp= makes the landscape: continents and islands, mountains, rivers,
-moisture, and from these the kinds of tiles, at last cities and villages. The same seed
-results in the same landscape. The amounts of resources and the starting places are
-still random, they depend on =+random-state+= and =*random-state*=.
+moisture, and from these the kinds of tiles, at last cities and villages. The amounts of resources vary by chance.
+
+** Chance
+
+Each world has its own source of random numbers in the slot =chance= (=chance.lisp=). It starts
+with the seed, and its state is saved. So the same seed and the same orders always result in the
+same game. This only works, if two rules are followed:
+
+- The model never uses =random=, but =chance-below= and =chance-part= with the =chance= of the
+  world.
+- The GUI never uses the =chance= of the world, but =random=. It draws at another pace on each
+  computer.
+
+** One game on several computers
+
+/This is in progress: there is no network yet, see further-tasks.org./
+
+Each computer has a copy of the whole world, only what matters is sent. The host has the
+original: orders are performed there at once, and only its clock counts. It sends a stream of
+messages, the guests do the same in the same sequence (=session.lisp=):
+
+| Message               | Meaning                                     |
+|-----------------------+---------------------------------------------|
+| =(:order id order)=   | the player with this id has given the order |
+| =(:step number)=      | time goes on until this step                |
+| =(:check number sum)= | the checksum of the world after this step   |
+
+Guests send =(:order order)= to the host. They are =+guest-delay+= behind it, so that they move
+smoothly, even if the messages arrive irregularly. With a checksum each =+check-seconds+=, a
+guest notices, if its copy isn't the same any more (=different-p=).
+
+So nothing in the model may depend on the computer: no clock, no =random=, nothing the GUI does,
+and not the sequence of the actors in the hash-table, if it makes a difference.
 
 ** Resources
 
@@ -391,7 +423,7 @@ goes on in the same way. The file is one S-expression, that can be read and chan
 editor:
 
 #+begin_example
-(:the-world 1
+(:the-world 2
  :saved "2026-12-29 17:30"
  :player (:player 1)
  :view (:center (12800.0 9600.0) :zoom 0.5 ...)
@@ -541,13 +573,15 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
 
 - Images and libraries are searched beside the program (=+root+=).
 - The feature =:testing= is off.
-- Chance starts anew (=renew-chance=). Otherwise it would continue as it was, when the program
+- =random= starts anew (=renew-chance=). Otherwise it would continue as it was, when the program
   was built.
 - Errors are written to a log, and the game stops:
   - Linux: =~/.local/share/the-world/the-world.log=
   - Windows: =%LOCALAPPDATA%\the-world\the-world.log=, and there is a window with the error
 - =--version= tells the version, =--self-test= opens the window for a moment and uses images,
-  shaders, saving and loading. With the name of a picture, it makes a screenshot.
+  shaders, saving and loading. With the name of a picture, it makes a screenshot. It also plays
+  a game between computers and prints its checksum, that has to be the same on all systems;
+  =make test-packages= compares it.
 - =--software= before them draws without the graphics card, only in the package for Windows.
 
 *** Windows without OpenGL 3.3
@@ -612,6 +646,16 @@ In =the-world.lisp=:
 | =+island-size+=      | =1000=                              | G | how many tiles an island needs to start there                     |
 | =+seconds-per-step+= | =0.05=                              |   | length of a step of time                                          |
 | =+max-steps+=        | =20=                                |   | most steps at once, more are skipped                              |
+
+*** One game on several computers
+
+In =session.lisp=:
+
+| Variable           | Default |   | Effect                                         |
+|--------------------+---------+---+------------------------------------------------|
+| =+guest-delay+=    | =0.1=   |   | how many seconds guests are behind the host    |
+| =+guest-patience+= | =1.0=   |   | if it is more than that, they catch up at once |
+| =+check-seconds+=  | =2=     |   | how often checksums are compared               |
 
 *** Participants
 
@@ -927,7 +971,8 @@ something.
 | =+save-version+=                    | version of the format of saved games                                |
 | =+unsaved-slots+=                   | what isn't saved by itself, see [[*Saving and loading]]                 |
 | =+saved-classes+=                   | classes, whose objects are saved in place                           |
-| =+random-state+=                    | source of chance for the resources                                  |
+| =+64-bits+=                         | highest number with 64 bits, a constant                             |
+| =+32-bits+=                         | highest number with 32 bits, a constant                             |
 | =+last-world+=                      | the world of the last game in the window, useful for looking at it  |
 | =+directions+=                      | the 8 neighbours                                                    |
 | =+circles+=                         | cache of =circle=                                                   |
@@ -1076,6 +1121,6 @@ They use Parachute and need no window. =make test= runs all of them, or in the R
 - =draw-world= makes a map of letters: =.= meadow, =~= water, =s= swamp, =h= hills, =m= mountain,
   =w= light wood, =d= dense wood. Its players are =anna= and =bert=.
 - =order= gives an order, =advance= lets time pass.
-- =with-seed= makes chance repeatable, =without-fog= switches the fog off.
+- =with-seed= makes =random= repeatable, worlds are it anyway, =without-fog= switches the fog off.
 - The test package imports everything it needs, new names have to be added to
   =tests/package.lisp=.

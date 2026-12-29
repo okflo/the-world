@@ -12,6 +12,8 @@
               :documentation "The computer players, see computer.lisp.")
    (geography :initform nil :accessor geography
               :documentation "The lands and seas, see WORLD-GEOGRAPHY.")
+   (chance :initform (make-chance) :initarg :chance :accessor chance
+           :documentation "The source of everything, that happens by chance.")
    (last-id :initform 0 :accessor last-id
             :documentation "The id given to an actor most recently.")
    (shots :initform nil :accessor shots
@@ -20,6 +22,8 @@
                   :documentation "All actors, that are on their way.")
    (watch-seconds :initform 0 :accessor watch-seconds
                   :documentation "Time until all players look again, what they see.")
+   (step-number :initform 0 :accessor step-number
+                :documentation "How many steps of time have passed.")
    (pending-seconds :initform 0 :accessor pending-seconds
                     :documentation "Time passed, but too short for a whole step."))
   (:documentation "The state of the game. What a player sees of it and has selected,
@@ -85,6 +89,11 @@ Most of them can't cross mountains."
     (loop for (resource amount) on +start-needs+ by #'cddr
           always (>= (getf found resource 0) amount))))
 
+(defun random-coords (world)
+  "Return the coords of any tile."
+  (loop for length in (size (playfield world))
+        collect (chance-below (chance world) length)))
+
 (defun find-start-if (world kind good-p)
   "Return coords for FIND-START or nil. If GOOD-P, everything needed has to be near."
   (let* ((others (loop for actor being the hash-values of (actors world)
@@ -96,7 +105,7 @@ Most of them can't cross mountains."
     (loop with found = 0
           repeat 4000
           while (< found (if land 30 8))
-          for coords = (mapcar #'random (size (playfield world)))
+          for coords = (random-coords world)
           for actor = (make-instance 'actor :kind kind :coords coords)
           when (and (accessible-p world actor coords)
                     ;; not in the mountains or swamps
@@ -132,7 +141,7 @@ Ships have to be able to land there."
     (loop with found = 0
           repeat 4000
           while (< found 10)
-          for coords = (mapcar #'random (size (playfield world)))
+          for coords = (random-coords world)
           for land = (land-at world coords)
           when (and land
                     (not (member land taken))
@@ -181,12 +190,16 @@ for itself, as long as there are enough large ones."
     (dolist (kind (rest +start-actors+))
       (place-actor world player kind (find-place-beside world kind start)))))
 
-(defun make-world (&optional (players '("Player" "Computer")) seed islands-p)
+(defun make-world (&optional (players '("Player" "Computer"))
+                     (seed (random-seed)) islands-p)
   "Return a new world with a generated map. Each player starts with +START-ACTORS+.
 PLAYERS are names or descriptions, see MAKE-PLAYERS. The same SEED (an integer)
-results in the same map, see GENERATE-MAP. With ISLANDS-P, the players start on
+results in the same world: the map, its resources, the starting places, and everything, that
+happens by chance later. With ISLANDS-P, the players start on
 different islands."
   (let ((world (make-instance 'world
+                              ;; not the numbers of the map again
+                              :chance (make-chance (1+ seed))
                               :players (make-players players)
                               :playfield
                               (make-instance 'playfield
@@ -224,6 +237,7 @@ MIN is expected to be less than or equal to MAX."
 
 (defun step-world (world)
   "Advance WORLD for one step of time."
+  (incf (step-number world))
   (advance-computers world +seconds-per-step+)
   (advance-actors world +seconds-per-step+)
   (advance-exploring world +seconds-per-step+)

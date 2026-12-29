@@ -312,7 +312,7 @@ It is one of :impossible, :undamaged and :cost."
 (defun clear-up (world tile)
   "Remove the garbage from TILE. It has new random resources, nobody has searched."
   (remove-dead world (overlay tile))
-  (setf (resources tile) (initial-resources (kind tile)))
+  (setf (resources tile) (initial-resources (kind tile) (chance world)))
   (dolist (player (players world))
     (remhash (coords tile) (searched player))))
 

@@ -70,27 +70,26 @@ on the table of all actors: there, new ones take the places of those, who have g
         (is eq (anna loaded) (owner elf)))
       (is eq (first (last (buildings loaded))) (overlay (tile-at loaded 1 0)))
       ;; and it goes on the same way
-      (with-seed (1) (advance world 20))
+      (advance world 20)
       (false (same-game-p world loaded))
-      (with-seed (1) (advance loaded 20))
+      (advance loaded 20)
       (true (same-game-p world loaded)))))
 
 (define-test generated-game
   :parent saving
-  (with-seed (3)
-    (let ((world (start-game (default-participants 2) 42)))
-      (advance world 60)
-      (let ((loaded (saved-and-loaded world (anna world))))
-        (true (same-game-p world loaded))
-        (is = 2 (length (the-world::computers loaded)))
-        (is equalp (mapcar (lambda (entry) (list (coords (first entry)) (second entry)))
-                           (land (first (computers world))))
-            (mapcar (lambda (entry) (list (coords (first entry)) (second entry)))
-                    (land (first (computers loaded))))
-            "The computer knows its land again")
-        (with-seed (4) (advance world 20))
-        (with-seed (4) (advance loaded 20))
-        (true (same-game-p world loaded) "The computers think the same")))))
+  (let ((world (start-game (default-participants 2) 42)))
+    (advance world 60)
+    (let ((loaded (saved-and-loaded world (anna world))))
+      (true (same-game-p world loaded))
+      (is = 2 (length (the-world::computers loaded)))
+      (is equalp (mapcar (lambda (entry) (list (coords (first entry)) (second entry)))
+                         (land (first (computers world))))
+          (mapcar (lambda (entry) (list (coords (first entry)) (second entry)))
+                  (land (first (computers loaded))))
+          "The computer knows its land again")
+      (advance world 20)
+      (advance loaded 20)
+      (true (same-game-p world loaded) "The computers think the same"))))
 
 (define-test dead-ones
   :parent saving

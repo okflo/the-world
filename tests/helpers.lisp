@@ -32,6 +32,7 @@ There are no actors in it."
                             (make-tile kind (list x y) nil nil
                                        (exact-resources kind)))))
     (make-instance 'world
+                   :chance (make-chance 1)
                    :players (make-players '("Anna" "Bert"))
                    :playfield (make-instance
                                'playfield
@@ -81,9 +82,9 @@ There are no actors in it."
   (< (abs (- a b)) 0.15))
 
 (defmacro with-seed ((seed) &body body)
-  "Evaluate BODY with random numbers, that are the same each time."
-  `(let ((*random-state* (sb-ext:seed-random-state ,seed))
-         (the-world::+random-state+ (sb-ext:seed-random-state ,seed)))
+  "Evaluate BODY, so that RANDOM returns the same numbers each time. Worlds don't need it,
+they have their own source of chance."
+  `(let ((*random-state* (sb-ext:seed-random-state ,seed)))
      ,@body))
 
 (defmacro without-fog (&body body)

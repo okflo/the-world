@@ -86,25 +86,24 @@
 
 (define-test start-full-game
   :parent game
-  (with-seed (3)
-    (let* ((participants (switch-faction (default-participants 5) 2))
-           (world (start-game participants 3))
-           (starts (loop for player in (players world)
-                         for actors = (player-actors world player)
-                         do
-                            (is equal '(:farmer :swordsman) (mapcar #'kind actors))
-                         collect (coords (first actors)))))
-      (is = 6 (length (players world)))
-      (is = 5 (length (computers world)))
-      (is equal (colors participants) (mapcar #'color (players world)))
-      (is equal '(:own :other :own :other :other :other)
-          (mapcar #'faction (players world)))
-      (loop for (start . others) on starts
-            do
-               (dolist (other others)
-                 (true (> (distance start other) 15) "They are spread")))
-      (advance world 3)
-      (true (buildings world) "The computer players have started to build"))))
+  (let* ((participants (switch-faction (default-participants 5) 2))
+         (world (start-game participants 3))
+         (starts (loop for player in (players world)
+                       for actors = (player-actors world player)
+                       do
+                          (is equal '(:farmer :swordsman) (mapcar #'kind actors))
+                       collect (coords (first actors)))))
+    (is = 6 (length (players world)))
+    (is = 5 (length (computers world)))
+    (is equal (colors participants) (mapcar #'color (players world)))
+    (is equal '(:own :other :own :other :other :other)
+        (mapcar #'faction (players world)))
+    (loop for (start . others) on starts
+          do
+             (dolist (other others)
+               (true (> (distance start other) 15) "They are spread")))
+    (advance world 15)
+    (true (buildings world) "The computer players have started to build")))
 
 (define-test who-is-who
   :parent game

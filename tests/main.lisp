@@ -15,15 +15,12 @@
 
 (define-test different-chance
   :parent main
-  (let ((*random-state* (sb-ext:seed-random-state 1))
-        (+random-state+ (sb-ext:seed-random-state 1)))
-    (flet ((numbers ()
-             (list (random (expt 2 60)) (random (expt 2 60) +random-state+))))
-      (let ((before (progn (renew-chance) (numbers))))
-        (setf *random-state* (sb-ext:seed-random-state 1)
-              +random-state+ (sb-ext:seed-random-state 1))
-        (renew-chance)
-        (false (intersection before (numbers)))))))
+  (let ((*random-state* (sb-ext:seed-random-state 1)))
+    (renew-chance)
+    (let ((before (random (expt 2 60))))
+      (setf *random-state* (sb-ext:seed-random-state 1))
+      (renew-chance)
+      (isnt = before (random (expt 2 60))))))
 
 (define-test log-of-errors
   :parent main
@@ -42,6 +39,10 @@
               (before (number)))
           (log-error condition file)
           (true (< (number) before) "A large one is replaced"))))))
+
+(define-test sample-game
+  :parent main
+  (is = (the-world::sample-checksum) (the-world::sample-checksum)))
 
 (define-test version
   :parent main

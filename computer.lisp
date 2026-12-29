@@ -435,9 +435,10 @@ the longest time."
   (+ (abs (- (first from) (first to)))
      (abs (- (second from) (second to)))))
 
-(defun unknown-place (computer scout others)
+(defun unknown-place (computer scout others chance)
   "Return the coords, SCOUT should explore next, or nil, if there is nothing left.
-The places, where the OTHERS are going to, are left out."
+The places, where the OTHERS are going to, are left out. If there are several, CHANCE
+decides."
   (let ((goals (loop for other in others
                      when (way other)
                        collect (first (last (way other)))))
@@ -459,14 +460,14 @@ The places, where the OTHERS are going to, are left out."
                       (setf closest coords
                             closest-steps way))))
                  ;; any of them, all with the same probability
-                 ((zerop (random (incf number) +random-state+))
+                 ((zerop (chance-below chance (incf number)))
                   (setf far coords))))
     (or closest far)))
 
-(defun random-place (computer)
-  "Return the coords of any tile, that warriors can reach."
-  (loop with number = (random (hash-table-count (warrior-steps computer))
-                              +random-state+)
+(defun random-place (computer chance)
+  "Return the coords of any tile, that warriors can reach. CHANCE decides."
+  (loop with number = (chance-below chance
+                                    (hash-table-count (warrior-steps computer)))
         for coords being the hash-keys of (warrior-steps computer)
         for index from 0
         when (= index number)
@@ -494,10 +495,11 @@ are no warriors, but a place for a building is needed."
                                     (and (way farmer) (null (task farmer))))
                                   farmers)
                           (site-missing-p world computer))))
-        (let ((place (or (unknown-place computer scout (remove scout scouts))
+        (let ((place (or (unknown-place computer scout (remove scout scouts)
+                                        (chance world))
                          ;; everything is explored, but somebody may be hiding
                          (when scouts
-                           (random-place computer)))))
+                           (random-place computer (chance world))))))
           (when place
             (list :move (list (id scout)) place)))))))
 

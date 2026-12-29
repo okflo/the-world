@@ -94,8 +94,9 @@ the other way round."
                    (getf (first participants) :faction))))
         participants))
 
-(defun start-game (participants &optional seed)
-  "Return a new world for PARTICIPANTS, the computer players are ready to think."
+(defun start-game (participants &optional (seed (random-seed)))
+  "Return a new world for PARTICIPANTS, the computer players are ready to think.
+The same SEED results in the same game, as long as the orders are the same, too."
   (let ((world (make-world participants seed (islands-p participants))))
     (loop for player in (players world)
           for participant in participants

@@ -251,6 +251,86 @@ signed programs.
 only if the game should be on flathub. its sandbox restricts the file
 browser.
 
+* network game
+the idea, decided on 2026-12-29: every computer runs the whole game, and
+only orders are sent ("lockstep"). the host collects them and tells
+everybody, in which step they are executed. a test showed, that copies
+of a game stay identical, if chance and orders are the same (one game,
+one computer).
+- everybody has the whole map, so a modified game could look through the
+  fog. that is accepted.
+- it is for the local network, or with an address, if the host opens a
+  port or everybody uses a vpn. there is no server of our own.
+- usocket from quicklisp for the network.
+the entries are in the order, in which they should be done. each one with
+tests, documentation, and a thought about saving.
+** DONE network 1: chance belongs to the world
+CLOSED: [2026-12-29 Tue]
+- a small random generator of our own, that doesn't depend on sbcl. its
+  state is a part of the world, and is saved.
+- use it for everything in the model: resources, starting places,
+  computer players. the same seed results in the same game, this also
+  solves the suggestion "the seed isn't for everything".
+- the gui must not use it, else the copies would differ.
+-> see chance.lisp. saved games of version 0.1 can still be loaded.
+** DONE network 2: orders belong to a step
+CLOSED: [2026-12-29 Tue]
+- number the steps of a world.
+- orders wait in a list for their step, also the ones of a game without
+  network. everybody executes them in the same sequence.
+- in a network game the host says, up to which step the time may go on,
+  not the local clock. nobody skips steps (see +max-steps+), who is
+  behind has to catch up.
+- the order of a player takes effect about 0.1 to 0.2 seconds later,
+  configurable.
+-> done in a simpler way, see session.lisp: the host performs orders at
+  once and sends orders and steps in one stream. the others do the same
+  in the same sequence, 0.1 seconds later (+guest-delay+). so no order
+  has to wait for a step, and a game without network stays as it was.
+** DONE network 3: notice, if copies differ
+CLOSED: [2026-12-29 Tue]
+- a checksum of the state of a world, fast enough to compare it every few
+  seconds.
+- test: two worlds in one process get the same orders and stay
+  identical, with computer players, fights and ships.
+- the same between linux and windows (wine).
+-> identical: 6 games with 6 computer players each, 5 to 25 minutes, and
+  one game on 5 linux systems and windows (wine). "make test-packages"
+  compares it from now on.
+** TODO network 4: messages and connections
+- messages are plain data. read them strictly: no *read-eval*, no new
+  symbols, a limit for the size.
+- tcp with usocket, without blocking the window. try first, if this works
+  in wine, too.
+- the host only accepts orders for the player of the connection.
+- at the beginning, compare the version of the game and a checksum of all
+  tables with values. :testing is off.
+- the host sends the start as a saved game (about 2 MB, compressed 0.5).
+- if a copy differs (different-p), write it to the log, and the host
+  sends the state again.
+- the host waits for guests, who are too far behind.
+- test it with two programs on one computer.
+- add usocket and its license to the packages.
+** TODO network 5: host and join at the start screen
+- "host game": a lobby, everybody who joins appears there. the host
+  chooses the computer players, factions and islands, and starts.
+- "join game": enter the address of the host.
+- everybody chooses the own name and color.
+- tell clearly, why something isn't possible: no connection, another
+  version, the game is full or has already started.
+** TODO network 6: find games in the local network
+- the host answers a broadcast (udp), "join game" lists the games found.
+- the address can always be entered, as some networks and firewalls block
+  broadcasts.
+- describe in the README, what to allow in the windows firewall.
+** TODO network 7: pause, save, leave and return
+- everybody may pause and go on, everybody sees who did it.
+- while somebody's connection hangs, all wait and see for whom.
+- if somebody drops out or surrenders, tell it. who drops out is replaced
+  by a computer player, until the player returns with the same name.
+- if the host leaves, the game ends for all, but can be saved before.
+- saving works for everybody, a saved network game can be hosted again.
+
 * bugs
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]
@@ -388,10 +468,12 @@ since they can anchor, they have a task and don't count as warriors any
 more (see warrior-p). a ship with a cannon ignores enemies near, until
 it is attacked or gets an order. idea: only count real work as a task
 there.
-** SUGGESTED the seed isn't for everything
+** DONE the seed isn't for everything
+CLOSED: [2026-12-29 Tue]
 the same seed results in the same landscape, but the resources and the
 starting places are different each time. idea: use it for everything,
 f.e. to play the same game again, or for a network game.
+-> solved by "network 1".
 ** SUGGESTED the computer forgets enemies without buildings overseas
 actors are only known, while somebody sees them. if the ship finds a
 single farmer on an explored island and sails back to get the

@@ -115,7 +115,12 @@ test-appimage: ## start the packages for Linux on other distributions
 test-window: ## start the package for Windows in another Wine
 	delivery/test-windows.sh
 
-test-packages: test-appimage test-window ## do both of them
+# Copies of a game must stay the same on all systems. The self-test prints the checksum of one.
+test-packages: test-appimage test-window ## do both of them, and compare their games
+	@test "$$(grep -h '^Checksum of a game' delivery/out/test/*.log | tr -d '\r' | sort -u | wc -l)" = 1 \
+	    && echo "fine    the same game everywhere" \
+	    || { echo "FAILED  the games are different:"; \
+	         grep '^Checksum of a game' delivery/out/test/*.log; exit 1; }
 
 # One after the other, as each step only makes sense, if the one before was fine.
 release: ## check, test, build and try all packages, write their checksums

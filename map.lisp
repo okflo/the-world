@@ -143,13 +143,13 @@ nil, see CURRENT-PRODUCT.")
    (arena :initarg :arena :accessor arena
           :initform (make-array '(100 100) :initial-element nil))))
 
-(defun initial-resources (kind)
-  "Return random resources for a tile of KIND."
+(defun initial-resources (kind chance)
+  "Return random resources for a tile of KIND, CHANCE is the source of them."
   (vary-resources (kind-property +tiles+ kind :resources)
-                  (kind-property +tiles+ kind :chances)))
+                  (kind-property +tiles+ kind :chances)
+                  chance))
 
-(defun make-tile (kind coords height
-                  &optional overlay (resources (initial-resources kind)))
+(defun make-tile (kind coords height &optional overlay resources)
   "Return a new tile. OVERLAY is the kind of a finished building on it or nil."
   (make-instance 'tile
                  :kind kind
@@ -176,10 +176,10 @@ It is negative below the level of the sea."
                        (* +deepest-feet+ (/ difference sea-level)))
                    10)))))
 
-(defun change-tile (tile new-kind)
-  "Change TILE to NEW-KIND with new random resources."
+(defun change-tile (tile new-kind chance)
+  "Change TILE to NEW-KIND with new random resources from CHANCE."
   (setf (kind tile) new-kind
-        (resources tile) (initial-resources new-kind)))
+        (resources tile) (initial-resources new-kind chance)))
 
 (defparameter +unknown-tile+
   nil)
@@ -193,23 +193,27 @@ It is negative below the level of the sea."
       (aref (field pf) (first coords) (second coords))
       +unknown-tile+))
 
-(defun generate-map (size &key (cities 3) (villages 10) seed)
+(defun generate-map (size &key (cities 3) (villages 10) (seed (random-seed)))
   "Generates a playfield of SIZE (width height).
 CITIES and VILLAGES are the maximum numbers per continent. The same SEED (an
-integer) results in the same map, without it is a random one."
+integer) results in the same map with the same resources, without it is a random one."
   (let ((playfield (make-array size))
-        (genmap (apply #'map-generation:generate-map (first size) (second size)
+        (chance (make-chance seed))
+        (genmap (map-generation:generate-map (first size) (second size)
                        :islands 20
                        :cities cities
                        :villages villages
-                       (when seed (list :seed seed)))))
+                       :seed seed)))
     (loop for ix from 0 to (1- (first size))
           do
              (loop for iy from 0 to (1- (second size))
                    do
                       (setf
                        (aref playfield ix iy)
-                       (make-tile (map-generation:tile-kind (aref genmap ix iy))
-                                  (list ix iy)
-                                  (map-generation:tile-height (aref genmap ix iy))))))
+                       (let ((kind (map-generation:tile-kind (aref genmap ix iy))))
+                         (make-tile kind
+                                    (list ix iy)
+                                    (map-generation:tile-height (aref genmap ix iy))
+                                    nil
+                                    (initial-resources kind chance))))))
     playfield))

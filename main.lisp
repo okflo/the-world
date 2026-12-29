@@ -56,10 +56,9 @@
   directory)
 
 (defun renew-chance ()
-  "Let chance be different in each session. Otherwise it would be the same as at the time,
-when the program was built."
-  (setf *random-state* (make-random-state t)
-        +random-state+ (make-random-state t)))
+  "Let RANDOM be different in each session. Otherwise it would be the same as at the time,
+when the program was built. Only the GUI uses it, for games see chance.lisp."
+  (setf *random-state* (make-random-state t)))
 
 (defun prepare-delivered-game (directory &optional software-p)
   "Do everything, that is different from playing in the REPL. The game is in DIRECTORY.
@@ -186,6 +185,15 @@ the name of a file in the current directory for a screenshot or nil."
     (unload-sheets))
   t)
 
+(defun sample-checksum ()
+  "Return the checksum of a game between computers, that is always the same. It has to be the
+same number on each system, otherwise they can't play together, see session.lisp."
+  (let ((world (start-game (default-participants 3) 42)))
+    (loop repeat (round 240 +seconds-per-step+)
+          do
+             (step-world world))
+    (world-checksum world)))
+
 (defun run-program (arguments)
   "Do, what ARGUMENTS of the command line tell: nothing to play, --version or --self-test,
 optionally with the name of a picture. With --software before them, the graphics card isn't
@@ -202,7 +210,8 @@ used, this also happens by itself, if there is no other way. Return the exit cod
                 ((equal (first arguments) "--self-test")
                  (self-test (second arguments))
                  (format t "The World ~A works~:[~;, drawn by software~].~%"
-                         +version+ software-p))
+                         +version+ software-p)
+                 (format t "Checksum of a game: ~D~%" (sample-checksum)))
                 (t
                  (the-world)))
             (no-window (condition)

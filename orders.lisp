@@ -153,5 +153,5 @@ of their attacks. For a healing spell, TARGET is an own actor."
   (destructuring-bind (kind coords) arguments
     (let ((tile (get-tile (playfield world) coords)))
       (when (and (feature-p :testing) tile (assoc kind +tiles+))
-        (change-tile tile kind)
+        (change-tile tile kind (chance world))
         t))))

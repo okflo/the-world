@@ -31,17 +31,16 @@
 
 (define-test different-islands
   :parent geography
-  (with-seed (3)
-    (let* ((participants (switch-islands (default-participants 2)))
-           (world (start-game participants 3))
-           (starts (loop for player in (players world)
-                         collect (coords (first (player-actors world player)))))
-           (lands (loop for start in starts collect (land-at world start))))
-      (is = 3 (length (remove-duplicates (remove nil lands))))
-      (dolist (land lands)
-        (true (>= (land-size world land) +island-size+))
-        (true (find land (coasts (world-geography world)) :key #'third)
-              "Ships can get there")))))
+  (let* ((participants (switch-islands (default-participants 2)))
+         (world (start-game participants 3))
+         (starts (loop for player in (players world)
+                       collect (coords (first (player-actors world player)))))
+         (lands (loop for start in starts collect (land-at world start))))
+    (is = 3 (length (remove-duplicates (remove nil lands))))
+    (dolist (land lands)
+      (true (>= (land-size world land) +island-size+))
+      (true (find land (coasts (world-geography world)) :key #'third)
+            "Ships can get there"))))
 
 (define-test switching-islands
   :parent geography

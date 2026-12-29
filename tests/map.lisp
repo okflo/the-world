@@ -42,7 +42,7 @@
     (is equal '(1 1) (coords (tile-at world 1 1)))
     (false (tile-at world -1 0))
     (false (tile-at world 0 2))
-    (change-tile (tile-at world 1 0) :light-wood)
+    (change-tile (tile-at world 1 0) :light-wood (chance world))
     (is eq :light-wood (kind (tile-at world 1 0)))
     (true (plusp (resource (tile-at world 1 0) :wood)) "It gets new resources")))
 

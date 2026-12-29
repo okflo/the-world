@@ -12,15 +12,16 @@
   :components ((:file "packages")
                (:file "features" :depends-on ("packages"))
                (:file "map-generation" :depends-on ("packages"))
-               (:file "resources" :depends-on ("packages"))
+               (:file "chance" :depends-on ("packages"))
+               (:file "resources" :depends-on ("packages" "chance"))
                (:file "map"
-                :depends-on ("packages" "map-generation" "resources"))
+                :depends-on ("packages" "map-generation" "chance" "resources"))
                (:file "players" :depends-on ("packages" "resources"))
                (:file "actors" :depends-on ("packages" "map" "players"))
                (:file "sights" :depends-on ("packages"))
                (:file "load-assets"
                 :depends-on ("packages" "map" "players" "actors" "sights"))
-               (:file "the-world" :depends-on ("packages" "map" "actors"))
+               (:file "the-world" :depends-on ("packages" "chance" "map" "actors"))
                (:file "movement"
                 :depends-on ("packages" "map-generation" "map" "actors" "the-world"))
                (:file "exploring"
@@ -48,7 +49,7 @@
                              "ships"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
-                             "the-world" "movement" "exploring" "buildings"
+                             "chance" "the-world" "movement" "exploring" "buildings"
                              "ships" "attacks" "tasks" "economy" "orders"))
                (:file "computer-ships"
                 :depends-on ("packages" "map" "players" "actors" "the-world" "ships"
@@ -56,6 +57,9 @@
                              "computer"))
                (:file "game"
                 :depends-on ("packages" "players" "actors" "the-world" "computer"))
+               (:file "session"
+                :depends-on ("packages" "chance" "map" "players" "actors" "the-world"
+                             "orders"))
                (:file "saving"
                 :depends-on ("packages" "map" "players" "actors" "the-world" "attacks"
                              "geography" "computer"))
@@ -70,7 +74,7 @@
                              "gui" "game-menu"))
                (:file "main"
                 :depends-on ("packages" "features" "load-assets" "gui" "game-menu"
-                             "start-screen"))))
+                             "start-screen" "game" "the-world" "session"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
@@ -80,6 +84,7 @@
   :serial t
   :components ((:file "package")
                (:file "helpers")
+               (:file "chance")
                (:file "resources")
                (:file "map")
                (:file "movement")
@@ -98,6 +103,7 @@
                (:file "start-screen")
                (:file "computer-ships")
                (:file "saving")
+               (:file "session")
                (:file "game-menu")
                (:file "main")
                (:file "documentation")

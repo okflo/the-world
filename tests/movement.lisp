@@ -111,7 +111,7 @@
          (elf (place-actor world nil :elf '(0 0))))
     (send-actors world (list elf) '(4 0))
     (advance-actors world 0.3)
-    (change-tile (tile-at world 1 0) :water)
+    (change-tile (tile-at world 1 0) :water (chance world))
     (loop repeat 500 do (advance-actors world 0.02))
     (is equal '(0.0 0.0) (location elf) "It returns to its tile")
     (false (moving-actors world))))

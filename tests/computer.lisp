@@ -143,13 +143,12 @@ Wood and gold are enough for a long game."
 
 (define-test on-a-generated-map
   :parent computer
-  (with-seed (1)
-    (let* ((world (make-world '("Anna" "Bert") 1))
-           (player (bert world)))
-      (add-computer world player)
-      (advance world 720)
-      (true (subsetp '(:sawmill :farm :barracks) (building-kinds world)))
-      (true (warriors (player-actors world player))))))
+  (let* ((world (make-world '("Anna" "Bert") 1))
+         (player (bert world)))
+    (add-computer world player)
+    (advance world 720)
+    (true (subsetp '(:sawmill :farm :barracks) (building-kinds world)))
+    (true (warriors (player-actors world player)))))
 
 (define-test army
   :parent computer
@@ -306,18 +305,18 @@ Wood and gold are enough for a long game."
     (let ((computer (add-computer world bert))
           (scout (place-actor world bert :swordsman '(0 0))))
       (explore world bert '(0 0) 100)
-      (is eq nil (unknown-place computer scout '()))
+      (is eq nil (unknown-place computer scout '() (make-chance 1)))
       (is eq :move (first (think-of-exploring
                            world computer (player-actors world bert) '()))
           "Somebody may be hiding")
       (is = 12 (length (remove-duplicates
                         (loop repeat 1000
-                              for place = (the-world::random-place computer)
+                              for place = (the-world::random-place computer (chance world))
                               when place
                                 collect place)
                         :test #'equal))
           "Every place is possible")
-      (true (loop repeat 1000 always (the-world::random-place computer)))
+      (true (loop repeat 1000 always (the-world::random-place computer (chance world))))
       (setf (feature-p :fog-of-war) nil)
       (false (think-of-exploring world computer (player-actors world bert) '())))))
 
@@ -339,6 +338,6 @@ Wood and gold are enough for a long game."
         (set-stock bert :wood 10)
         (false (clearing) "Too expensive")
         (set-stock bert :wood 500 :stone 500)
-        (change-tile (tile-at world 5 0) :light-wood)
+        (change-tile (tile-at world 5 0) :light-wood (chance world))
         (setf (resource (tile-at world 5 0) :wood) 100)
         (false (clearing) "There is another place")))))

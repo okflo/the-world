@@ -24,12 +24,12 @@
 
 (define-test variation
   :parent resources
-  (with-seed (1)
-    (let ((amounts (loop repeat 1000
-                         collect (getf (vary-resources '(:stone 1000) nil) :stone)))
-          (gold (loop repeat 1000
-                      count (getf (vary-resources '(:gold 100) '(:gold 0.3))
-                                  :gold))))
-      (true (every (lambda (amount) (<= 500 amount 1500)) amounts))
-      (true (< 950 (/ (reduce #'+ amounts) 1000) 1050))
-      (true (< 250 gold 350) "Not every tile has gold"))))
+  (let* ((chance (make-chance 1))
+         (amounts (loop repeat 1000
+                        collect (getf (vary-resources '(:stone 1000) nil chance) :stone)))
+         (gold (loop repeat 1000
+                     count (getf (vary-resources '(:gold 100) '(:gold 0.3) chance)
+                                 :gold))))
+    (true (every (lambda (amount) (<= 500 amount 1500)) amounts))
+    (true (< 950 (/ (reduce #'+ amounts) 1000) 1050))
+    (true (< 250 gold 350) "Not every tile has gold")))
