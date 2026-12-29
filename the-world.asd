@@ -66,7 +66,10 @@
                 :depends-on ("packages" "load-assets" "saving" "gui"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
-                             "gui" "game-menu"))))
+                             "gui" "game-menu"))
+               (:file "main"
+                :depends-on ("packages" "features" "load-assets" "gui" "game-menu"
+                             "start-screen"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
@@ -95,6 +98,7 @@
                (:file "computer-ships")
                (:file "saving")
                (:file "game-menu")
+               (:file "main")
                (:file "documentation")
                (:file "manual"))
   :perform (asdf:test-op (operation system)

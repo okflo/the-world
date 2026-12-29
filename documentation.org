@@ -40,6 +40,21 @@ The button with three lines in the upper right corner unfolds it:
 In the file browser, a click opens a directory or chooses a file, the name can also be
 typed. The wheel scrolls, Enter confirms, Escape cancels.
 
+** From the command line
+
+The =Makefile= does the same without the REPL. =make= alone lists all targets:
+
+| Target               | Effect                                                 |
+|----------------------+--------------------------------------------------------|
+| =make build=         | compile all code                                       |
+| =make test=          | run all tests; it fails, if one of them does           |
+| =make run=           | start the game from the sources                        |
+| =make appimage=      | build the packages for Linux, see [[*Delivering the game]] |
+| =make window=        | build the package for Windows                          |
+| =make test-packages= | start the ones for Linux on other distributions        |
+| =make clean=         | delete the packages and what is left from building     |
+| =make distclean=     | delete the downloaded tools for Windows, too           |
+
 ** Mouse
 
 | Input                                | Effect                                                      |
@@ -126,6 +141,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
 | =file-browser/=       | a library of its own, see [[*The file browser]]                   |
 | =start-screen.lisp=   | the start screen and the main function =the-world=            |
+| =main.lisp=           | the main function of the delivered game, errors, self-test    |
 
 ** Conventions
 
@@ -405,7 +421,7 @@ editor:
 
 Raylib has none, so =file-browser/= contains one. It is a library of its own, with an own ASDF
 system and package =file-browser=, and doesn't know anything about this game. All it needs is
-an open window of raylib and SBCL:
+an open window of raylib and SBCL, on Linux or Windows:
 
 #+begin_src lisp
 (file-browser:browse :save                  ; or :load
@@ -465,6 +481,61 @@ game.
 
 Animals (/sights/) are only decoration: where they are follows from the coords and the time
 alone, nothing of it is stored.
+
+* Delivering the game
+
+Players need neither SBCL nor any library. There is one program, containing SBCL, all Lisp
+libraries and the code, and beside it raylib, libffi and the images.
+
+** Making a release
+
+1. Set =:version= in =the-world.asd=. It becomes a part of the names of the files.
+2. Test the game and build the packages:
+   #+begin_src sh
+   make test
+   make appimage        # also a tar.gz, needs Docker (delivery/linux.sh)
+   make window          # a zip, needs Wine and 7z (delivery/windows.sh)
+   make test-packages   # tries the ones for Linux elsewhere (delivery/test-linux.sh)
+   #+end_src
+3. Try the packages on real computers.
+
+The results are in =delivery/out/=, which isn't a part of the repository. The first time takes
+some minutes. All downloads have a fixed version and a checksum, change both together.
+
+- /Linux/: programs only run with the same or a newer glibc than the one, they were built
+  with. So everything is built in a container with Debian 11 (glibc 2.31). Its packages come
+  from a snapshot of the archive, as it isn't maintained any more.
+- /Windows/: SBCL can't build for other systems, but SBCL for Windows runs in Wine. It gets
+  its own Wine in =delivery/out/windows-tools/=. =windows/icon.c= puts the icon into SBCL,
+  before the game is added.
+- /AppImage/: if a system can't mount it, it starts with =--appimage-extract-and-run=.
+
+| File in =delivery/=    | Purpose                                                |
+|------------------------+--------------------------------------------------------|
+| =common.sh=            | what both scripts need                                 |
+| =sources.lisp=         | copies the game, the Lisp libraries and their licenses |
+| =build.lisp=           | loads them and writes the program                      |
+| =linux/=               | the container and what is done in it                   |
+| =windows/=             | the icon tool and the license of SBCL                  |
+| =icon.png=, =icon.ico= | the icon                                               |
+| =README.txt=           | for the players                                        |
+
+** What is different in a delivered game
+
+=main= in =main.lisp= is called instead of =the-world=:
+
+- Images and libraries are searched beside the program (=+root+=).
+- The feature =:testing= is off.
+- Chance starts anew (=renew-chance=). Otherwise it would continue as it was, when the program
+  was built.
+- Errors are written to a log, and the game stops:
+  - Linux: =~/.local/share/the-world/the-world.log=
+  - Windows: =%LOCALAPPDATA%\the-world\the-world.log=, and there is a window with the error
+- =--version= tells the version, =--self-test= opens the window for a moment and uses images,
+  shaders, saving and loading. With the name of a picture, it makes a screenshot.
+
+A new library or a new kind of file has to be added to the scripts as well. New images in
+=assets/= (png) are included by themselves.
 
 * Adjusting the game
 
@@ -703,6 +774,14 @@ In =saving.lisp=:
 | =+save-columns+= | =100=   |   | longer lines of a saved game are broken                   |
 | =+map-letters+=  | /list/  |   | letters for the kinds of tiles in the map of a saved game |
 
+*** Delivered game
+
+In =main.lisp=:
+
+| Variable     | Default  |   | Effect                                                           |
+|--------------+----------+---+------------------------------------------------------------------|
+| =+log-size+= | =200000= |   | if the file with the errors has more bytes, a new one is started |
+
 *** File browser
 
 In =file-browser/file-browser.lisp=, package =file-browser=:
@@ -812,6 +891,9 @@ something.
 | =+tile-width+=                      | width of a tile in pixels, a constant, as the images have this size |
 | =+tile-height+=                     | its height                                                          |
 | =+unknown-tile+=                    | what =get-tile= returns outside of the map                          |
+| =+root+=                            | directory of the delivered game, nil in the REPL                    |
+| =+version+=                         | version of the game, from =the-world.asd=                           |
+| =file-browser::+windows-p+=         | true, if paths are the ones of Windows                              |
 | =+save-version+=                    | version of the format of saved games                                |
 | =+unsaved-slots+=                   | what isn't saved by itself, see [[*Saving and loading]]                 |
 | =+saved-classes+=                   | classes, whose objects are saved in place                           |
@@ -943,7 +1025,7 @@ Write tests, update this file, and think of [[*Saving and loading]].
 
 * Tests
 
-They use Parachute and need no window:
+They use Parachute and need no window. =make test= runs all of them, or in the REPL:
 
 #+begin_src lisp
 (asdf:test-system :the-world)

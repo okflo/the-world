@@ -1,0 +1,5 @@
+The beginning of the AppImage, that opens it, is the "type2-runtime" of the AppImage project,
+release 20251108, under the MIT license. Its source and all licenses, also the ones of the
+libraries in it (f.e. squashfuse and libfuse), are at
+
+    https://github.com/AppImage/type2-runtime

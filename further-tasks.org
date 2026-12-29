@@ -175,7 +175,8 @@ CLOSED: [2026-12-29 Tue]
 - for the future, if new features are implemented, consider that save
   and load must be improved, if necessary, to load/save the
   game-state.
-** TODO make the game deliverable
+** DONE make the game deliverable
+CLOSED: [2026-12-29 Tue]
 needed for every kind of package, see the next entries.
 - build one executable with save-lisp-and-die, containing sbcl, all
   libraries and the code.
@@ -185,27 +186,61 @@ needed for every kind of package, see the next entries.
 - a main function: opens the window, exits cleanly, and writes errors
   to a log file instead of starting the debugger.
 - the feature :testing is off in a release.
-** TODO build script for linux: tar.gz and AppImage
+** DONE build script for linux: tar.gz and AppImage
+CLOSED: [2026-12-29 Tue]
 - build sbcl and raylib in a docker container with an old debian, as the
   game only runs with the same or a newer glibc than it was built with
   (the ones of arch are too new for most other distributions).
 - produce a tar.gz with a start script and an AppImage from the same
-  directory: executable, libraylib.so, libzstd.so, assets, icon and
-  desktop file.
-- include the licenses of raylib, cl-raylib, sbcl and the lisp
+  directory: executable, libraylib.so, libffi.so, libzstd.so, assets,
+  icon and desktop file.
+- cl-raylib needs libffi: its headers and gcc to build, the library to
+  run.
+- include the licenses of raylib, cl-raylib, sbcl, libffi and the lisp
   libraries.
 - describe in documentation.org, how to make a release.
 ** TODO test the packages on other distributions
 - start them in containers with f.e. debian, ubuntu and fedora.
+  -> done: debian 12 and 13, ubuntu 20.04 and 24.04, fedora, see
+  delivery/test-linux.sh.
 - graphics can't be tested completely there, so also try it on a real
   desktop.
+  -> still to do, needs a real computer.
+** DONE file browser for windows
+CLOSED: [2026-12-29 Tue]
+- it has to handle paths with "\" and drives like "C:".
+- the test "listing" creates a directory with "*" in its name, that is
+  forbidden on windows, so it needs another one there.
+- everything else passed: 2299 checks with sbcl for windows in wine.
+** DONE build script for windows with wine
+CLOSED: [2026-12-29 Tue]
+a small test on 2026-12-29 worked: sbcl for windows, running in wine,
+built an exe with cl-raylib, that draws rectangles, text and images.
+- used versions:
+  - sbcl 2.7.0 (msi from sbcl.org, unpacked with "wine msiexec /a")
+  - raylib 6.2 win64 mingw-w64 (github, raysan5/raylib)
+  - w64devkit 2.12.1 x64 (github, skeeto/w64devkit), a portable gcc
+  - libffi 3.8.3 (msys2, package mingw-w64-x86_64-libffi)
+- use an own WINEPREFIX, not ~/.wine.
+- while building: gcc and the dlls in WINEPATH, the headers of libffi in
+  C_INCLUDE_PATH, CC=gcc, SBCL_HOME. the message, that pkg-config doesn't
+  find libffi, is harmless.
+- deliver a zip: exe, raylib.dll, libffi-8.dll, assets and licenses. the
+  test had 53 MB, 14 MB as zip.
+- no console window beside the game, and an icon for the exe.
+- describe it in documentation.org.
+** TODO test the game on a real windows
+wine used no real graphics card, and the shaders for water, fog and
+pause haven't been tried in the windows version yet. use a virtual
+machine or the computer of a friend.
+-> in wine everything works, also the shaders. still to do: real windows.
 ** SUGGESTED a license for the game
 it has none yet. it is needed, before the game is published. which one
 is up to you.
-** SUGGESTED deliver the game for windows and macos
-sbcl can't build for other systems, so each needs its own machine, f.e.
-github actions. the file browser assumes paths with "/". macos also
-wants signed programs.
+** SUGGESTED deliver the game for macos
+sbcl can't build for other systems, and there is nothing like wine for
+macos, so it needs a mac, f.e. at github actions. macos also wants
+signed programs.
 ** SUGGESTED flatpak
 only if the game should be on flathub. its sandbox restricts the file
 browser.

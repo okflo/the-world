@@ -1,13 +1,24 @@
 (in-package :the-world)
 
+(defvar +root+ nil
+  "The directory of the delivered game, see main.lisp. In the REPL it is nil.")
+
 (defun root-path ()
-  "Return the directory of the system."
-  (asdf:system-source-directory :the-world))
+  "Return the directory, that contains the one with the assets."
+  (or +root+ (asdf:system-source-directory :the-world)))
+
 (defun assets-file (file)
   "Return the whole name of FILE in the directory of the assets."
-  (format nil "~A/assets/~A"
-          (namestring (root-path))
-          file))
+  (let ((name (sb-ext:native-namestring
+               (merge-pathnames (format nil "assets/~A" file) (root-path)))))
+    (unless (probe-file (sb-ext:parse-native-namestring name))
+      ;; raylib would go on without it and fail somewhere else
+      (error "The file ~A is missing." name))
+    ;; On Windows, raylib can't open files in directories like C:/Jörg/. So the delivered
+    ;; game runs in its own directory, see ENTER-DIRECTORY.
+    (if (and +root+ (member :win32 *features*))
+        (format nil "assets/~A" file)
+        name)))
 
 ;;; Textures are only valid as long as the window is open. So they are kept
 ;;; here, separated from the model, and are looked up by kind when drawing.

@@ -11,7 +11,8 @@
                 #:click-entry #:type-character #:delete-character #:full-name
                 #:file-there-p #:problem #:confirm-text #:attempt #:areas
                 #:inside-p #:entry-at #:fit-text #:place #:entries #:first-row
-                #:file-name #:message #:native-path))
+                #:file-name #:message #:native-path #:native-name
+                #:+windows-p+))
 
 (in-package :file-browser-tests)
 
@@ -21,7 +22,7 @@
   "Call FUNCTION with the name of a new directory, that contains NAMES. Those with a
 slash at the end are directories. It is removed afterwards."
   (let* ((name (format nil "~Afile-browser-~36R/"
-                       (sb-ext:native-namestring (uiop:temporary-directory))
+                       (native-name (uiop:temporary-directory))
                        (random (expt 36 10) (make-random-state t)))))
     (flet ((path (part) (native-path (format nil "~A~A" name part))))
       (ensure-directories-exist (path ""))
@@ -47,27 +48,52 @@ slash at the end are directories. It is removed afterwards."
   (false (ends-with-p ".world" "world"))
   (is string= "/home/" (parent-directory "/home/ada/"))
   (is string= "/" (parent-directory "/home/"))
-  (is eq nil (parent-directory "/"))
+  (let ((+windows-p+ nil))
+    (is eq nil (parent-directory "/")))
   (is string= (directory-name (user-homedir-pathname))
       (directory-name "/there/is/no/such/directory")))
 
 (define-test listing
   :parent file-browser
-  (with-files (directory "b.world" "A.world" "text.txt" ".hidden.world" "z/" "Games/"
-                         ".git/" "od*d [1]/" "od*d [1]/inner.world")
-    (is equal '("../" "Games/" "od*d [1]/" "z/" "A.world" "b.world")
-        (directory-entries directory "world"))
-    (is equal '("../" "Games/" "od*d [1]/" "z/" "A.world" "b.world" "text.txt")
-        (directory-entries directory))
-    (is equal '("../" "inner.world")
-        (directory-entries (format nil "~Aod*d [1]/" directory) "world")
-        "Strange names are possible")
-    (sb-ext:run-program "/bin/ln" (list "-s" (format nil "~Az" directory)
-                                        (format nil "~Alink" directory)))
-    (true (member "link/" (directory-entries directory "world") :test #'string=)
-          "A link to a directory is one, too")
-    (delete-file (native-path (format nil "~Alink" directory))))
+  ;; Windows allows less
+  (let* ((strange (if +windows-p+ "od d [1]/" "od*d [1]/"))
+         (inner (format nil "~Ainner.world" strange)))
+    (with-files (directory "b.world" "A.world" "text.txt" ".hidden.world" "z/" "Games/"
+                           ".git/" strange inner)
+      (is equal (list "../" "Games/" strange "z/" "A.world" "b.world")
+          (directory-entries directory "world"))
+      (is equal (list "../" "Games/" strange "z/" "A.world" "b.world" "text.txt")
+          (directory-entries directory))
+      (is equal '("../" "inner.world")
+          (directory-entries (format nil "~A~A" directory strange) "world")
+          "Strange names are possible")
+      (unless +windows-p+
+        (sb-ext:run-program "/bin/ln" (list "-s" (format nil "~Az" directory)
+                                            (format nil "~Alink" directory)))
+        (true (member "link/" (directory-entries directory "world") :test #'string=)
+              "A link to a directory is one, too")
+        (delete-file (native-path (format nil "~Alink" directory))))))
   (is equal '("../") (directory-entries "/there/is/nothing/")))
+
+(define-test windows
+  :parent file-browser
+  (let ((+windows-p+ t))
+    (is string= "C:/" (parent-directory "C:/games/"))
+    (is string= "" (parent-directory "C:/") "All drives are above one")
+    (is eq nil (parent-directory ""))
+    (let ((browser (make-browser :save :type "world")))
+      (go-to browser "")
+      (is string= "Please choose a drive" (problem browser))
+      (click-entry browser "C:/")
+      (is string= "C:/" (place browser))
+      (loop for letter across "a\\b:c*/d"
+            do (type-character browser (char-code letter)))
+      (is string= "abcd" (file-name browser))
+      (is string= "C:/abcd.world" (full-name browser))))
+  ;; the real ones
+  (when (member :win32 *features*)
+    (true (member "C:/" (directory-entries "") :test #'string=))
+    (false (find #\\ (directory-name (user-homedir-pathname))))))
 
 (define-test choosing
   :parent file-browser

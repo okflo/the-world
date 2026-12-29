@@ -17,7 +17,8 @@
 ;;;                              :action (lambda (file) (write-text file) nil))
 ;;;
 ;;; Files and directories are strings here, like the operating system calls them.
-;;; Directories end with a slash.
+;;; Directories end with a slash. On Windows they look like C:/games/, and the directory
+;;; "" contains the drives.
 
 (defparameter +width+ 640
   "The width of the browser in pixels.")
@@ -36,6 +37,26 @@
 blue from 0 to 255.")
 
 ;;; Files and directories
+
+(defparameter +windows-p+ (and (member :win32 *features*) t)
+  "True, if the paths are the ones of Windows.")
+
+(defun native-name (path)
+  "Return the name of the pathname PATH. On Windows, it has slashes instead of backslashes."
+  (let ((name (sb-ext:native-namestring path)))
+    (if +windows-p+
+        (substitute #\/ #\\ name)
+        name)))
+
+(defun drives ()
+  "Return the names of all drives, f.e. (\"C:/\" \"D:/\"). There are only some on Windows."
+  #+win32
+  (loop with bits = (cffi:foreign-funcall "GetLogicalDrives" :uint32)
+        for number below 26
+        when (logbitp number bits)
+          collect (format nil "~C:/" (code-char (+ number (char-code #\A)))))
+  #-win32
+  nil)
 
 (defun native-path (name)
   "Return the pathname for NAME, in which characters like * have no special meaning."
@@ -57,18 +78,21 @@ If it doesn't exist, return the one of the home directory."
                                       directory
                                       (format nil "~A/" directory)))
                      directory)))))
-    (sb-ext:native-namestring (or (and found (truename found))
-                                  (user-homedir-pathname)))))
+    (native-name (or (and found (truename found))
+                     (user-homedir-pathname)))))
 
 (defun parent-directory (directory)
-  "Return the directory, that contains DIRECTORY, or nil, if it is the root."
-  (let ((slash (position #\/ directory :from-end t :end (1- (length directory)))))
-    (when slash
-      (subseq directory 0 (1+ slash)))))
+  "Return the directory, that contains DIRECTORY, or nil, if there is none."
+  (let ((slash (position #\/ directory :from-end t
+                                       :end (max 0 (1- (length directory))))))
+    (cond
+      (slash (subseq directory 0 (1+ slash)))
+      ;; above a drive are all drives
+      ((and +windows-p+ (string/= directory "")) ""))))
 
 (defun last-part (path)
   "Return the name of the pathname PATH without its directory. A slash at its end stays."
-  (let* ((name (sb-ext:native-namestring path))
+  (let* ((name (native-name path))
          (slash (position #\/ name :from-end t :end (max 0 (1- (length name))))))
     (if slash
         (subseq name (1+ slash))
@@ -81,6 +105,8 @@ If it doesn't exist, return the one of the home directory."
 (defun directory-entries (directory &optional type)
   "Return the names of everything to show in DIRECTORY: \"../\", the directories and the
 files, that end with .TYPE. Hidden ones are left out."
+  (when (string= directory "")
+    (return-from directory-entries (drives)))
   (flet ((names (paths)
            (sort (remove-if #'hidden-p (mapcar #'last-part paths)) #'string-lessp))
          (find-paths (wild)
@@ -96,8 +122,7 @@ files, that end with .TYPE. Hidden ones are left out."
                                (ignore-errors
                                 (uiop:directory-exists-p
                                  (native-path (format nil "~A/"
-                                                      (sb-ext:native-namestring
-                                                       path)))))))
+                                                      (native-name path)))))))
                          all))
            (files (set-difference all directories)))
       (append (when (parent-directory directory)
@@ -169,12 +194,16 @@ files, that end with .TYPE. Hidden ones are left out."
      (setf (file-name browser) entry
            (message browser) nil))))
 
+(defun forbidden-p (character)
+  "Return true, if CHARACTER can't be part of the name of a file."
+  (find character (if +windows-p+ "/\\<>:\"|?*" "/")))
+
 (defun type-character (browser code)
   "Add the character with CODE to the name, if it is possible there."
   (when (and (< (length (file-name browser)) +name-length+)
              ;; the ones, that the font of raylib contains
              (or (<= 32 code 126) (<= 161 code 255))
-             (/= code (char-code #\/)))
+             (not (forbidden-p (code-char code))))
     (setf (file-name browser)
           (format nil "~A~C" (file-name browser) (code-char code))
           (message browser) nil)))
@@ -206,6 +235,7 @@ no name yet."
 (defun problem (browser)
   "Return, why the chosen file can't be saved or loaded, or nil, if nothing is known."
   (cond
+    ((string= (place browser) "") "Please choose a drive")
     ((null (full-name browser)) "Please enter a name")
     ((and (eq (mode browser) :load) (not (file-there-p browser)))
      "There is no such file")))
@@ -354,7 +384,10 @@ the width of a text. With FROM-END-P, its end stays."
       (fill-area (area :panel) :white)
       (draw-border (area :panel) 2 :darkgray)
       (draw-text-in (area :title) (title browser) :centered-p t)
-      (draw-text-in (area :place) (place browser) :color :darkgray :from-end-p t)
+      (draw-text-in (area :place) (if (string= (place browser) "")
+                                      "All drives"
+                                      (place browser))
+                    :color :darkgray :from-end-p t)
       (draw-entries browser (area :list) (entry-at browser areas x y))
       ;; the name with a cursor
       (fill-area (area :name) (raylib:make-rgba 255 245 205 255))
