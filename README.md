@@ -7,6 +7,8 @@ The World is a real-time strategy game for Linux and Windows. Clear the forests,
 raise a wizards' tower, and lead your army against up to five computer players, on land and
 across the sea.
 
+**[Download it for Linux or Windows](https://github.com/okflo/the-world/releases/latest)**
+
 ![Two armies clash between their castles, while wizards cast frost and ships fight at the coast](delivery/screenshots/battle.png)
 
 ## What awaits you
@@ -75,7 +77,17 @@ Everything else is in the menu on the left, when somebody is selected. All keys 
 
 ## Playing it
 
-There are no ready-made downloads yet, so you have to build the game. For Linux, install
+[Download](https://github.com/okflo/the-world/releases/latest) the package for your system:
+
+- **Windows**: unpack the whole zip and start `the-world.exe`. The program isn't signed, so
+  Windows may warn you: "More info", then "Run anyway".
+- **Linux**: make the AppImage executable and start it.
+
+The game needs OpenGL 3.3. On Windows, it also runs without a graphics card, but slower.
+
+### Building it
+
+To run it from the sources on Linux, install
 [SBCL](https://www.sbcl.org), [Quicklisp](https://www.quicklisp.org),
 [raylib](https://www.raylib.com) 6.2, libffi (with its headers), a C compiler, git and make. Then:
 
@@ -93,8 +105,7 @@ To get a package that runs without any of this, also on other computers:
 | `make appimage` | an AppImage for Linux | Docker |
 | `make window` | a zip for Windows | Wine, 7z and curl |
 
-They are written to `delivery/out/`. The game needs OpenGL 3.3. On Windows, it also runs
-without a graphics card, but slower.
+They are written to `delivery/out/`.
 
 ## Looking inside
 
