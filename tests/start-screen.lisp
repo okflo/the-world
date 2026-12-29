@@ -2,24 +2,30 @@
 
 (define-test start-screen)
 
+(defun test-buttons (buttons width height)
+  "Test, that BUTTONS are inside the panel in a window of WIDTH and HEIGHT and don't overlap."
+  (multiple-value-bind (left top panel-width panel-height) (start-panel-area width height)
+    (loop for ((choice x y w h) . others) on buttons
+          do
+             (true (and (<= left x) (<= (+ x w) (+ left panel-width))
+                        (<= top y) (<= (+ y h) (+ top panel-height))
+                        (<= (+ y h) height))
+                   "~S is inside the panel" choice)
+             (true (loop for (nil x2 y2 w2 h2) in others
+                         never (and (< x (+ x2 w2)) (< x2 (+ x w))
+                                    (< y (+ y2 h2)) (< y2 (+ y h))))
+                   "~S overlaps no other" choice))))
+
 (define-test start-buttons-fit
   :parent start-screen
-  (loop with participants = (default-participants 5)
+  (loop with guests = (add-guest (add-guest (default-participants 5) 1 "Eva") 2 "Ben")
         for (width height) in '((1024 1024) (1600 1200) (1024 700))
-        for buttons = (start-buttons participants width height)
         do
-           (multiple-value-bind (left top panel-width panel-height)
-               (start-panel-area width height)
-             (loop for ((choice x y w h) . others) on buttons
-                   do
-                      (true (and (<= left x) (<= (+ x w) (+ left panel-width))
-                                 (<= top y) (<= (+ y h) (+ top panel-height))
-                                 (<= (+ y h) height))
-                            "~S is inside the panel" choice)
-                      (true (loop for (nil x2 y2 w2 h2) in others
-                                  never (and (< x (+ x2 w2)) (< x2 (+ x w))
-                                             (< y (+ y2 h2)) (< y2 (+ y h))))
-                            "~S overlaps no other" choice)))))
+           (test-buttons (start-buttons (default-participants 5) width height) width height)
+           (test-buttons (start-buttons guests width height :role :host) width height)
+           (test-buttons (start-buttons guests width height :role :guest :index 2)
+                         width height)
+           (test-buttons (join-buttons width height) width height)))
 
 (define-test start-choices
   :parent start-screen
@@ -35,7 +41,7 @@
       (true (chosen-p two '(:number 1)))
       (false (chosen-p two '(:number 2)))
       (is eq two (choose two '(:start)))
-      (dolist (choice '((:start) (:load) (:leave)))
+      (dolist (choice '((:start) (:load) (:leave) (:host) (:join)))
         (true (member choice (choices two) :test #'equal) "~S is there" choice)))
     (let ((color (third +player-colors+)))
       (true (chosen-p (choose two (list :color 1 color)) (list :color 1 color))))))
@@ -68,4 +74,6 @@
     (is equal '(:number 3) (key-choice :key-three))
     (is equal '(:start) (key-choice :key-enter))
     (is eq nil (key-choice :key-nine))
-    (is eq nil (key-choice :key-zero))))
+    (is equal '(:number 0) (key-choice :key-zero) "Only in the lobby there is a button for it")
+    (false (member '(:number 0) (start-buttons two 1024 1024)
+                   :key #'first :test #'equal))))

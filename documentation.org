@@ -27,6 +27,24 @@ At the start screen one chooses the own name, the number of computer players
 starts on the same land or on different islands. There one can also load a saved game or
 leave the game.
 
+** Playing via network
+
+- /Host game/ opens a lobby, where everybody appears, who joins. It shows the address the others
+  have to enter. The host chooses the number of computer players, their colors, all factions and
+  the islands, and starts the game.
+- /Join game/ asks for the address of the host, f.e. =10.0.0.5=, or =10.0.0.5:4000= for another
+  port than =+port+=.
+- In the lobby, everybody can change the own name and color.
+- If it isn't possible to join, it is told why: nobody can be reached there, the versions or the
+  rules are different, there is no place left, or the game has already started.
+- Everybody may pause the game and let it go on, and everybody sees, who has paused it.
+- If somebody leaves, a computer plays on. With the same name and address one can return, the start
+  screen remembers both. If the host leaves, the game is over for all.
+- Nothing for testing is possible, f.e. placing actors for free.
+
+Both computers have to be in the same network, or the port of the host has to be reachable from
+outside (TCP).
+
 ** The menu of the game
 
 The button with three lines in the upper right corner unfolds it:
@@ -36,6 +54,8 @@ The button with three lines in the upper right corner unfolds it:
   waits. An existing file is only replaced, if the button says =Overwrite=.
 - /Options/: gray, there are none yet.
 - /Surrender/: end the game at once and go back to the start screen.
+
+In a network game, a pause is one for everybody, but nobody waits for somebody who is saving.
 
 In the file browser, a click opens a directory or chooses a file, the name can also be
 typed. The wheel scrolls, Enter confirms, Escape cancels.
@@ -111,7 +131,7 @@ want is an *order*, a list of plain data.
                              |   orders            advance-world
   computer player ---think---+--> execute-order --> world --------+
                              |                        ^           |
-  (later: network) ----------+                        +-----------+
+  others via network --------+                        +-----------+
                                                       |
                              GUI draws <--------------+
 #+end_example
@@ -154,6 +174,8 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
 | =file-browser/=       | a library of its own, see [[*The file browser]]                   |
 | =start-screen.lisp=   | the start screen and the main function =the-world=            |
+| =party-view.lisp=     | what the player sees of the others in a network game (GUI)    |
+| =lobby.lisp=          | hosting and joining a game (GUI)                              |
 | =main.lisp=           | the main function of the delivered game, errors, self-test    |
 
 ** Conventions
@@ -239,7 +261,6 @@ same game. This only works, if two rules are followed:
 
 ** One game on several computers
 
-/This is in progress: it can't be started in the window yet, see further-tasks.org./
 
 Each computer has a copy of the whole world, only what matters is sent. The host has the
 original: orders are performed there at once, and only its clock counts. It sends a stream of
@@ -290,7 +311,11 @@ libraries are =usocket= and =bordeaux-threads=.
 - The world is sent as a saved game. It can also be saved by everybody, and continued by
   =host-world=.
 - Nothing is encrypted, and guests have the whole world, also what is in the fog.
-- On Windows, connecting doesn't respect a timeout, so =connect= has its own.
+- =connect= has its own timeout: the one of =usocket= does nothing on Windows, and on Linux it hides,
+  that the other computer has refused at once.
+- In the GUI, the slot =party= of the view contains the host or the visit, else it is nil. Orders go
+  through =give-order=, which passes them on. If the host has sent its world again, the view is
+  replaced, see =current-view=.
 - The number of a closed socket may belong to another connection at once. That is why only
   =forget-socket= closes it.
 
@@ -1011,6 +1036,15 @@ In =start-screen.lisp=:
 | =+start-tiles+=     | /list/  |   | kinds of tiles in the background         |
 | =+start-tile-size+= | =128=   |   | their size in pixels                     |
 | =+name-length+=     | =12=    |   | most letters of a name                   |
+
+*** Lobby
+
+In =lobby.lisp=:
+
+| Variable           | Default |   | Effect                                      |
+|--------------------+---------+---+---------------------------------------------|
+| =+address-length+= | =40=    |   | most letters of the address of a host       |
+| =+last-address+=   | =""=    |   | the address, that is offered to join a game |
 
 ** Internal variables
 

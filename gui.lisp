@@ -128,6 +128,8 @@ or actors are selected, but not both.")
          :documentation "Array like FOG for the explored tiles out of sight.")
    (mist-number :initform nil :accessor mist-number
                 :documentation "What the player saw, when MIST was complete.")
+   (party :initform nil :accessor party
+          :documentation "The others in a network game, see network.lisp, or nil.")
    (leaving-p :initform nil :accessor leaving-p
               :documentation "True, if the player wants to go back to the start screen.")
    (game-menu-open-p :initform nil :accessor game-menu-open-p
@@ -142,8 +144,11 @@ relative to its location."))
   (:documentation "What the player in front of the screen sees and has selected."))
 
 (defun give-order (view &rest order)
-  "Let the player in front of the screen give ORDER."
-  (execute-order (world view) (player view) order))
+  "Let the player in front of the screen give ORDER. Return true, if it is possible. A guest in
+a network game doesn't know it at once, see SUBMIT-ORDER."
+  (if (party view)
+      (submit-order (session (party view)) (player view) order)
+      (execute-order (world view) (player view) order)))
 
 ;;; What the player has explored, see exploring.lisp
 
@@ -677,6 +682,7 @@ Moving actors may reach into the window from the tiles around."
       (mouse-over-minimap-p view)
       (mouse-over-player-list-p view)
       (mouse-over-result-p view)
+      (mouse-over-pause-p view)
       (mouse-over-actors-menu-p view)
       (mouse-over-build-menu-p view)
       (mouse-over-popup-p view)))
@@ -1754,6 +1760,8 @@ ones do something."
       ;; it is above everything else
       ((mouse-over-game-menu-p view)
        (click-game-menu view))
+      ((mouse-over-pause-p view)
+       (click-pause view))
       ;; and the popup above the rest
       ((mouse-over-popup-p view)
        (when entry
@@ -3161,6 +3169,8 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (draw-target-label view (current-action view) (target-tile view)))
   (draw-menu view)
   (draw-result view)
+  (when (party view)
+    (draw-party view))
   (draw-game-menu view))
 
 (defun handle-drawing (view)
@@ -3178,29 +3188,58 @@ saved game has remembered, see VIEW-STATE. Without, it starts at the first actor
     (restore-view view state)
     view))
 
-(defun play (participants &optional saved-game)
-  "Play a new game with PARTICIPANTS, or go on with SAVED-GAME (see CHOOSE-SAVED-GAME),
-until the window is closed. Return true, if the player wants to go back to the start
-screen."
-  (let* ((view (if saved-game
-                   (apply #'make-game-view saved-game)
-                   (let ((world (start-game participants)))
-                     (make-game-view world (first (players world))))))
-         (world (world view)))
-    (setf +last-world+ world)
-    (loop until (or (leaving-p view) (raylib:window-should-close))
-          do
-             (cond
-               ((dialog view)
-                (run-dialog view))
-               (t
-                (handle-input view)
-                (advance-world world (raylib:get-frame-time))
-                (handle-drawing view))))
-    (dolist (texture (list (minimap-texture view) (fog-texture view)))
-      (when texture
-        (raylib:unload-texture texture)))
-    (leaving-p view)))
+(defun forget-textures (view)
+  "Unload the textures, that belong to VIEW."
+  (dolist (texture (list (minimap-texture view) (fog-texture view)))
+    (when texture
+      (raylib:unload-texture texture)))
+  (setf (minimap-texture view) nil
+        (fog-texture view) nil))
+
+(defun first-view (participants saved-game party)
+  "Return the view at the beginning of a game, see PLAY."
+  (cond
+    (party
+     (when (typep party 'host)
+       (start-party party))
+     (make-party-view party))
+    (saved-game
+     (apply #'make-game-view saved-game))
+    (t
+     (let ((world (start-game participants)))
+       (make-game-view world (first (players world)))))))
+
+(defun play (participants &optional saved-game party)
+  "Play a new game with PARTICIPANTS, or go on with SAVED-GAME (see CHOOSE-SAVED-GAME), or play
+via network with PARTY, until the window is closed. Return true, if the player wants to go back
+to the start screen."
+  ;; there is no testing in a network game, all copies have to stay the same
+  (let ((+features+ (if party
+                        (list* :testing nil +features+)
+                        +features+)))
+    (unwind-protect
+         (let ((view (first-view participants saved-game party)))
+           (setf +last-world+ (world view))
+           (loop until (or (leaving-p view) (raylib:window-should-close))
+                 do
+                    (cond
+                      ((dialog view)
+                       (run-dialog view))
+                      ((and party (problem party))
+                       (show-problem view))
+                      (t
+                       (handle-input view)
+                       (cond
+                         (party
+                          (advance-party party (raylib:get-frame-time))
+                          (setf view (current-view view)))
+                         (t
+                          (advance-world (world view) (raylib:get-frame-time))))
+                       (handle-drawing view))))
+           (forget-textures view)
+           (leaving-p view))
+      (when party
+        (say-goodbye party)))))
 
 (define-condition no-window (error)
   ()
@@ -3234,10 +3273,11 @@ choose them at the start screen, or load a saved game."
   (with-game-window (1024 1024)
     (load-sheets)
     (loop with saved-game = nil
+          with party = nil
           for chosen = (or participants
-                           (multiple-value-setq (participants saved-game)
+                           (multiple-value-setq (participants saved-game party)
                              (choose-participants)))
-            then (multiple-value-setq (participants saved-game)
+            then (multiple-value-setq (participants saved-game party)
                    (choose-participants chosen))
-          while (and chosen (play chosen saved-game)))
+          while (and chosen (play chosen saved-game party)))
     (unload-sheets)))

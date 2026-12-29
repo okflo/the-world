@@ -77,6 +77,14 @@ needed to create a world are missing.")
 (defgeneric leave-party (party)
   (:documentation "Tell the others, that the player leaves, and close all connections."))
 
+(defgeneric own-index (party)
+  (:documentation "Return, which one of the participants in the lobby is the player in front of
+the screen, or nil, as long as this isn't known."))
+
+(defgeneric rename-player (party name)
+  (:documentation "Let the player in front of the screen have NAME in the lobby, or one like
+it."))
+
 (defun add-notice (party text)
   "Show TEXT to the player for a while."
   (setf (notices party)
@@ -158,7 +166,8 @@ used. An error is signalled, if it isn't possible."
                                                    :socket socket
                                                    :limit +message-limit+)))
                    (if (bt2:with-lock-held ((lock host))
-                         (when (< (length (arrivals host)) 20)
+                         ;; maybe the host has left meanwhile
+                         (when (and (listening-p host) (< (length (arrivals host)) 20))
                            (push connection (arrivals host))))
                        (start-connection connection)
                        (usocket:socket-close socket)))
@@ -250,6 +259,26 @@ used. An error is signalled, if it isn't possible."
   (let ((others (append (subseq participants 0 index)
                         (nthcdr (1+ index) participants))))
     (change-participant participants index :name (unique-name others name))))
+
+(defmethod own-index ((host host))
+  0)
+
+(defmethod rename-player ((host host) name)
+  (let ((name (clean-name name)))
+    (when name
+      (change-participants host (rename-participant (participants host) 0 name)))))
+
+(defun own-address ()
+  "Return the address of this computer in its network as text, or nil, if there is none."
+  (ignore-errors
+   ;; nothing is sent: the system only chooses, from where it would be. The address is one
+   ;; reserved for examples.
+   (let ((socket (usocket:socket-connect "192.0.2.1" 9 :protocol :datagram)))
+     (unwind-protect
+          (let ((address (usocket:host-to-hostname (usocket:get-local-address socket))))
+            (unless (member address '("0.0.0.0" "127.0.0.1") :test #'string=)
+              address))
+       (usocket:socket-close socket)))))
 
 (defun do-guest-message (host guest message)
   "Do, what GUEST wants with MESSAGE. An error is signalled, if it is nonsense."
@@ -380,7 +409,12 @@ isn't there, a computer plays, until the player with this name joins."
     (host-world host world (first (players world)))))
 
 (defmethod leave-party ((host host))
-  (setf (listening-p host) nil)
+  (dolist (connection (bt2:with-lock-held ((lock host))
+                        (setf (listening-p host) nil)
+                        (prog1 (arrivals host)
+                          (setf (arrivals host) nil))))
+    ;; nobody has greeted them yet
+    (close-connection connection))
   (dolist (guest (guests host))
     (send-message (connection guest) '(:bye))
     (close-connection (connection guest) :closing))
@@ -395,6 +429,14 @@ isn't there, a computer plays, until the player with this name joins."
    (told-step :initform 0 :accessor told-step
               :documentation "The last step told to the host."))
   (:documentation "The party of a guest."))
+
+(defmethod own-index ((visit visit))
+  (index visit))
+
+(defmethod rename-player ((visit visit) name)
+  ;; the host decides, and tells everybody
+  (when (clean-name name)
+    (send-message (connection visit) (list :name name))))
 
 (defun split-address (text)
   "Return the host and the port in TEXT, f.e. 10.0.0.5 or somewhere.net:4000, or nil."

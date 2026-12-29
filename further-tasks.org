@@ -317,13 +317,16 @@ CLOSED: [2026-12-29 Tue]
 -> already done for the next steps, but not to be seen in the window yet:
   the lobby, searching games, pausing, returning after leaving, and
   hosting a saved game. the world isn't compressed (2 MB).
-** TODO network 5: host and join at the start screen
+** DONE network 5: host and join at the start screen
+CLOSED: [2026-12-29 Tue]
 - "host game": a lobby, everybody who joins appears there. the host
   chooses the computer players, factions and islands, and starts.
 - "join game": enter the address of the host.
 - everybody chooses the own name and color.
 - tell clearly, why something isn't possible: no connection, another
   version, the game is full or has already started.
+-> see lobby.lisp and party-view.lisp. already done for "network 7": the
+  pause with the name of who did it, waiting, notices, returning.
 ** TODO network 6: find games in the local network
 - the host answers a broadcast (udp), "join game" lists the games found.
 - the address can always be entered, as some networks and firewalls block
@@ -336,6 +339,15 @@ CLOSED: [2026-12-29 Tue]
   by a computer player, until the player returns with the same name.
 - if the host leaves, the game ends for all, but can be saved before.
 - saving works for everybody, a saved network game can be hosted again.
+
+** TODO check licenses of libraries, etc
+- check whether all the licences of libraries, dlls and other components fit together.
+- add an about button at startscreen and also the hamburger menue, that shows:
+  - all used components: sbcl, rayblib, bordeaux-threads, usocket, etc and their license
+  - add emacs and agent-shell as development tools.
+  - Give all authors a big thank you for developing and maintaining!
+- show the version of the-world
+
 
 * bugs
 ** DONE memory fault at the start on windows

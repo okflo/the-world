@@ -70,15 +70,23 @@
                (:file "gui"
                 :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
-                             "orders" "computer" "game" "ships" "saving"))
+                             "orders" "computer" "game" "ships" "saving" "session"
+                             "network"))
                (:file "game-menu"
                 :depends-on ("packages" "load-assets" "saving" "gui"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
                              "gui" "game-menu"))
+               (:file "party-view"
+                :depends-on ("packages" "session" "network" "gui" "game-menu"
+                             "start-screen"))
+               (:file "lobby"
+                :depends-on ("packages" "game" "network" "gui" "start-screen"
+                             "party-view"))
                (:file "main"
                 :depends-on ("packages" "features" "load-assets" "gui" "game-menu"
-                             "start-screen" "game" "the-world" "session"))))
+                             "start-screen" "party-view" "lobby" "game" "the-world"
+                             "session"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
@@ -110,6 +118,7 @@
                (:file "session")
                (:file "network")
                (:file "game-menu")
+               (:file "lobby")
                (:file "main")
                (:file "documentation")
                (:file "manual"))

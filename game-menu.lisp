@@ -59,11 +59,15 @@ the game is running, it is always the one used last.")
 
 (defun choose-in-game-menu (view name)
   "Do, what the entry NAME is for. Pausing and saving begin with the next frame, see
-RUN-DIALOG. A missing entry does nothing."
+RUN-DIALOG. In a network game, everybody has to pause, see party-view.lisp. A missing entry does
+nothing."
   (unless (member name +missing-entries+)
     (setf (game-menu-open-p view) nil)
     (ecase name
-      ((:pause :save) (setf (dialog view) name))
+      (:pause (if (party view)
+                  (submit-pause (session (party view)) (player view) t)
+                  (setf (dialog view) :pause)))
+      (:save (setf (dialog view) :save))
       (:surrender (setf (leaving-p view) t)))))
 
 (defun click-game-menu (view)
@@ -192,32 +196,54 @@ state of its view, or nil. BACKGROUND is a function drawing everything behind."
   "Evaluate BODY, while BACKGROUND is a function drawing the game of VIEW in gray."
   `(call-with-frozen-game ,view (lambda (,background) ,@body)))
 
+(defun centered-area (width height &optional (shift 0))
+  "Return x, y, WIDTH and HEIGHT of an area in the middle of the window, SHIFT pixels lower, as
+values."
+  (values (floor (- (raylib:get-screen-width) width) 2)
+          (+ (floor (- (raylib:get-screen-height) height) 2) shift)
+          width height))
+
 (defun resume-area ()
   "Return x, y, width and height of the button in the middle of the window as values."
-  (values (floor (- (raylib:get-screen-width) 240) 2)
-          (floor (- (raylib:get-screen-height) 60) 2)
-          240 60))
+  (centered-area 240 60))
+
+(defun draw-big-button (text)
+  "Draw the button with TEXT in the middle of the window, see RESUME-AREA."
+  (multiple-value-bind (x y width height) (resume-area)
+    (let ((over-p (mouse-over-area-p x y width height)))
+      (raylib:draw-rectangle x y width height (raylib:make-rgba 255 190 0 255))
+      (raylib:draw-rectangle-lines-ex
+       (raylib:make-rectangle :x x :y y :width width :height height)
+       (if over-p 4.0 1.0) (if over-p :black :darkgray))
+      (draw-centered-text text (+ y 10) 40 :black))))
+
+(defun wait-for-click (background button &optional text)
+  "Show nothing but BACKGROUND, TEXT and the button with the text BUTTON, until it is clicked."
+  (loop with clicked-p = nil
+        until (or clicked-p (raylib:window-should-close))
+        do
+           (setf clicked-p (and (multiple-value-call #'mouse-over-area-p (resume-area))
+                                (mouse-button-pressed-p :mouse-button-left)))
+           ;; also after the click, so that the game doesn't get it as well
+           (raylib:with-drawing
+             (funcall background)
+             (when text
+               (multiple-value-call #'draw-box
+                 (status-area text))
+               (draw-centered-text text (- (nth-value 1 (resume-area)) 60) 30 :black))
+             (draw-big-button button))))
 
 (defun pause-game (background)
   "Show nothing but BACKGROUND and the button to resume, until it is clicked."
-  (loop with resumed-p = nil
-        until (or resumed-p (raylib:window-should-close))
-        do
-           (multiple-value-bind (x y width height) (resume-area)
-             (let ((over-p (mouse-over-area-p x y width height)))
-               (setf resumed-p (and over-p (mouse-button-pressed-p :mouse-button-left)))
-               ;; also after the click, so that the game doesn't get it as well
-               (raylib:with-drawing
-                 (funcall background)
-                 (raylib:draw-rectangle x y width height
-                                        (raylib:make-rgba 255 190 0 255))
-                 (raylib:draw-rectangle-lines-ex
-                  (raylib:make-rectangle :x x :y y :width width :height height)
-                  (if over-p 4.0 1.0) (if over-p :black :darkgray))
-                 (draw-centered-text "Resume" (+ y 10) 40 :black))))))
+  (wait-for-click background "Resume"))
+
+(defun save-view (view file)
+  "Save the game of VIEW to FILE."
+  (save-game (world view) (player view) file (view-state view)))
 
 (defun run-dialog (view)
-  "Pause or save the game of VIEW, whatever is chosen. Meanwhile, no time passes."
+  "Pause or save the game of VIEW, whatever is chosen. Meanwhile, no time passes, except in a
+network game."
   (let ((dialog (dialog view)))
     (setf (dialog view) nil
           ;; the button may be released somewhere else
@@ -228,7 +254,10 @@ state of its view, or nil. BACKGROUND is a function drawing everything behind."
         (:pause (pause-game background))
         (:save (browse-games :save
                              (lambda (file)
-                               (save-game (world view) (player view) file
-                                          (view-state view))
+                               (save-view (current-view view) file)
                                nil)
-                             background))))))
+                             (lambda ()
+                               ;; the others don't wait
+                               (when (party view)
+                                 (advance-party (party view) (raylib:get-frame-time)))
+                               (funcall background))))))))

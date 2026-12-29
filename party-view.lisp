@@ -1,0 +1,124 @@
+(in-package :the-world)
+
+;;; What the player sees of the others during a network game: who has paused it, for whom
+;;; everybody waits, what has happened, and why the game is over. The network itself is in
+;;; network.lisp, and how a game begins in lobby.lisp.
+
+(defun make-party-view (party)
+  "Return the view for the game of PARTY, that has just begun."
+  (let ((view (make-game-view (world (session party)) (player party))))
+    (setf (party view) party)
+    view))
+
+(defun renew-view (view)
+  "Return a view like VIEW for the world, that its party has now. The same is selected, as far as
+it still exists."
+  (let* ((party (party view))
+         (world (world (session party)))
+         (building (selected-building view))
+         (new (make-party-view party)))
+    (flet ((same-actors (actors)
+             (remove nil (mapcar (lambda (actor) (gethash (id actor) (actors world)))
+                                 actors))))
+      (restore-view new
+                    (append
+                     (list :selected-actors (same-actors (selected-actors view))
+                           :selected-building
+                           (when building
+                             (find (coords building) (buildings world)
+                                   :key #'coords :test #'equal))
+                           :groups (loop for (number . actors) in (groups view)
+                                         for same = (same-actors actors)
+                                         when same
+                                           collect (cons number same)))
+                     (view-state view))))
+    (setf (game-menu-open-p new) (game-menu-open-p view)
+          (dialog new) (dialog view)
+          (leaving-p new) (leaving-p view))
+    new))
+
+(defun current-view (view)
+  "Return VIEW, or a new one, if the host has sent the whole world again."
+  (cond
+    ((or (null (party view))
+         (eq (world view) (world (session (party view)))))
+     view)
+    (t
+     (forget-textures view)
+     (let ((new (renew-view view)))
+       (setf +last-world+ (world new))
+       new))))
+
+;;; The pause. Everybody may start and end it.
+
+(defun pausing-player (view)
+  "Return the player, who has paused the network game of VIEW, or nil."
+  (when (party view)
+    (let ((id (paused-by (session (party view)))))
+      (when id
+        (find id (players (world view)) :key #'id)))))
+
+(defun pause-text (view)
+  "Return, who has paused the game of VIEW, or nil."
+  (let ((player (pausing-player view)))
+    (cond
+      ((null player) nil)
+      ((eq player (player view)) "You have paused the game")
+      (t (format nil "~A has paused the game" (name player))))))
+
+(defun status-area (text)
+  "Return x, y, width and height of the box with TEXT in the middle of the window as values."
+  (centered-area (+ (max 240 (raylib:measure-text text 30)) 60) 170 -35))
+
+(defun mouse-over-pause-p (view)
+  "Return true, if the game is paused and the mouse-pointer is over the box, that tells it."
+  (let ((text (pause-text view)))
+    (and text
+         (multiple-value-call #'mouse-over-area-p (status-area text)))))
+
+(defun click-pause (view)
+  "Let the game go on, if the button for it was clicked."
+  (when (multiple-value-call #'mouse-over-area-p (resume-area))
+    (submit-pause (session (party view)) (player view) nil)))
+
+;;; Drawing
+
+(defun draw-notices (party)
+  "Draw at the lower border, what has happened recently."
+  (loop for (text) in (reverse (current-notices party))
+        for y downfrom (- (raylib:get-screen-height) 60) by 36
+        for width = (+ (raylib:measure-text text +menu-font-size+) 20)
+        do
+           (draw-box (floor (- (raylib:get-screen-width) width) 2) y width 32)
+           (draw-centered-text text (+ y 6) +menu-font-size+ :black)))
+
+(defun draw-party (view)
+  "Draw, who has paused the game or for whom everybody waits, and the notices."
+  (let* ((party (party view))
+         (pause-text (pause-text view))
+         (text (or pause-text
+                   (when (waiting-for party)
+                     (format nil "Waiting for ~A ..." (waiting-for party))))))
+    (draw-notices party)
+    (when text
+      (multiple-value-call #'draw-box (status-area text))
+      (draw-centered-text text (- (nth-value 1 (resume-area)) (if pause-text 60 20))
+                          30 :black))
+    (when pause-text
+      (draw-big-button "Resume"))))
+
+;;; The end
+
+(defun show-problem (view)
+  "Tell the player, why the network game is over, and go back to the start screen."
+  (setf (press view) nil
+        (area-start view) nil)
+  (with-frozen-game (background view)
+    (wait-for-click background "Back" (problem (party view))))
+  (setf (leaving-p view) t))
+
+(defun say-goodbye (party)
+  "Leave PARTY. If the program ends now, wait a moment, so that the others get to know it."
+  (leave-party party)
+  (when (raylib:window-should-close)
+    (sleep 0.3)))

@@ -95,7 +95,12 @@
                 #:default-participants #:change-number #:change-color
                 #:switch-faction #:opponents-p #:max-computers #:start-game
                 ;; start screen
-                #:start-buttons #:start-panel-area #:choose #:chosen-p
+                #:start-buttons #:start-panel-area #:choose #:chosen-p #:faction-text
+                #:possible-numbers #:take-name
+                ;; lobby and the view of a network game
+                #:join-buttons #:choose-in-lobby #:host-note #:own-index #:rename-player
+                #:without-guests #:unique-name #:+name-length+ #:+port+
+                #:make-party-view #:current-view #:pause-text #:give-order #:party
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+

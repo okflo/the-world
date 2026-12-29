@@ -281,8 +281,7 @@ state tells, if it has worked."
     (in-thread ("connecting")
       (let ((socket (handler-case
                         (usocket:socket-connect host port
-                                                :element-type '(unsigned-byte 8)
-                                                :timeout +connect-seconds+)
+                                                :element-type '(unsigned-byte 8))
                       (error ()
                         (close-connection connection)
                         nil))))
@@ -292,9 +291,10 @@ state tells, if it has worked."
               (start-connection connection)
               ;; nobody waits for it any more
               (usocket:socket-close socket)))))
-    ;; on Windows, connecting doesn't care about its timeout
+    ;; not with the timeout of usocket: on Windows it does nothing, and on Linux nobody would
+    ;; notice, that the other computer has refused at once
     (in-thread ("patience")
-      (sleep (1+ +connect-seconds+))
+      (sleep +connect-seconds+)
       (when (eq (state connection) :connecting)
         (close-connection connection)))
     connection))

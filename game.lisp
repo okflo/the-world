@@ -5,8 +5,8 @@
 ;;; (:name "Computer 1" :color (210 40 40) :faction :other :computer t).
 ;;; The first one is the player in front of the screen. How to choose them is shown
 ;;; in start-screen.lisp. In a network game, the other humans have a :GUEST, the number of
-;;; their connection. They come before the computer players. If the first one has :ISLANDS t, everybody starts on another
-;;; island.
+;;; their connection. They come before the computer players. If the first one has
+;;; :ISLANDS t, everybody starts on another island.
 
 (defparameter +factions+ '(:own :other)
   "The factions to choose from: the one of the player and the other one. Everybody
@@ -14,6 +14,9 @@ in the same faction is allied, see ALLIED-P.")
 
 (defparameter +default-computers+ 1
   "The number of computer players, that is offered first.")
+
+(defparameter +name-length+ 12
+  "The highest number of letters for the name of the player.")
 
 (defun humans (participants)
   "Return the ones of PARTICIPANTS, who aren't computers."
@@ -87,8 +90,11 @@ If somebody else has it already, they swap their colors."
         participants)))
 
 (defun unique-name (participants name)
-  "Return NAME, or one like it, that none of PARTICIPANTS has."
-  (loop for candidate = name then (format nil "~A ~D" name number)
+  "Return NAME, or one like it, that none of PARTICIPANTS has. It isn't too long, so it can be
+typed again to return to the game."
+  (loop for candidate = name
+          then (format nil "~A ~D" (subseq name 0 (min (length name) (- +name-length+ 2)))
+                       number)
         for number from 2
         while (find candidate participants :test #'string-equal
                                            :key (lambda (participant)
@@ -125,6 +131,13 @@ if there is no place. If necessary, a computer player leaves."
     ;; somebody has to be there to play against
     (change-number rest (- (length rest) (length (humans rest))))))
 
+(defun without-guests (participants)
+  "Return PARTICIPANTS for a game at a single computer."
+  (loop for guest in (rest (humans participants))
+        do
+           (setf participants (remove-guest participants (getf guest :guest))))
+  participants)
+
 (defun islands-p (participants)
   "Return true, if everybody should start on another island."
   (getf (first participants) :islands))
@@ -140,9 +153,6 @@ the other way round."
           (not (eq (getf participant :faction)
                    (getf (first participants) :faction))))
         participants))
-
-(defparameter +name-length+ 12
-  "The highest number of letters for the name of the player.")
 
 (defun letter-possible-p (letter)
   "Return true, if names may contain LETTER: the font has to know it."
