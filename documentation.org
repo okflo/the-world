@@ -510,7 +510,8 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
   from a snapshot of the archive, as it isn't maintained any more.
 - /Windows/: SBCL can't build for other systems, but SBCL for Windows runs in Wine. It gets
   its own Wine in =delivery/out/windows-tools/=. =windows/icon.c= puts the icon into SBCL,
-  before the game is added.
+  before the game is added. The package also contains the OpenGL of Mesa, see
+  [[*Windows without OpenGL 3.3]]; it makes the zip 28 MB larger.
 - /AppImage/: if a system can't mount it, it starts with =--appimage-extract-and-run=.
 
 | File in =delivery/=                | Purpose                                                |
@@ -521,7 +522,7 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
 | =test-linux.sh=, =test-windows.sh= | try the packages                                       |
 | =build.lisp=                       | loads them and writes the program                      |
 | =linux/=                           | the container and what is done in it                   |
-| =windows/=                         | the icon tool and the license of SBCL                  |
+| =windows/=                         | the icon tool, the licenses of SBCL and Mesa           |
 | =icon.png=, =icon.ico=             | the icon                                               |
 | =README.txt=                       | for the players                                        |
 
@@ -538,6 +539,21 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
   - Windows: =%LOCALAPPDATA%\the-world\the-world.log=, and there is a window with the error
 - =--version= tells the version, =--self-test= opens the window for a moment and uses images,
   shaders, saving and loading. With the name of a picture, it makes a screenshot.
+- =--software= before them draws without the graphics card, only in the package for Windows.
+
+*** Windows without OpenGL 3.3
+
+raylib needs OpenGL 3.3. Windows itself only has 1.1, everything newer comes with the driver of
+the graphics card. It is missing in many virtual machines, in some remote desktops, and if
+Windows uses its "Microsoft Basic Display Adapter".
+
+=with-game-window= checks, if the window is open, else it signals =no-window=. In the package
+for Windows, =run-program= then starts the game again with =--software=
+(=restart-with-software=). This process loads =software/opengl32.dll= before raylib looks for
+the one of the system. It belongs to Mesa and lets the processor draw. If this fails, too, the
+player is told, what is missing.
+
+*** Adding files
 
 A new library or a new kind of file has to be added to the scripts as well. New images in
 =assets/= (png) are included by themselves.

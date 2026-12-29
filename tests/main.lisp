@@ -48,3 +48,14 @@
   (is string= (format nil "The World ~A~%" +version+)
       (with-output-to-string (*standard-output*)
         (run-program '("--version")))))
+
+(define-test drawing-by-software
+  :parent main
+  (let ((directory (uiop:ensure-directory-pathname
+                    (merge-pathnames (format nil "the-world-~36R/" (random (expt 2 60)
+                                                                          (make-random-state t)))
+                                     (uiop:temporary-directory)))))
+    (false (software-drawing-file directory) "Only the package for Windows has it")
+    (fail (open-software-drawing directory) 'error "It is told, that it is missing"))
+  (true (search "OpenGL 3.3" (princ-to-string (make-condition 'no-window)))
+        "Players are told, what is missing"))

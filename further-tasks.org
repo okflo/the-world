@@ -229,11 +229,15 @@ built an exe with cl-raylib, that draws rectangles, text and images.
   test had 53 MB, 14 MB as zip.
 - no console window beside the game, and an icon for the exe.
 - describe it in documentation.org.
-** TODO test the game on a real windows
+** DONE test the game on a real windows
+CLOSED: [2026-12-29 Tue]
 wine used no real graphics card, and the shaders for water, fog and
 pause haven't been tried in the windows version yet. use a virtual
 machine or the computer of a friend.
 -> in wine everything works, also the shaders. still to do: real windows.
+-> first try on windows 10, 2026-12-29: it had no opengl 3.3 and crashed,
+  see the bug "memory fault at the start on windows".
+-> the new package works on windows 10, also shadows and fog.
 ** SUGGESTED a license for the game
 it has none yet. it is needed, before the game is published. which one
 is up to you.
@@ -246,6 +250,13 @@ only if the game should be on flathub. its sandbox restricts the file
 browser.
 
 * bugs
+** DONE memory fault at the start on windows
+CLOSED: [2026-12-29 Tue]
+windows 10 without opengl 3.3 (no driver of the graphics card, or a
+virtual machine): raylib couldn't open the window, the game didn't
+notice it and crashed at the first image.
+-> the game checks it now. the package for windows contains the opengl
+  of mesa, and uses it by itself, if there is no other.
 ** DONE farmer at plain tile
 CLOSED: [2026-12-28 Mon]
 sending a farmer to an tile without a building, her can harvest,
@@ -391,4 +402,3 @@ it never builds a harbour, so it stays on the land, where it has
 started. all players start on the same land, so ships are only useful
 to come from another side. idea: let it cross the sea, too, and maybe
 offer to start on different islands.
-

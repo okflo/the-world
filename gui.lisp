@@ -3202,12 +3202,36 @@ screen."
         (raylib:unload-texture texture)))
     (leaving-p view)))
 
+(define-condition no-window (error)
+  ()
+  (:documentation "The window can't be opened, usually because there is no OpenGL 3.3.")
+  (:report (lambda (condition stream)
+             (declare (ignore condition))
+             (format stream "The window can't be opened.~2%The game needs OpenGL 3.3. ~
+                             Please install the current driver of the graphics card. ~
+                             In virtual machines and remote desktops, it may be missing."))))
+
+(defun open-window (width height)
+  "Open the window of the game, or signal the error NO-WINDOW."
+  (raylib:init-window width height "The World")
+  ;; raylib itself only prints a warning, and crashes at the first image
+  (unless (raylib:is-window-ready)
+    (error 'no-window)))
+
+(defmacro with-game-window ((width height) &body body)
+  "Run BODY with an open window of WIDTH and HEIGHT and close it afterwards."
+  `(progn
+     ;; a window, that wasn't opened, must not be closed
+     (open-window ,width ,height)
+     (unwind-protect (progn ,@body)
+       (raylib:close-window))))
+
 (defun the-world (&optional participants)
   "Open the window and play. Without PARTICIPANTS (see game.lisp), the player can
 choose them at the start screen, or load a saved game."
   (raylib:set-config-flags 4)
   (raylib:set-target-fps 50)
-  (raylib:with-window (1024 1024 "The World")
+  (with-game-window (1024 1024)
     (load-sheets)
     (loop with saved-game = nil
           for chosen = (or participants

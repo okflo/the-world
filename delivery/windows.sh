@@ -51,6 +51,12 @@ if [ ! -f "$tools/ready" ]; then
     touch "$tools/ready"
 fi
 
+# draws, if there is no driver for the graphics card
+mesa=$tools/mesa-26.3.3
+fetch mesa.7z fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e \
+    https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z
+7z x -y -bso0 -o"$mesa" "$tools/mesa.7z" x64/opengl32.dll x64/libgallium_wgl.dll
+
 prepare "$work"
 echo "Building ..."
 unpacked=$tools/unpacked
@@ -68,6 +74,9 @@ SOURCES="Z:$work/sources" PROGRAM="Z:$work/$name/the-world.exe" \
     || { tail -40 "$work/build.log"; exit 1; }
 
 cp -r "$work/assets" "$work/licenses" "$work/README.txt" .
+mkdir software
+cp "$mesa/x64/opengl32.dll" "$mesa/x64/libgallium_wgl.dll" software/
+cp "$here/windows/mesa-license.txt" licenses/mesa.txt
 cp "$raylib/LICENSE" licenses/raylib.txt
 cp "$unpacked"/libffi/mingw64/share/licenses/libffi/LICENSE licenses/libffi.txt
 cp "$here/windows/sbcl-license.txt" licenses/sbcl.txt

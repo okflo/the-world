@@ -111,4 +111,5 @@
                 ;; the delivered game
                 #:+root+ #:root-path #:assets-file #:library-files #:log-error
                 #:+log-size+ #:renew-chance #:+random-state+ #:run-program
+                #:no-window #:software-drawing-file #:open-software-drawing
                 #:program-directory #:+version+))

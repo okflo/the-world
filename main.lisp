@@ -7,6 +7,7 @@
 ;;;   the-world     the program (the-world.exe)
 ;;;   assets/       the images
 ;;;   lib/          raylib and libffi, for Windows they are beside the program
+;;;   software/     only for Windows: OpenGL without a graphics card, see below
 
 (defparameter +version+
   (asdf:component-version (asdf:find-system :the-world))
@@ -60,13 +61,50 @@ when the program was built."
   (setf *random-state* (make-random-state t)
         +random-state+ (make-random-state t)))
 
-(defun prepare-delivered-game (directory)
-  "Do everything, that is different from playing in the REPL. The game is in DIRECTORY."
+(defun prepare-delivered-game (directory &optional software-p)
+  "Do everything, that is different from playing in the REPL. The game is in DIRECTORY.
+With SOFTWARE-P, the processor draws instead of the graphics card."
   (setf +root+ (enter-directory directory)
         (feature-p :testing) nil)
   (renew-chance)
+  (when software-p
+    ;; before raylib looks for the one of the system
+    (open-software-drawing directory))
   (open-libraries directory)
   (raylib:set-trace-log-level :log-warning))
+
+;;; Drawing by software. Windows has no OpenGL 3.3 without the driver of a graphics card, as in
+;;; virtual machines. Then the game starts itself again with --software and uses the OpenGL of
+;;; Mesa, that is delivered with it. A new process is needed, as the libraries of the system
+;;; are already loaded. Linux doesn't need this, its OpenGL can do it by itself.
+
+(defun software-drawing-file (directory)
+  "Return the library in DIRECTORY to draw without a graphics card, or nil, if there is none."
+  (probe-file (merge-pathnames "software/opengl32.dll" directory)))
+
+(defun open-software-drawing (directory)
+  "Load the library in DIRECTORY to draw without a graphics card."
+  (unless (software-drawing-file directory)
+    (error "Drawing by software isn't a part of this package."))
+  #+win32
+  (cffi:with-foreign-strings ((place (sb-ext:native-namestring
+                                      (merge-pathnames "software/" directory))
+                                     :encoding :utf-16le)
+                              (name "opengl32.dll" :encoding :utf-16le))
+    ;; looked at before the directory of the system
+    (cffi:foreign-funcall "SetDllDirectoryW" :pointer place :int)
+    (when (cffi:null-pointer-p
+           (cffi:foreign-funcall "LoadLibraryW" :pointer name :pointer))
+      (error "The library to draw by software can't be loaded."))))
+
+(defun restart-with-software (arguments)
+  "Run the game again with ARGUMENTS, but without the graphics card. Return its exit code."
+  (sb-ext:process-exit-code
+   (sb-ext:run-program (sb-ext:native-namestring (program-file))
+                       (cons "--software" arguments)
+                       :environment (cons "GALLIUM_DRIVER=llvmpipe" (sb-ext:posix-environ))
+                       ;; a program with a window may have nowhere to print to
+                       :output (and arguments t))))
 
 ;;; Errors
 
@@ -121,9 +159,7 @@ no window is opened for it, that somebody has to close."
   "Open the window and use everything, that could be missing in a package: images,
 shaders, saving and loading. Return true, if it was fine, else there is an error. PICTURE is
 the name of a file in the current directory for a screenshot or nil."
-  (raylib:with-window (1024 768 "The World")
-    (unless (raylib:is-window-ready)
-      (error "The window can't be opened."))
+  (with-game-window (1024 768)
     (load-sheets)
     (let* ((world (start-game (default-participants) 42))
            (view (make-game-view world (first (players world)))))
@@ -152,17 +188,28 @@ the name of a file in the current directory for a screenshot or nil."
 
 (defun run-program (arguments)
   "Do, what ARGUMENTS of the command line tell: nothing to play, --version or --self-test,
-optionally with the name of a picture."
-  (cond
-    ((equal (first arguments) "--version")
-     (format t "The World ~A~%" +version+))
-    ((equal (first arguments) "--self-test")
-     (prepare-delivered-game (program-directory))
-     (self-test (second arguments))
-     (format t "The World ~A works.~%" +version+))
-    (t
-     (prepare-delivered-game (program-directory))
-     (the-world))))
+optionally with the name of a picture. With --software before them, the graphics card isn't
+used, this also happens by itself, if there is no other way. Return the exit code."
+  (let ((software-p (equal (first arguments) "--software")))
+    (when software-p
+      (pop arguments))
+    (if (equal (first arguments) "--version")
+        (format t "The World ~A~%" +version+)
+        (let ((directory (program-directory)))
+          (prepare-delivered-game directory software-p)
+          (handler-case
+              (cond
+                ((equal (first arguments) "--self-test")
+                 (self-test (second arguments))
+                 (format t "The World ~A works~:[~;, drawn by software~].~%"
+                         +version+ software-p))
+                (t
+                 (the-world)))
+            (no-window (condition)
+              (if (or software-p (not (software-drawing-file directory)))
+                  (error condition)
+                  (return-from run-program (restart-with-software arguments)))))))
+    0))
 
 (defun main ()
   "Run the delivered game and leave the program. It never returns."
@@ -175,12 +222,12 @@ optionally with the name of a picture."
                      (lambda (condition)
                        (report-error condition
                                      ;; nobody is there during a self-test
-                                     (null (rest sb-ext:*posix-argv*)))
+                                     (not (member "--self-test" sb-ext:*posix-argv*
+                                                  :test #'equal)))
                        (sb-ext:exit :code 1 :abort t))))
       ;; graphics drivers calculate with infinite numbers
       (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :inexact)
-        (run-program (rest sb-ext:*posix-argv*)))
-      (setf code 0))
+        (setf code (run-program (rest sb-ext:*posix-argv*)))))
     ;; there may be no terminal
     (ignore-errors (finish-output))
     (sb-ext:exit :code code :abort t)))
