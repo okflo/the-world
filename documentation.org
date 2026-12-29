@@ -44,16 +44,24 @@ typed. The wheel scrolls, Enter confirms, Escape cancels.
 
 The =Makefile= does the same without the REPL. =make= alone lists all targets:
 
-| Target               | Effect                                                 |
-|----------------------+--------------------------------------------------------|
-| =make build=         | compile all code                                       |
-| =make test=          | run all tests; it fails, if one of them does           |
-| =make run=           | start the game from the sources                        |
-| =make appimage=      | build the packages for Linux, see [[*Delivering the game]] |
-| =make window=        | build the package for Windows                          |
-| =make test-packages= | start the ones for Linux on other distributions        |
-| =make clean=         | delete the packages and what is left from building     |
-| =make distclean=     | delete the downloaded tools for Windows, too           |
+| Target               | Effect                                                         |
+|----------------------+----------------------------------------------------------------|
+| =make build=         | compile all code                                               |
+| =make check=         | compile all of it again and fail, if there is any warning      |
+| =make test=          | run all tests, or a single one: =make test TEST=hunger=        |
+| =make run=           | start the game from the sources                                |
+| =make repl=          | start Lisp with the game and its tests loaded                  |
+| =make docs=          | make =delivery/out/documentation.html= from this file          |
+| =make todo=          | show the open tasks                                            |
+| =make appimage=      | build the packages for Linux, see [[*Delivering the game]]         |
+| =make window=        | build the package for Windows                                  |
+| =make test-appimage= | start the ones for Linux on other distributions                |
+| =make test-window=   | start the one for Windows in another Wine                      |
+| =make test-packages= | both of them                                                   |
+| =make release=       | check, test, build and try all packages, write their checksums |
+| =make install=       | install the AppImage for the current user, or in =PREFIX=      |
+| =make clean=         | delete the packages and what is left from building             |
+| =make distclean=     | delete the downloaded tools for Windows, too                   |
 
 ** Mouse
 
@@ -490,13 +498,8 @@ libraries and the code, and beside it raylib, libffi and the images.
 ** Making a release
 
 1. Set =:version= in =the-world.asd=. It becomes a part of the names of the files.
-2. Test the game and build the packages:
-   #+begin_src sh
-   make test
-   make appimage        # also a tar.gz, needs Docker (delivery/linux.sh)
-   make window          # a zip, needs Wine and 7z (delivery/windows.sh)
-   make test-packages   # tries the ones for Linux elsewhere (delivery/test-linux.sh)
-   #+end_src
+2. Commit everything and run =make release=. It stops at the first failure. Its steps are the
+   targets =check=, =test=, =appimage= (Docker), =window= (Wine and 7z) and =test-packages=.
 3. Try the packages on real computers.
 
 The results are in =delivery/out/=, which isn't a part of the repository. The first time takes
@@ -510,15 +513,17 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
   before the game is added.
 - /AppImage/: if a system can't mount it, it starts with =--appimage-extract-and-run=.
 
-| File in =delivery/=    | Purpose                                                |
-|------------------------+--------------------------------------------------------|
-| =common.sh=            | what both scripts need                                 |
-| =sources.lisp=         | copies the game, the Lisp libraries and their licenses |
-| =build.lisp=           | loads them and writes the program                      |
-| =linux/=               | the container and what is done in it                   |
-| =windows/=             | the icon tool and the license of SBCL                  |
-| =icon.png=, =icon.ico= | the icon                                               |
-| =README.txt=           | for the players                                        |
+| File in =delivery/=                | Purpose                                                |
+|------------------------------------+--------------------------------------------------------|
+| =common.sh=                        | what both scripts need                                 |
+| =sources.lisp=                     | copies the game, the Lisp libraries and their licenses |
+| =check.lisp=                       | for =make check=                                       |
+| =test-linux.sh=, =test-windows.sh= | try the packages                                       |
+| =build.lisp=                       | loads them and writes the program                      |
+| =linux/=                           | the container and what is done in it                   |
+| =windows/=                         | the icon tool and the license of SBCL                  |
+| =icon.png=, =icon.ico=             | the icon                                               |
+| =README.txt=                       | for the players                                        |
 
 ** What is different in a delivered game
 
