@@ -1,9 +1,12 @@
 (in-package :cl-user)
 ;;(declaim (optimize (debug 0) (speed 3)))
+;; The library in this directory, so that ASDF finds it without further configuration.
+(asdf:load-asd (merge-pathnames "file-browser/file-browser.asd"
+                                (or *load-truename* *compile-file-truename*)))
 (asdf:defsystem
     :the-world
   :version "0.1"
-  :depends-on (:cl-raylib :cffi)
+  :depends-on (:cl-raylib :cffi :file-browser)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
   :components ((:file "packages")
                (:file "features" :depends-on ("packages"))
@@ -52,18 +55,23 @@
                              "computer"))
                (:file "game"
                 :depends-on ("packages" "players" "actors" "the-world" "computer"))
+               (:file "saving"
+                :depends-on ("packages" "map" "players" "actors" "the-world" "attacks"
+                             "geography" "computer"))
                (:file "gui"
                 :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
-                             "orders" "computer" "game" "ships"))
+                             "orders" "computer" "game" "ships" "saving"))
+               (:file "game-menu"
+                :depends-on ("packages" "load-assets" "saving" "gui"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
-                             "gui"))))
+                             "gui" "game-menu"))))
 ;; Run them with (asdf:test-system :the-world). A single one can be run with
 ;; (parachute:test 'the-world-tests::hunger).
 (asdf:defsystem
     :the-world/tests
-  :depends-on (:the-world :parachute)
+  :depends-on (:the-world :parachute :file-browser/tests)
   :pathname "tests/"
   :serial t
   :components ((:file "package")
@@ -85,7 +93,10 @@
                (:file "game")
                (:file "start-screen")
                (:file "computer-ships")
+               (:file "saving")
+               (:file "game-menu")
                (:file "documentation")
                (:file "manual"))
   :perform (asdf:test-op (operation system)
-             (uiop:symbol-call :parachute :test :the-world-tests)))
+             (uiop:symbol-call :parachute :test
+                               '(:file-browser-tests :the-world-tests))))

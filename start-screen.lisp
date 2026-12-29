@@ -32,7 +32,7 @@
 (defun start-buttons (participants width height)
   "Return all buttons as list of lists: the choice and its x, y, width and height.
 The choices are (:number number), (:color index color), (:faction index), (:name),
-(:islands) and (:start)."
+(:islands), (:start), (:load) and (:leave)."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
     (let ((row-height (start-row-height height)))
       (append
@@ -63,7 +63,12 @@ The choices are (:number number), (:color index color), (:faction index), (:name
                    140 36))
        (list (list (list :start)
                    (+ x (floor (- panel-width 240) 2)) (+ y panel-height -90)
-                   240 60))))))
+                   240 60)
+             (list (list :load)
+                   (+ x +start-margin+) (+ y panel-height -90) 190 60)
+             (list (list :leave)
+                   (+ x (- panel-width +start-margin+ 190)) (+ y panel-height -90)
+                   190 60))))))
 
 (defun choose (participants choice)
   "Return PARTICIPANTS after CHOICE, see START-BUTTONS."
@@ -73,7 +78,7 @@ The choices are (:number number), (:color index color), (:faction index), (:name
       (:color (change-color participants value color))
       (:faction (switch-faction participants value))
       (:islands (switch-islands participants))
-      ((:name :start) participants))))
+      ((:name :start :load :leave) participants))))
 
 (defparameter +name-length+ 12
   "The highest number of letters for the name of the player.")
@@ -203,8 +208,13 @@ The one of the player is drawn by DRAW-NAME-FIELD."
                       (:islands (if (islands-p participants)
                                     "Different islands"
                                     "Same land"))
-                      (:start "Start")))
-              (size (if (eq name :start) 40 +menu-font-size+)))
+                      (:start "Start")
+                      (:load "Load game")
+                      (:leave "Leave game")))
+              (size (case name
+                      (:start 40)
+                      ((:load :leave) 30)
+                      (t +menu-font-size+))))
           (when text
             (raylib:draw-text text
                               (+ x (floor (- width (raylib:measure-text text size))
@@ -283,7 +293,8 @@ TYPING-P is true, while the player enters the name."
 
 (defun choose-participants (&optional (participants (default-participants)))
   "Show the start screen with PARTICIPANTS, until the player starts the game.
-Return the participants, or nil, if the window was closed. A click at the name lets
+Return the participants, or nil, if the player wants to leave or has closed the window.
+The second value is the loaded game, see CHOOSE-SAVED-GAME, or nil. A click at the name lets
 the player type a new one, until Enter is pressed or something else is clicked."
   (loop with typing-p = nil
         until (raylib:window-should-close)
@@ -307,4 +318,13 @@ the player type a new one, until Enter is pressed or something else is clicked."
                ;; it takes some seconds to create the world
                (draw-start-screen participants :message "Creating the world ...")
                (return participants))
-             (draw-start-screen participants :typing-p typing-p))))
+             (when (equal choice '(:leave))
+               (return nil))
+             (when (equal choice '(:load))
+               ;; at first a frame, so that the browser doesn't get the same click
+               (draw-start-screen participants)
+               (let ((saved-game (choose-saved-game #'draw-start-background)))
+                 (when saved-game
+                   (return (values participants saved-game)))))
+             (unless (raylib:window-should-close)
+               (draw-start-screen participants :typing-p typing-p)))))

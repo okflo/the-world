@@ -34,7 +34,9 @@
       (is = 3 (length (choose two '(:number 2))))
       (true (chosen-p two '(:number 1)))
       (false (chosen-p two '(:number 2)))
-      (is eq two (choose two '(:start))))
+      (is eq two (choose two '(:start)))
+      (dolist (choice '((:start) (:load) (:leave)))
+        (true (member choice (choices two) :test #'equal) "~S is there" choice)))
     (let ((color (third +player-colors+)))
       (true (chosen-p (choose two (list :color 1 color)) (list :color 1 color))))))
 

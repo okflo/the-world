@@ -148,6 +148,67 @@ CLOSED: [2026-12-29 Tue]
 - make a special table, with all variables that can be customized.
 - put it in a org-file named documentation.org
 - for the future, update the org-file with each new feature.
+** DONE Add a hamburger menue
+CLOSED: [2026-12-29 Tue]
+- add a hamburger menue at the upper right corner above the minimap.
+- clicking on the hamburger opens a submenue offering:
+  - pause: pauses the current game, everyting becomes gray, there is
+    just one button in the middle of the screen: resume. Clicking this
+    button resumes the game.
+  - save: saves the current game. open up a simple filebrowser (does
+    raylib provide such a thing?). There the player can enter a
+    filename, browse the directories and can save a running game
+    including the full state of the game. Implement the corresponding
+    save functionality, remove the old one. As file format take SEXPR,
+    try make it as far as possible human readable.
+  - options: for the moment gray it out - this will follow.
+  - surrender: Ends the game and brings you back to the starting
+    menue.
+** DONE improve starting menue.
+CLOSED: [2026-12-29 Tue]
+- add a button to leave the game
+- add a button to load a saved game. Use the same filebrowser, to
+  browse directories and select a file to be loaded. after that the
+  game loads the full state of the saved game.
+** DONE Consider save / load functionality
+CLOSED: [2026-12-29 Tue]
+- for the future, if new features are implemented, consider that save
+  and load must be improved, if necessary, to load/save the
+  game-state.
+** TODO make the game deliverable
+needed for every kind of package, see the next entries.
+- build one executable with save-lisp-and-die, containing sbcl, all
+  libraries and the code.
+- find the assets beside the executable, not only in the directory of
+  the project. starting it from the repl has to work as before.
+- open raylib again at the start, from the package.
+- a main function: opens the window, exits cleanly, and writes errors
+  to a log file instead of starting the debugger.
+- the feature :testing is off in a release.
+** TODO build script for linux: tar.gz and AppImage
+- build sbcl and raylib in a docker container with an old debian, as the
+  game only runs with the same or a newer glibc than it was built with
+  (the ones of arch are too new for most other distributions).
+- produce a tar.gz with a start script and an AppImage from the same
+  directory: executable, libraylib.so, libzstd.so, assets, icon and
+  desktop file.
+- include the licenses of raylib, cl-raylib, sbcl and the lisp
+  libraries.
+- describe in documentation.org, how to make a release.
+** TODO test the packages on other distributions
+- start them in containers with f.e. debian, ubuntu and fedora.
+- graphics can't be tested completely there, so also try it on a real
+  desktop.
+** SUGGESTED a license for the game
+it has none yet. it is needed, before the game is published. which one
+is up to you.
+** SUGGESTED deliver the game for windows and macos
+sbcl can't build for other systems, so each needs its own machine, f.e.
+github actions. the file browser assumes paths with "/". macos also
+wants signed programs.
+** SUGGESTED flatpak
+only if the game should be on flathub. its sandbox restricts the file
+browser.
 
 * bugs
 ** DONE farmer at plain tile
@@ -225,9 +286,11 @@ CLOSED: [2026-12-28 Mon]
 the actors menu places actors for free, the number keys change tiles.
 this has to be restricted, before there is a network game.
 -> this is just for testing, make a feature toggle, so that it can switched off.
-** SUGGESTED saving only saves the map
+** DONE saving only saves the map
+CLOSED: [2026-12-29 Tue]
 the key S saves the tiles to a fixed file, but no actors, buildings and
 players, and there is no way to load it in the game.
+-> solved by the hamburger menue and the starting menue.
 ** SUGGESTED short stutters, when many warriors search their way
 in long games, single steps took about 70 to 120 ms instead of less
 than 20 ms.
@@ -263,9 +326,11 @@ return to the starting screen.
 a foreign building out of sight still shows its current life and
 progress, and it vanishes at once, when it is destroyed. idea: show it
 as it was seen last.
-** SUGGESTED a running game can't be left
+** DONE a running game can't be left
+CLOSED: [2026-12-29 Tue]
 the button for a new game only appears, when the game is decided. idea:
 a menu with "continue", "new game" and "quit".
+-> solved by "surrender" in the hamburger menue.
 ** SUGGESTED an exhausted mine tells, that there is gold
 a mine only becomes garbage, if there is nothing left at all. if it
 stays "exhausted", there has to be gold, nobody has found yet. idea:

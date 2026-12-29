@@ -49,7 +49,9 @@
 
 (defun defined-variables ()
   "Return the symbols of all global variables of the system."
-  (loop for component in (asdf:component-children (asdf:find-system :the-world))
+  (loop for component in (append (asdf:component-children (asdf:find-system :the-world))
+                                 (asdf:component-children
+                                  (asdf:find-system :file-browser)))
         append (with-open-file (input (asdf:component-pathname component)
                                       :external-format :utf-8)
                  (loop with *package* = *package*
@@ -149,8 +151,9 @@
   :parent manual
   (is equal '()
       (set-exclusive-or
-       (loop for component in (asdf:component-children
-                               (asdf:find-system :the-world))
-             collect (file-namestring (asdf:component-pathname component)))
+       (append (loop for component in (asdf:component-children
+                                       (asdf:find-system :the-world))
+                     collect (file-namestring (asdf:component-pathname component)))
+               '("file-browser/"))
        (documented-names (section-lines (manual-lines) "Files"))
        :test #'string=)))

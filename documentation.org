@@ -24,7 +24,21 @@ The game needs SBCL, Quicklisp and =cl-raylib=.
 
 At the start screen one chooses the own name, the number of computer players
 (also with the keys 1 to 5), all colors, who is allied with whom, and if everybody
-starts on the same land or on different islands.
+starts on the same land or on different islands. There one can also load a saved game or
+leave the game.
+
+** The menu of the game
+
+The button with three lines in the upper right corner unfolds it:
+
+- /Pause/: everything stands still and becomes gray, until =Resume= is clicked.
+- /Save/: choose a directory and a name, see [[*Saving and loading]]. Meanwhile the game
+  waits. An existing file is only replaced, if the button says =Overwrite=.
+- /Options/: gray, there are none yet.
+- /Surrender/: end the game at once and go back to the start screen.
+
+In the file browser, a click opens a directory or chooses a file, the name can also be
+typed. The wheel scrolls, Enter confirms, Escape cancels.
 
 ** Mouse
 
@@ -56,7 +70,6 @@ The keys for actions of the selected actors use the tile under the pointer.
 | Ctrl and 1 to 9 | remember the selected actors as a group                                      |
 | 1 to 9          | select this group                                                            |
 | C               | center the map on an own actor; with =:testing= on the next player each time |
-| S               | save the map, without actors and players (see =save-map=)                    |
 | Alt and 0 to 6  | only with =:testing=: change the tile clicked last                           |
 | T               | only with =:testing=: print the visible coords                               |
 
@@ -90,7 +103,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =features.lisp=       | features to switch on and off                                 |
 | =map-generation.lisp= | generates landscapes; an own package, its comments are German |
 | =resources.lisp=      | wood, stone, grain and gold                                   |
-| =map.lisp=            | kinds of tiles and buildings, tiles, saving the map           |
+| =map.lisp=            | kinds of tiles and buildings, tiles                           |
 | =players.lisp=        | players and factions                                          |
 | =actors.lisp=         | kinds of actors, terrain and pace                             |
 | =sights.lisp=         | animals to look at, not part of the world                     |
@@ -108,7 +121,10 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =computer.lisp=       | computer players                                              |
 | =computer-ships.lisp= | how they cross the sea                                        |
 | =game.lisp=           | who takes part in a game                                      |
+| =saving.lisp=         | saving and loading the state of a game                        |
 | =gui.lisp=            | camera, input, menus and drawing                              |
+| =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
+| =file-browser/=       | a library of its own, see [[*The file browser]]                   |
 | =start-screen.lisp=   | the start screen and the main function =the-world=            |
 
 ** Conventions
@@ -343,13 +359,82 @@ parts of it are functions called =think-of-...=:
 When writing such a function, never sort or change a list, that was passed to it, without
 =copy-list=: also the result of =remove-if-not= may share its end with the original.
 
+** Saving and loading
+
+=save-game= writes the whole state of a world to a file, =load-game= returns a world, that
+goes on in the same way. The file is one S-expression, that can be read and changed with an
+editor:
+
+#+begin_example
+(:the-world 1
+ :saved "2026-12-29 17:30"
+ :player (:player 1)
+ :view (:center (12800.0 9600.0) :zoom 0.5 ...)
+ :players ((:id 1 :name "Ada" :resources (:wood 200 ...) ...) ...)
+ :actors ((:id 1 :kind :farmer :owner (:player 1) :coords (12 7) ...) ...)
+ :buildings ((:kind :farm :owner (:player 1) :coords (13 7) ...) ...)
+ :letters ((:meadow ".") (:water "~") ...)
+ :map ("..~~" ...)
+ ...)
+#+end_example
+
+- All slots are saved by themselves, also new ones. Exceptions are listed in
+  =+unsaved-slots+=: what has an own place in the file, or is computed again.
+- Initial values are left out. A slot missing in a file gets its initial value, so older
+  files can still be loaded after a new feature.
+- Objects refer to each other like =(:actor 12)=, =(:player 1)=, =(:building 4 7)= or
+  =(:tile 3 3)=. Who isn't in the world, but still known by somebody, is in =:others=: the
+  ones on board, and dead ones.
+- Reading a file never executes anything in it.
+- Not saved are the properties of the kinds, all other variables and the state of the random
+  numbers. A game goes on with the current values.
+
+*With each new feature*, think of saving:
+
+- A new slot with numbers, keywords, lists, tables, actors, buildings, players or tiles
+  needs nothing.
+- A new class, whose objects are in a slot, has to be added to =+saved-classes+=.
+- A new slot of =tile= or =playfield= has to be added to =encode-field= and =decode-field=
+  (a test reminds of it).
+- What can be computed again, belongs to =+unsaved-slots+=, and is computed at the end of
+  =restore-game=.
+- If the meaning of a slot changes, increase =+save-version+= and convert older data in
+  =restore-game=.
+
+** The file browser
+
+Raylib has none, so =file-browser/= contains one. It is a library of its own, with an own ASDF
+system and package =file-browser=, and doesn't know anything about this game. All it needs is
+an open window of raylib and SBCL:
+
+#+begin_src lisp
+(file-browser:browse :save                  ; or :load
+                     :title "Save the text"
+                     :type "txt"            ; only these files, added to the name
+                     :directory "/tmp/"     ; the home directory, if missing
+                     :action (lambda (file) ; returns nil or, what went wrong
+                               (write-text file)
+                               nil)
+                     :background #'draw-something)
+#+end_src
+
+It returns the pathname, or nil, if the user has cancelled, and as second value the last
+directory. If =:action= returns a text or signals an error, it is shown, and one can try again.
+
+=the-world.asd= tells ASDF, where the library is. To use it in another project, make
+=file-browser/file-browser.asd= known to ASDF, f.e. by a link in =~/quicklisp/local-projects/=.
+Its tests run together with the ones of the game, or alone with
+=(asdf:test-system :file-browser)=.
+
 ** The GUI
 
 The class =view= is, what the player in front of the screen sees and has selected: camera,
-selected actors or building, popup, groups, chosen action. It isn't part of the world, so it
-wouldn't be saved or sent to others.
+selected actors or building, popup, groups, chosen action. It isn't part of the world. Only
+the place on the map, the selection and the groups are saved with a game (=view-state=).
 
-For each frame, =play= calls =handle-input=, =advance-world= and =handle-drawing=.
+For each frame, =play= calls =handle-input=, =advance-world= and =handle-drawing=. While the game is
+paused or being saved, =run-dialog= does it instead, with a gray picture of the game behind
+(=with-frozen-game=).
 
 - /Selecting/: =handle-map-click= remembers, where the button was pressed, =finish-press=
   decides, when it is released: a click or a rubber band. If there are several things, a
@@ -375,7 +460,8 @@ their kind. A sheet is a row of images in the *same order* as the table of their
 
 What is red (=+ink+=) in the sheets of actors and buildings is replaced by the color of the
 player. The water and the fog are drawn by small shaders, whose source is made by
-=ripple-source= and =fog-source=.
+=ripple-source= and =fog-source=, a third one (=gray-source=) takes away the colors of a paused
+game.
 
 Animals (/sights/) are only decoration: where they are follows from the coords and the time
 alone, nothing of it is stored.
@@ -588,11 +674,48 @@ In =gui.lisp=:
 | =+menu-margin+=        | =30=    |   | distance of the menu to the borders of the window       |
 | =+menu-padding+=       | =10=    |   | distance of the text to the borders of a box            |
 | =+menu-font-size+=     | =20=    |   | size of the font                                        |
+| =+hamburger-size+=     | =40=    |   | width and height of the button for the menu of the game |
 | =+player-list-width+=  | =280=   |   | width of the list of the players                        |
 | =+actor-row-height+=   | =36=    |   | height of an actor in the unfolded actors-menu          |
 | =+actors-menu-width+=  | =200=   |   | width of this menu                                      |
 | =+selection-box-rows+= | =5=     |   | most rows in the box of the selected actors             |
 | =+popup-rows+=         | =10=    |   | most rows in the popup, more are reached with the wheel |
+
+*** The menu of the game
+
+In =game-menu.lisp=, =+pause-paleness+= in =load-assets.lisp=:
+
+| Variable            | Default      |   | Effect                                                                                  |
+|---------------------+--------------+---+-----------------------------------------------------------------------------------------|
+| =+game-menu+=       | /list/       |   | names and texts of its entries                                                          |
+| =+missing-entries+= | =(:options)= |   | the ones, that are gray, as they don't exist yet                                        |
+| =+game-menu-width+= | =180=        |   | width of the menu                                                                       |
+| =+save-directory+=  | =nil=        |   | directory offered first to save and load, nil is the home directory; later the last one |
+| =+save-type+=       | ="world"=    |   | end of the names of saved games                                                         |
+| =+pause-paleness+=  | =0.35=       | W | how pale a paused game is, from 0 to 1                                                  |
+
+*** Saved games
+
+In =saving.lisp=:
+
+| Variable         | Default |   | Effect                                                    |
+|------------------+---------+---+-----------------------------------------------------------|
+| =+save-columns+= | =100=   |   | longer lines of a saved game are broken                   |
+| =+map-letters+=  | /list/  |   | letters for the kinds of tiles in the map of a saved game |
+
+*** File browser
+
+In =file-browser/file-browser.lisp=, package =file-browser=:
+
+| Variable                      | Default       |   | Effect                                                     |
+|-------------------------------+---------------+---+------------------------------------------------------------|
+| =file-browser:+width+=        | =640=         |   | width of the browser                                       |
+| =file-browser:+rows+=         | =12=          |   | how many files are shown at once                           |
+| =file-browser:+row-height+=   | =30=          |   | height of a row                                            |
+| =file-browser:+margin+=       | =20=          |   | space between border and content                           |
+| =file-browser:+font-size+=    | =20=          |   | size of the font                                           |
+| =file-browser:+name-length+=  | =40=          |   | most letters of a typed name                               |
+| =file-browser:+accent-color+= | =(255 190 0)= |   | color of the button to save or load and of the chosen file |
 
 *** Selecting
 
@@ -689,7 +812,9 @@ something.
 | =+tile-width+=                      | width of a tile in pixels, a constant, as the images have this size |
 | =+tile-height+=                     | its height                                                          |
 | =+unknown-tile+=                    | what =get-tile= returns outside of the map                          |
-| =+old-kinds+=                       | former names of kinds in saved maps                                 |
+| =+save-version+=                    | version of the format of saved games                                |
+| =+unsaved-slots+=                   | what isn't saved by itself, see [[*Saving and loading]]                 |
+| =+saved-classes+=                   | classes, whose objects are saved in place                           |
 | =+random-state+=                    | source of chance for the resources                                  |
 | =+last-world+=                      | the world of the last game in the window, useful for looking at it  |
 | =+directions+=                      | the 8 neighbours                                                    |
@@ -705,6 +830,7 @@ something.
 | =+ripple-time+=                     | its variable for the time                                           |
 | =+fog-shader+=                      | shader of the fog                                                   |
 | =+fog-time+=                        | its variable for the time                                           |
+| =+gray-shader+=                     | shader for a paused game                                            |
 | =map-generation::*tile-kinds*=      | all kinds of tiles, that can be generated                           |
 | =map-generation::*gradients*=       | directions for the noise                                            |
 | =map-generation::*4-neighbours*=    | the 4 neighbours                                                    |
@@ -813,7 +939,7 @@ The menu finds it by itself.
 
 ** After each of them
 
-Write tests, and update this file.
+Write tests, update this file, and think of [[*Saving and loading]].
 
 * Tests
 

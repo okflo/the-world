@@ -8,6 +8,8 @@
 (defparameter +menu-padding+ 10
   "Distance of the text to the borders of the menu.")
 (defparameter +menu-font-size+ 20)
+(defparameter +hamburger-size+ 40
+  "Width and height of the button for the menu of the game, see game-menu.lisp.")
 (defparameter +player-list-width+ 280
   "The width of the list of all players below the minimap.")
 (defparameter +actor-row-height+ 36
@@ -127,7 +129,13 @@ or actors are selected, but not both.")
    (mist-number :initform nil :accessor mist-number
                 :documentation "What the player saw, when MIST was complete.")
    (leaving-p :initform nil :accessor leaving-p
-              :documentation "True, if the player wants to start a new game.")
+              :documentation "True, if the player wants to go back to the start screen.")
+   (game-menu-open-p :initform nil :accessor game-menu-open-p
+                     :documentation "True, if the menu for the game is unfolded, see
+game-menu.lisp.")
+   (dialog :initform nil :accessor dialog
+           :documentation "What interrupts the game with the next frame, :PAUSE or
+:SAVE, or nil.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -558,7 +566,8 @@ Moving actors may reach into the window from the tiles around."
   (and (actors-menu-shown-p view)
        (multiple-value-call #'mouse-over-area-p (actors-menu-area))))
 
-;;; The minimap: the whole map in the upper right corner
+;;; The minimap: the whole map in the upper right corner, below the button for the menu
+;;; of the game
 
 (defparameter +minimap-size+ 200
   "Width of the minimap in pixels, or its height, if the map is higher than wide.")
@@ -583,7 +592,8 @@ Moving actors may reach into the window from the tiles around."
       (mapcar (lambda (length) (floor (* length (minimap-scale view))))
               (size (playfield (world view))))
     (values (- (raylib:get-screen-width) +menu-margin+ width)
-            +menu-margin+ width height)))
+            (+ +menu-margin+ +hamburger-size+ +menu-padding+)
+            width height)))
 
 (defun minimap-position (view x y)
   "Return, where the position X, Y in tiles is on the minimap, seen from its corner."
@@ -663,6 +673,7 @@ Moving actors may reach into the window from the tiles around."
 (defun mouse-over-menu-p (view)
   "Return true, if the mouse-pointer is over a part of the GUI beyond the map."
   (or (multiple-value-call #'mouse-over-area-p (menu-area))
+      (mouse-over-game-menu-p view)
       (mouse-over-minimap-p view)
       (mouse-over-player-list-p view)
       (mouse-over-result-p view)
@@ -1732,7 +1743,7 @@ Otherwise it stays chosen, so another tile can be clicked."
       (setf (chosen-action view) nil))))
 
 (defun handle-menu-click (view)
-  "Fold or unfold the actors-menu, place an actor, select one in the popup, center
+  "Use the menu for the game, fold or unfold the actors-menu, place an actor, select one in the popup, center
 the map on a selected one or the clicked place of the minimap, or let the selected
 ones do something."
   (let ((kind (actor-under-pointer view))
@@ -1740,7 +1751,10 @@ ones do something."
         (selected-actor (selection-box-actor-under-pointer view))
         (action (action-under-pointer view)))
     (cond
-      ;; the popup is above everything else
+      ;; it is above everything else
+      ((mouse-over-game-menu-p view)
+       (click-game-menu view))
+      ;; and the popup above the rest
       ((mouse-over-popup-p view)
        (when entry
          (click-popup view entry (shift-down-p))))
@@ -1796,9 +1810,6 @@ ones do something."
                        :alt-p (or (raylib:is-key-down :key-left-alt)
                                   (raylib:is-key-down :key-right-alt)))))
     (case key
-      (:key-s
-       (save-map (field (playfield (world view)))
-                 "/home/okflo/the-world.map"))
       (:key-m
        (send-selected-actors view))
       (:key-g
@@ -1868,6 +1879,9 @@ ones do something."
     ;; mouse-botton-left
     (finish-area view)
     (finish-press view)
+    (when (and (mouse-button-pressed-p :mouse-button-left)
+               (not (mouse-over-game-menu-p view)))
+      (setf (game-menu-open-p view) nil))
     (cond
       ;; clicks on the menu don't reach the map
       ((mouse-over-menu-p view)
@@ -3114,55 +3128,75 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (and (selected-building view)
        (equal (coords (selected-building view)) (coords tile))))
 
-(defun handle-drawing (view)
-  "Draw the whole window for this frame: the map and everything above it."
-  (raylib:with-drawing
-    (raylib:clear-background :lightgray)
-    (raylib:with-mode-2d ((camera view))
-      (draw-water view (tiles-currently-visible view))
-      (loop for i in (tiles-currently-visible view)
-            do
-               (repaint-tile view i)
-               (draw-known-gold view i)
-               (when (framed-p view i)
-                 (raylib:draw-rectangle-lines-ex
-                  (raylib:make-rectangle
-                   :x (* (first (coords i)) +tile-width+)
-                   :y (* (second (coords i)) +tile-height+)
-                   :width +tile-width+
-                   :height +tile-height+)
-                  5.0 (apply #'raylib:make-rgba (append +band-color+ '(255))))))
-      (draw-paths view)
-      (draw-actors view)
-      (draw-shots view)
-      (draw-tasks view)
-      (when (feature-p :fog-of-war)
-        (draw-fog view))
-      (when (target-tile view)
-        (draw-target-frame view (current-action view) (target-tile view)))
-      (draw-band view))
-    (draw-compass)
-    (draw-minimap view)
-    (draw-player-list view)
+(defun draw-game (view)
+  "Draw the whole window: the map and everything above it."
+  (raylib:clear-background :lightgray)
+  (raylib:with-mode-2d ((camera view))
+    (draw-water view (tiles-currently-visible view))
+    (loop for i in (tiles-currently-visible view)
+          do
+             (repaint-tile view i)
+             (draw-known-gold view i)
+             (when (framed-p view i)
+               (raylib:draw-rectangle-lines-ex
+                (raylib:make-rectangle
+                 :x (* (first (coords i)) +tile-width+)
+                 :y (* (second (coords i)) +tile-height+)
+                 :width +tile-width+
+                 :height +tile-height+)
+                5.0 (apply #'raylib:make-rgba (append +band-color+ '(255))))))
+    (draw-paths view)
+    (draw-actors view)
+    (draw-shots view)
+    (draw-tasks view)
+    (when (feature-p :fog-of-war)
+      (draw-fog view))
     (when (target-tile view)
-      (draw-target-label view (current-action view) (target-tile view)))
-    (draw-menu view)
-    (draw-result view)))
+      (draw-target-frame view (current-action view) (target-tile view)))
+    (draw-band view))
+  (draw-compass)
+  (draw-minimap view)
+  (draw-player-list view)
+  (when (target-tile view)
+    (draw-target-label view (current-action view) (target-tile view)))
+  (draw-menu view)
+  (draw-result view)
+  (draw-game-menu view))
 
-(defun play (participants)
-  "Play a new game with PARTICIPANTS, until the window is closed.
-Return true, if the player wants to start another one."
-  (let* ((world (start-game participants))
-         (view (make-instance 'view :world world
-                                    :player (first (players world)))))
+(defun handle-drawing (view)
+  "Draw the whole window for this frame."
+  (raylib:with-drawing
+    (draw-game view)))
+
+(defun make-game-view (world player &optional state)
+  "Return the view for PLAYER in front of the screen, who plays in WORLD. STATE is what a
+saved game has remembered, see VIEW-STATE. Without, it starts at the first actor."
+  (let ((view (make-instance 'view :world world :player player))
+        (actor (first (player-actors world player))))
+    (when actor
+      (center-map view actor))
+    (restore-view view state)
+    view))
+
+(defun play (participants &optional saved-game)
+  "Play a new game with PARTICIPANTS, or go on with SAVED-GAME (see CHOOSE-SAVED-GAME),
+until the window is closed. Return true, if the player wants to go back to the start
+screen."
+  (let* ((view (if saved-game
+                   (apply #'make-game-view saved-game)
+                   (let ((world (start-game participants)))
+                     (make-game-view world (first (players world))))))
+         (world (world view)))
     (setf +last-world+ world)
-    ;; start at the first actor of the player
-    (center-map view (first (player-actors world (player view))))
     (loop until (or (leaving-p view) (raylib:window-should-close))
           do
-             (handle-input view)
-             (advance-world world (raylib:get-frame-time))
-             (handle-drawing view))
+             (cond
+               ((dialog view)
+                (run-dialog view))
+               (t
+                (handle-input view)
+                (advance-world world (raylib:get-frame-time))
+                (handle-drawing view))))
     (dolist (texture (list (minimap-texture view) (fog-texture view)))
       (when texture
         (raylib:unload-texture texture)))
@@ -3170,12 +3204,16 @@ Return true, if the player wants to start another one."
 
 (defun the-world (&optional participants)
   "Open the window and play. Without PARTICIPANTS (see game.lisp), the player can
-choose them at the start screen."
+choose them at the start screen, or load a saved game."
   (raylib:set-config-flags 4)
   (raylib:set-target-fps 50)
   (raylib:with-window (1024 1024 "The World")
     (load-sheets)
-    (loop for chosen = (or participants (choose-participants))
-            then (choose-participants chosen)
-          while (and chosen (play chosen)))
+    (loop with saved-game = nil
+          for chosen = (or participants
+                           (multiple-value-setq (participants saved-game)
+                             (choose-participants)))
+            then (multiple-value-setq (participants saved-game)
+                   (choose-participants chosen))
+          while (and chosen (play chosen saved-game)))
     (unload-sheets)))

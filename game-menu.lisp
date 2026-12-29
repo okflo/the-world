@@ -1,0 +1,234 @@
+(in-package :the-world)
+
+;;; The menu for the game itself: the button with three lines (a hamburger) in the upper
+;;; right corner unfolds it. While the game is paused or being saved, everything behind
+;;; is gray and stands still, see WITH-FROZEN-GAME.
+
+(defparameter +game-menu+
+  '((:pause "Pause") (:save "Save") (:options "Options") (:surrender "Surrender"))
+  "The entries of the menu for the game: their names and texts.")
+(defparameter +missing-entries+ '(:options)
+  "The ones of them, that don't exist yet. They are gray.")
+(defparameter +game-menu-width+ 180
+  "The width of the unfolded menu.")
+(defparameter +save-directory+ nil
+  "The directory offered first to save and load games, nil is the home directory. While
+the game is running, it is always the one used last.")
+(defparameter +save-type+ "world"
+  "The end of the names of saved games.")
+
+;;; Where it is
+
+(defun hamburger-area ()
+  "Return x, y, width and height of the button to unfold the menu as values."
+  (values (- (raylib:get-screen-width) +menu-margin+ +hamburger-size+)
+          +menu-margin+ +hamburger-size+ +hamburger-size+))
+
+(defun game-menu-area ()
+  "Return x, y, width and height of the unfolded menu as values. It covers the minimap."
+  (multiple-value-bind (x y width height) (hamburger-area)
+    (values (- (+ x width) +game-menu-width+)
+            (+ y height 4)
+            +game-menu-width+
+            (+ (* (length +game-menu+) +actor-row-height+) (* 2 +menu-padding+)))))
+
+(defun mouse-over-game-menu-p (view)
+  "Return true, if the mouse-pointer is over the menu or the button to unfold it."
+  (or (multiple-value-call #'mouse-over-area-p (hamburger-area))
+      (and (game-menu-open-p view)
+           (multiple-value-call #'mouse-over-area-p (game-menu-area)))))
+
+(defun map-game-menu (function)
+  "Call FUNCTION with the name, the text, x, y, width and height of each entry."
+  (multiple-value-bind (x y width) (game-menu-area)
+    (loop for (name text) in +game-menu+
+          for row-y from (+ y +menu-padding+) by +actor-row-height+
+          do
+             (funcall function name text x row-y width +actor-row-height+))))
+
+(defun game-menu-entry-under-pointer (view)
+  "Return the name of the entry under the mouse-pointer or nil."
+  (when (game-menu-open-p view)
+    (map-game-menu (lambda (name text x y width height)
+                     (declare (ignore text))
+                     (when (mouse-over-area-p x y width height)
+                       (return-from game-menu-entry-under-pointer name))))
+    nil))
+
+;;; Choosing
+
+(defun choose-in-game-menu (view name)
+  "Do, what the entry NAME is for. Pausing and saving begin with the next frame, see
+RUN-DIALOG. A missing entry does nothing."
+  (unless (member name +missing-entries+)
+    (setf (game-menu-open-p view) nil)
+    (ecase name
+      ((:pause :save) (setf (dialog view) name))
+      (:surrender (setf (leaving-p view) t)))))
+
+(defun click-game-menu (view)
+  "Handle a click on the menu or on the button to unfold it."
+  (let ((name (game-menu-entry-under-pointer view)))
+    (cond
+      (name
+       (choose-in-game-menu view name))
+      ((multiple-value-call #'mouse-over-area-p (hamburger-area))
+       (setf (game-menu-open-p view) (not (game-menu-open-p view)))))))
+
+(defun draw-game-menu (view)
+  "Draw the button with three lines and the menu, if it is unfolded."
+  (multiple-value-bind (x y width height) (hamburger-area)
+    (draw-box x y width height)
+    (when (or (game-menu-open-p view) (mouse-over-area-p x y width height))
+      (raylib:draw-rectangle (+ x 3) (+ y 3) (- width 6) (- height 6) :lightgray))
+    (loop for line-y in '(0.28 0.5 0.72)
+          do
+             (raylib:draw-rectangle (+ x (floor width 5))
+                                    (- (+ y (round (* line-y height))) 2)
+                                    (- width (* 2 (floor width 5))) 4 :black)))
+  (when (game-menu-open-p view)
+    (multiple-value-call #'draw-box (game-menu-area))
+    (map-game-menu
+     (lambda (name text x y width height)
+       (let ((missing-p (member name +missing-entries+)))
+         (when (and (not missing-p) (mouse-over-area-p x y width height))
+           (raylib:draw-rectangle (+ x 4) y (- width 8) height :lightgray))
+         (raylib:draw-text text (+ x +menu-padding+)
+                           (+ y (floor (- height +menu-font-size+) 2))
+                           +menu-font-size+ (if missing-p :lightgray :black)))))))
+
+;;; Saving and loading, see saving.lisp
+
+(defun view-state (view)
+  "Return a plist with everything of VIEW, that is saved with a game."
+  (let ((center (v/ (v- (vec (/ (raylib:get-screen-width) 2)
+                             (/ (raylib:get-screen-height) 2))
+                        (raylib:camera2d-offset (camera view)))
+                    (raylib:camera2d-zoom (camera view)))))
+    (list :center (let ((position (v+ (raylib:camera2d-target (camera view)) center)))
+                    (list (vx position) (vy position)))
+          :zoom (raylib:camera2d-zoom (camera view))
+          :groups (groups view)
+          :selected-actors (selected-actors view)
+          :selected-building (selected-building view))))
+
+(defun restore-view (view state)
+  "Let VIEW show the same as in STATE, see VIEW-STATE."
+  (destructuring-bind (&key center zoom groups selected-actors selected-building
+                       &allow-other-keys)
+      state
+    (when zoom
+      (setf (raylib:camera2d-zoom (camera view)) zoom))
+    (when center
+      (center-map-at view (first center) (second center)))
+    (setf (groups view) groups
+          (selected-actors view) selected-actors
+          (selected-building view) selected-building)))
+
+(defun browse-games (mode action background)
+  "Let the player choose a file to :SAVE or :LOAD a game, see FILE-BROWSER:BROWSE."
+  (multiple-value-bind (file directory)
+      (file-browser:browse mode
+                           :title (if (eq mode :save) "Save the game" "Load a game")
+                           :type +save-type+
+                           :directory +save-directory+
+                           :background background
+                           :action action)
+    (setf +save-directory+ directory)
+    file))
+
+(defun choose-saved-game (background)
+  "Let the player choose a saved game. Return a list of its world, its player and the
+state of its view, or nil. BACKGROUND is a function drawing everything behind."
+  (let ((game nil))
+    (browse-games :load
+                  (lambda (file)
+                    (setf game (multiple-value-list (load-game file)))
+                    nil)
+                  background)
+    game))
+
+;;; The gray picture of a game, that doesn't go on
+
+(defun draw-gray (picture)
+  "Draw PICTURE, a texture that was drawn into, without colors over the whole window."
+  (raylib:with-shader-mode (+gray-shader+)
+    (let ((texture (raylib:render-texture-texture picture))
+          (width (raylib:get-screen-width))
+          (height (raylib:get-screen-height)))
+      (raylib:draw-texture-pro
+       texture
+       ;; such textures are upside down
+       (raylib:make-rectangle :x 0 :y 0
+                              :width (raylib:texture-width texture)
+                              :height (- (raylib:texture-height texture)))
+       (raylib:make-rectangle :x 0 :y 0 :width width :height height)
+       (vec 0 0) 0.0 :white))))
+
+(defun call-with-frozen-game (view function)
+  "Call FUNCTION with a function, that draws the game of VIEW as a gray picture."
+  (let ((picture nil)
+        (size nil))
+    (flet ((forget-picture ()
+             (when picture
+               (raylib:unload-render-texture picture)
+               (setf picture nil))))
+      (unwind-protect
+           (funcall function
+                    (lambda ()
+                      (let ((new-size (list (raylib:get-screen-width)
+                                            (raylib:get-screen-height))))
+                        ;; at the beginning, and if the window has another size
+                        (unless (equal size new-size)
+                          (forget-picture)
+                          (setf size new-size
+                                picture (apply #'raylib:load-render-texture size))
+                          (raylib:with-texture-mode (picture)
+                            (draw-game view)))
+                        (draw-gray picture))))
+        (forget-picture)))))
+
+(defmacro with-frozen-game ((background view) &body body)
+  "Evaluate BODY, while BACKGROUND is a function drawing the game of VIEW in gray."
+  `(call-with-frozen-game ,view (lambda (,background) ,@body)))
+
+(defun resume-area ()
+  "Return x, y, width and height of the button in the middle of the window as values."
+  (values (floor (- (raylib:get-screen-width) 240) 2)
+          (floor (- (raylib:get-screen-height) 60) 2)
+          240 60))
+
+(defun pause-game (background)
+  "Show nothing but BACKGROUND and the button to resume, until it is clicked."
+  (loop with resumed-p = nil
+        until (or resumed-p (raylib:window-should-close))
+        do
+           (multiple-value-bind (x y width height) (resume-area)
+             (let ((over-p (mouse-over-area-p x y width height)))
+               (setf resumed-p (and over-p (mouse-button-pressed-p :mouse-button-left)))
+               ;; also after the click, so that the game doesn't get it as well
+               (raylib:with-drawing
+                 (funcall background)
+                 (raylib:draw-rectangle x y width height
+                                        (raylib:make-rgba 255 190 0 255))
+                 (raylib:draw-rectangle-lines-ex
+                  (raylib:make-rectangle :x x :y y :width width :height height)
+                  (if over-p 4.0 1.0) (if over-p :black :darkgray))
+                 (draw-centered-text "Resume" (+ y 10) 40 :black))))))
+
+(defun run-dialog (view)
+  "Pause or save the game of VIEW, whatever is chosen. Meanwhile, no time passes."
+  (let ((dialog (dialog view)))
+    (setf (dialog view) nil
+          ;; the button may be released somewhere else
+          (press view) nil
+          (area-start view) nil)
+    (with-frozen-game (background view)
+      (ecase dialog
+        (:pause (pause-game background))
+        (:save (browse-games :save
+                             (lambda (file)
+                               (save-game (world view) (player view) file
+                                          (view-state view))
+                               nil)
+                             background))))))

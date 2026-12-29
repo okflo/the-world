@@ -306,6 +306,36 @@ void main()
   (raylib:unload-shader +fog-shader+)
   (setf +fog-shader+ nil))
 
+;;; While the game is paused, a shader takes away all colors
+
+(defparameter +gray-shader+ nil
+  "The loaded shader or nil.")
+(defparameter +pause-paleness+ 0.35
+  "How pale the picture of a paused game is, from 0 (full of contrast) to 1.")
+
+(defun gray-source ()
+  "Return the source code of the shader."
+  (format nil "#version 330
+in vec2 fragTexCoord;
+uniform sampler2D texture0;
+out vec4 finalColor;
+void main()
+{
+    float light = dot(texture(texture0, fragTexCoord).rgb, vec3(0.3, 0.59, 0.11));
+    finalColor = vec4(vec3(mix(light, 0.6, ~,3F)), 1.0);
+}
+" +pause-paleness+))
+
+(defun load-gray ()
+  "Load the shader for a paused game."
+  (setf +gray-shader+ (raylib:load-shader-from-memory (cffi:null-pointer)
+                                                      (gray-source))))
+
+(defun unload-gray ()
+  "Unload the shader for a paused game."
+  (raylib:unload-shader +gray-shader+)
+  (setf +gray-shader+ nil))
+
 (defun make-pixel-texture (width height)
   "Return an empty texture, see PAINT-PIXELS."
   (let* ((image (raylib:gen-image-color width height :white))
@@ -352,6 +382,7 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
   (load-ripples)
   (load-sights)
   (load-fog)
+  (load-gray)
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
@@ -365,6 +396,7 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
   "Unload everything, that LOAD-SHEETS has loaded."
   (unload-ripples)
   (unload-fog)
+  (unload-gray)
   (unload-sheet +tile-textures+)
   (unload-sheet +actor-textures+)
   (unload-sheet +overlay-textures+)

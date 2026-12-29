@@ -42,7 +42,8 @@ Methods don't need an own one, if their generic function has one."
   (false (described-p '(defgeneric name (x))))
   (false (described-p '(defmethod no-such-function :after ((x list)) x)))
   (true (described-p '(defmethod no-such-function :after ((x list)) "Do it." x)))
-  (let ((files (loop for pattern in '("*.lisp" "tests/*.lisp")
+  (let ((files (loop for pattern in '("*.lisp" "tests/*.lisp"
+                                       "file-browser/*.lisp")
                      append (directory
                              (merge-pathnames
                               pattern

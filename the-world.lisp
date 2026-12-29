@@ -192,7 +192,6 @@ different islands."
                               (make-instance 'playfield
                                              :size '(200 200)
                                              :field  (generate-map '(200 200) :seed seed)
-                                             ;;(load-map "~/the-world.map" '(100 100))
                                              :arena (make-array '(200 200)
                                                                 :initial-element nil)))))
     ;; it takes some time, so better now than while playing

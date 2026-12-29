@@ -16,7 +16,7 @@
                 ;; map
                 #:+tiles+ #:+overlays+ #:kind-property #:playfield #:field #:size
                 #:make-tile #:get-tile #:change-tile #:height-in-feet
-                #:save-map #:load-map #:kind #:coords #:height #:overlay
+                #:kind #:coords #:height #:overlay
                 #:owner #:seconds-left #:finished-p #:queue
                 ;; players and actors
                 #:make-players #:color #:id #:hungry-p
@@ -99,4 +99,12 @@
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text #:health-text
-                #:building-activity))
+                #:building-activity
+                ;; saving
+                #:save-game #:load-game #:game-data #:restore-game #:write-data
+                #:+save-version+ #:+unsaved-slots+ #:+map-letters+ #:find-actor
+                #:view-state #:restore-view #:make-game-view
+                ;; the menu for the game
+                #:+game-menu+ #:+missing-entries+ #:game-menu-open-p #:dialog
+                #:leaving-p #:choose-in-game-menu #:hamburger-area #:game-menu-area
+                #:map-game-menu #:minimap-area))
