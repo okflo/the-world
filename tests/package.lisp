@@ -99,6 +99,8 @@
                 #:possible-numbers #:take-name
                 ;; lobby and the view of a network game
                 #:join-buttons #:game-texts #:choose-in-lobby #:host-note #:own-index #:rename-player
+                #:saved-participants #:saved-p #:take-place #:leave-place #:host-index
+                #:guest-index #:offer-saved-game
                 #:without-guests #:unique-name #:+name-length+ #:+port+
                 #:make-party-view #:current-view #:pause-text #:give-order #:party
                 ;; gui

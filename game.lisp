@@ -138,6 +138,57 @@ if there is no place. If necessary, a computer player leaves."
            (setf participants (remove-guest participants (getf guest :guest))))
   participants)
 
+;;; The participants of a saved game, that is played on via network. The first one has :SAVED t.
+;;; Nothing about them can be changed any more. Humans, who aren't there yet, have :ABSENT t.
+
+(defun saved-p (participants)
+  "Return true, if PARTICIPANTS are the ones of a saved game."
+  (getf (first participants) :saved))
+
+(defun human-player-p (world player)
+  "Return true, if a human has played for PLAYER in WORLD, although maybe a computer does it at
+the moment."
+  (or (human-p player)
+      (not (find player (computers world) :key #'player))))
+
+(defun saved-participants (world player)
+  "Return the participants of WORLD, a saved game: the one of PLAYER is the host, all other humans
+are absent."
+  (loop for other in (players world)
+        for first-p = t then nil
+        collect (append (list :name (name other) :color (color other)
+                              :faction (or (faction other) (id other)))
+                        (when first-p
+                          (list :saved t))
+                        (cond
+                          ((eq other player) nil)
+                          ((human-player-p world other) (list :absent t))
+                          (t (list :computer t))))))
+
+(defun host-index (participants)
+  "Return the index of the host in PARTICIPANTS."
+  (position-if-not (lambda (participant)
+                     (or (getf participant :guest) (getf participant :computer)
+                         (getf participant :absent)))
+                   participants))
+
+(defun take-place (participants number name)
+  "Return PARTICIPANTS of a saved game, in which the guest NUMBER is the absent one with NAME, or
+nil, if there is none."
+  (let ((index (position-if (lambda (participant)
+                              (and (getf participant :absent)
+                                   (string-equal (getf participant :name) name)))
+                            participants)))
+    (when index
+      (change-participant (change-participant participants index :absent nil)
+                          index :guest number))))
+
+(defun leave-place (participants number)
+  "Return PARTICIPANTS of a saved game, in which the guest NUMBER is absent."
+  (let ((index (guest-index participants number)))
+    (change-participant (change-participant participants index :guest nil)
+                        index :absent t)))
+
 (defun islands-p (participants)
   "Return true, if everybody should start on another island."
   (getf (first participants) :islands))

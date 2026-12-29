@@ -91,6 +91,9 @@ Up to six people can play together, on Linux and Windows, all with the same vers
 One clicks **Host game**, the others **Join game**. If you are in the same network, they see the
 game in a list. Otherwise, or if it isn't there, they enter the address, that the host sees.
 
+If somebody has to leave, a computer plays on until they return. Everybody can save the game, and
+host it again another day: **Host game**, then **Load game**. Use the same names as before.
+
 If nobody can reach the host, usually its firewall is the reason:
 
 - **Windows** asks at the first time, whether the game may use the network: allow it, at least for

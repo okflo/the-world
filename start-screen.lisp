@@ -44,6 +44,8 @@ start screen, and :HOST or :GUEST in the lobby of a network game, see lobby.lisp
 everybody may choose everything. INDEX is the one of the player in front of the screen."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
     (let* ((row-height (start-row-height height))
+           ;; in a saved game, nothing can be changed any more
+           (fixed-p (saved-p participants))
            (left-x (+ x +start-margin+))
            (right-x (+ x (- panel-width +start-margin+ 190)))
            (guest-p (eq role :guest)))
@@ -51,12 +53,12 @@ everybody may choose everything. INDEX is the one of the player in front of the 
                (+ (start-rows-y y) (* number row-height)
                   (floor (- row-height button-height) 2))))
         (append
-         (unless guest-p
+         (unless (or guest-p fixed-p)
            (loop for number in (possible-numbers participants)
                  for button-x from (+ x 310) by 54
                  collect (list (list :number number)
                                button-x (+ y panel-height -245) 44 40)))
-         (loop for participant in participants
+         (loop for participant in (unless fixed-p participants)
                for number from 0
                for own-p = (= number index)
                ;; everybody chooses the own color, and the host the ones of the computers
@@ -68,16 +70,18 @@ everybody may choose everything. INDEX is the one of the player in front of the 
                when (and (not own-p) (not guest-p))
                  collect (list (list :faction number) right-x (row-y number 40) 190 40))
          ;; the name of the player
-         (list (list (list :name) (+ x 162) (row-y index 36) 140 36))
+         (unless fixed-p
+           (list (list (list :name) (+ x 162) (row-y index 36) 140 36)))
+         (unless (or guest-p fixed-p)
+           (list (list (list :islands) right-x (+ y panel-height -245) 190 40)))
          (unless guest-p
-           (list (list (list :islands) right-x (+ y panel-height -245) 190 40)
-                 (list (list :start)
+           (list (list (list :start)
                        (+ x (floor (- panel-width 240) 2)) (+ y panel-height -90)
-                       240 60)))
+                       240 60)
+                 (list (list :load) left-x (+ y panel-height -90) 190 60)))
          (if (eq role :alone)
              (list (list (list :host) left-x (+ y panel-height -160) 190 50)
                    (list (list :join) right-x (+ y panel-height -160) 190 50)
-                   (list (list :load) left-x (+ y panel-height -90) 190 60)
                    (list (list :leave) right-x (+ y panel-height -90) 190 60))
              (list (list (list :back) right-x (+ y panel-height -90) 190 60))))))))
 
@@ -167,7 +171,7 @@ INDEX."
 
 (defun draw-participant (participant own-p x y height)
   "Draw the start actors in the color of PARTICIPANT and the name. If OWN-P, it is the player in
-front of the screen, whose name is drawn by DRAW-NAME-FIELD."
+front of the screen, whose name can be changed and is drawn by DRAW-NAME-FIELD."
   (loop for kind in +start-actors+
         for number from 0
         do
@@ -267,22 +271,35 @@ WARNING one in red. See START-BUTTONS for ROLE and INDEX."
         (draw-centered-text message (+ y (floor panel-height 2)) 30 :darkgray)
         (let ((row-height (start-row-height (raylib:get-screen-height)))
               (right-x (+ x (- panel-width +start-margin+ 190)))
+              (fixed-p (saved-p participants))
               (warning (or warning
-                           (unless (or (eq role :guest) (opponents-p participants))
+                           (unless (or (eq role :guest) (saved-p participants)
+                                       (opponents-p participants))
                              "Without opponents there is nothing to win"))))
-          (if (eq role :guest)
-              (raylib:draw-text (islands-text participants)
-                                right-x (+ y panel-height -235) +menu-font-size+ :darkgray)
-              (raylib:draw-text "Computer players"
-                                (+ x +start-margin+) (+ y panel-height -235)
-                                +menu-font-size+ :black))
+          (cond
+            (fixed-p
+             (draw-centered-text "A saved game. Others need the same name as in it"
+                                 (+ y panel-height -235) +menu-font-size+ :darkgray))
+            ((eq role :guest)
+             (raylib:draw-text (islands-text participants)
+                               right-x (+ y panel-height -235) +menu-font-size+ :darkgray))
+            (t
+             (raylib:draw-text "Computer players"
+                               (+ x +start-margin+) (+ y panel-height -235)
+                               +menu-font-size+ :black)))
           (loop for participant in participants
                 for number from 0
                 for own-p = (= number index)
                 for row-y from (start-rows-y y) by row-height
                 do
-                   (draw-participant participant own-p (+ x +start-margin+) row-y row-height)
-                when (or own-p (eq role :guest))
+                   (draw-participant participant (and own-p (not fixed-p))
+                                     (+ x +start-margin+) row-y row-height)
+                when (getf participant :absent)
+                  do
+                     (raylib:draw-text "Not here yet" (+ x 310)
+                                       (+ row-y (floor (- row-height +menu-font-size+) 2))
+                                       +menu-font-size+ :gray)
+                when (or own-p fixed-p (eq role :guest))
                   do
                      (raylib:draw-text (if own-p
                                            "You"

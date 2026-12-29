@@ -335,13 +335,16 @@ CLOSED: [2026-12-29 Tue]
 - describe in the README, what to allow in the windows firewall.
 -> each host is only listed once, also if it has several addresses.
 -> not tested yet: two real computers, and the firewall of windows.
-** TODO network 7: pause, save, leave and return
+** DONE network 7: pause, save, leave and return
+CLOSED: [2026-12-29 Tue]
 - everybody may pause and go on, everybody sees who did it.
 - while somebody's connection hangs, all wait and see for whom.
 - if somebody drops out or surrenders, tell it. who drops out is replaced
   by a computer player, until the player returns with the same name.
 - if the host leaves, the game ends for all, but can be saved before.
 - saving works for everybody, a saved network game can be hosted again.
+-> "load game" in the lobby. the others need the same names as in the
+  saved game, until they are there, computers play for them.
 
 ** TODO check licenses of libraries, etc
 - check whether all the licences of libraries, dlls and other components fit together.
@@ -351,6 +354,16 @@ CLOSED: [2026-12-29 Tue]
   - Give all authors a big thank you for developing and maintaining!
 - show the version of the-world
 
+** TODO windows delivery findings
+- write a document windows-delivery-from-linux.org:
+  - include all findings about building and testing on linux a
+    windows-sbcl with wine
+  - the file should be also a starting point for a new session with
+    you in another project, so that you don't have to research things
+    again.
+** TODO ESC shouldn't quit immediately
+change raylib-default, that ESC quits the game. Instead ESC should
+pause the game.
 
 * bugs
 ** DONE memory fault at the start on windows

@@ -41,7 +41,13 @@ leave the game.
   rules are different, there is no place left, or the game has already started.
 - Everybody may pause the game and let it go on, and everybody sees, who has paused it.
 - If somebody leaves, a computer plays on. With the same name and address one can return, the start
-  screen remembers both. If the host leaves, the game is over for all.
+  screen remembers both. While the connection of somebody hangs, everybody waits, and sees for whom.
+- If the host leaves, the game is over for all. The host is asked before, and everybody can still save
+  it.
+- Everybody can save the game at any time, and host it again: with /Load game/ in the lobby. The others
+  need the same names as in the saved game. Until they are there, computers play for them. The host
+  plays for the one with the own name, or else for the one, who has saved it. If such a game
+  is loaded at the start screen, computers play for all others.
 - Nothing for testing is possible, f.e. placing actors for free.
 
 Both computers have to be in the same network, or the port of the host has to be reachable from
@@ -312,8 +318,9 @@ libraries are =usocket= and =bordeaux-threads=.
 - =search-games= finds hosts in the local network: it calls via UDP to everybody, and they answer.
   A host may answer at several addresses, so it also sends a random number, by which
   =found-games= lists it only once.
-- The world is sent as a saved game. It can also be saved by everybody, and continued by
-  =host-world=.
+- The world is sent as a saved game. It can also be saved by everybody, =offer-saved-game= puts it
+  into the lobby, and =start-party= continues it. Its participants have =:saved= (the first one) and
+  =:absent= (whoever isn't there yet).
 - Nothing is encrypted, and guests have the whole world, also what is in the fog.
 - =connect= has its own timeout: the one of =usocket= does nothing on Windows, and on Linux it hides,
   that the other computer has refused at once.
@@ -557,7 +564,7 @@ selected actors or building, popup, groups, chosen action. It isn't part of the 
 the place on the map, the selection and the groups are saved with a game (=view-state=).
 
 For each frame, =play= calls =handle-input=, =advance-world= and =handle-drawing=. While the game is
-paused or being saved, =run-dialog= does it instead, with a gray picture of the game behind
+paused or being saved, or before the host leaves the others, =run-dialog= does it instead, with a gray picture of the game behind
 (=with-frozen-game=).
 
 - /Selecting/: =handle-map-click= remembers, where the button was pressed, =finish-press=

@@ -68,7 +68,9 @@ nothing."
                   (submit-pause (session (party view)) (player view) t)
                   (setf (dialog view) :pause)))
       (:save (setf (dialog view) :save))
-      (:surrender (setf (leaving-p view) t)))))
+      (:surrender (if (others-there-p view)
+                      (setf (dialog view) :leave)
+                      (setf (leaving-p view) t))))))
 
 (defun click-game-menu (view)
   "Handle a click on the menu or on the button to unfold it."
@@ -207,57 +209,79 @@ values."
   "Return x, y, width and height of the button in the middle of the window as values."
   (centered-area 240 60))
 
-(defun draw-big-button (text)
-  "Draw the button with TEXT in the middle of the window, see RESUME-AREA."
-  (multiple-value-bind (x y width height) (resume-area)
+(defun button-areas (number)
+  "Return the areas of NUMBER big buttons side by side in the middle of the window as list of lists:
+x, y, width and height."
+  (destructuring-bind (x y width height) (multiple-value-list (resume-area))
+    (loop with step = (+ width 20)
+          repeat number
+          for button-x from (- x (floor (* step (1- number)) 2)) by step
+          collect (list button-x y width height))))
+
+(defun draw-big-button (text area)
+  "Draw the button with TEXT in AREA, see BUTTON-AREAS."
+  (destructuring-bind (x y width height) area
     (let ((over-p (mouse-over-area-p x y width height)))
       (raylib:draw-rectangle x y width height (raylib:make-rgba 255 190 0 255))
       (raylib:draw-rectangle-lines-ex
        (raylib:make-rectangle :x x :y y :width width :height height)
        (if over-p 4.0 1.0) (if over-p :black :darkgray))
-      (draw-centered-text text (+ y 10) 40 :black))))
+      (raylib:draw-text text (+ x (floor (- width (raylib:measure-text text 40)) 2))
+                        (+ y 10) 40 :black))))
 
-(defun wait-for-click (background button &optional text)
-  "Show nothing but BACKGROUND, TEXT and the button with the text BUTTON, until it is clicked."
-  (loop with clicked-p = nil
-        until (or clicked-p (raylib:window-should-close))
+(defun wait-for-click (background buttons &optional text)
+  "Show nothing but BACKGROUND, TEXT and BUTTONS, a list of their texts, until one is clicked.
+Return its text, or nil, if the window was closed."
+  (loop with clicked = nil
+        until (or clicked (raylib:window-should-close))
         do
-           (setf clicked-p (and (multiple-value-call #'mouse-over-area-p (resume-area))
-                                (mouse-button-pressed-p :mouse-button-left)))
-           ;; also after the click, so that the game doesn't get it as well
-           (raylib:with-drawing
-             (funcall background)
-             (when text
-               (multiple-value-call #'draw-box
-                 (status-area text))
-               (draw-centered-text text (- (nth-value 1 (resume-area)) 60) 30 :black))
-             (draw-big-button button))))
+           (let ((areas (button-areas (length buttons))))
+             (when (mouse-button-pressed-p :mouse-button-left)
+               (setf clicked (loop for area in areas
+                                   for button in buttons
+                                   when (apply #'mouse-over-area-p area)
+                                     return button)))
+             ;; also after the click, so that the game doesn't get it as well
+             (raylib:with-drawing
+               (funcall background)
+               (when text
+                 (multiple-value-call #'draw-box (status-area text (length buttons)))
+                 (draw-centered-text text (- (nth-value 1 (resume-area)) 60) 30 :black))
+               (mapc #'draw-big-button buttons areas)))
+        finally
+           (return clicked)))
 
 (defun pause-game (background)
   "Show nothing but BACKGROUND and the button to resume, until it is clicked."
-  (wait-for-click background "Resume"))
+  (wait-for-click background (list "Resume")))
 
 (defun save-view (view file)
   "Save the game of VIEW to FILE."
   (save-game (world view) (player view) file (view-state view)))
 
+(defun browse-to-save (view background)
+  "Let the player choose a file and save the game of VIEW there."
+  (browse-games :save
+                (lambda (file)
+                  (save-view (current-view view) file)
+                  nil)
+                background))
+
 (defun run-dialog (view)
-  "Pause or save the game of VIEW, whatever is chosen. Meanwhile, no time passes, except in a
-network game."
+  "Do the dialog of VIEW: pause or save the game, or ask the host, before it leaves. Meanwhile, no
+time passes, except in a network game."
   (let ((dialog (dialog view)))
     (setf (dialog view) nil
           ;; the button may be released somewhere else
           (press view) nil
           (area-start view) nil)
-    (with-frozen-game (background view)
-      (ecase dialog
-        (:pause (pause-game background))
-        (:save (browse-games :save
-                             (lambda (file)
-                               (save-view (current-view view) file)
-                               nil)
-                             (lambda ()
-                               ;; the others don't wait
-                               (when (party view)
-                                 (advance-party (party view) (raylib:get-frame-time)))
-                               (funcall background))))))))
+    (with-frozen-game (picture view)
+      (flet ((background ()
+               ;; the others don't wait
+               (when (party view)
+                 (advance-party (party view) (raylib:get-frame-time)))
+               (funcall picture)))
+        (ecase dialog
+          (:pause (pause-game #'background))
+          (:save (browse-to-save view #'background))
+          (:leave (leave-as-host view #'background)))))))

@@ -1,8 +1,9 @@
 (in-package :the-world)
 
 ;;; Before a network game: the host waits in the lobby for others, until it starts the game.
-;;; Guests choose it in a list or enter its address, then they are in the same lobby. It looks like the start screen,
-;;; and uses its functions. The network itself is in network.lisp.
+;;; Guests choose it in a list or enter its address, then they are in the same lobby. The host can
+;;; also load a saved game, to play on in it. The lobby looks like the start screen, and uses its
+;;; functions. The network itself is in network.lisp.
 
 (defparameter +address-length+ 40
   "The highest number of letters for the address of a host.")
@@ -38,6 +39,18 @@
     (when (eq (first choice) :color)
       (send-message (connection visit) (list :color (third choice))))))
 
+(defun load-in-lobby (host)
+  "Let the player choose a saved game for the lobby of HOST."
+  ;; at first a frame, so that the browser doesn't get the same click
+  (raylib:with-drawing
+    (draw-start-background))
+  (let ((game (choose-saved-game (lambda ()
+                                   ;; the guests don't disappear meanwhile
+                                   (attend host)
+                                   (draw-start-background)))))
+    (when game
+      (apply #'offer-saved-game host game))))
+
 (defun show-lobby (party)
   "Show the lobby of PARTY. Return true, when the game begins, or nil, if the player goes back,
 has closed the window or if there is a problem."
@@ -69,6 +82,8 @@ has closed the window or if there is a problem."
                   (return t))
                  (:back
                   (return nil))
+                 (:load
+                  (load-in-lobby party))
                  (t
                   (choose-in-lobby party choice))))
              (unless (raylib:window-should-close)
@@ -87,11 +102,15 @@ possible."
       ((null host)
        (values nil participants
                (format nil "Port ~D is in use, maybe by another game" +port+)))
-      ((show-lobby host)
-       (values host (without-guests (participants host))))
       (t
-       (say-goodbye host)
-       (values nil (without-guests (participants host)))))))
+       (let* ((start-p (show-lobby host))
+              (own-participants (if (saved-game host)
+                                    ;; the ones of a saved game only belong to it
+                                    participants
+                                    (without-guests (participants host)))))
+         (unless start-p
+           (say-goodbye host))
+         (values (when start-p host) own-participants))))))
 
 ;;; Choosing a host: one, that was found in the network, or by its address
 

@@ -25,9 +25,10 @@
                  (false (find-choice :faction number ben)))
         (is equal '(0 1 2 3) (loop for (name value) in host
                                    when (eq name :number) collect value))
-        (dolist (choice '((:start) (:islands) (:back)))
+        (dolist (choice '((:start) (:islands) (:load) (:back)))
           (true (member choice host :test #'equal) "~S is for the host" choice))
-        (dolist (choice '((:load) (:leave) (:host) (:join)))
+        (false (member '(:load) ben :test #'equal))
+        (dolist (choice '((:leave) (:host) (:join)))
           (false (member choice host :test #'equal))
           (false (member choice ben :test #'equal)))
         (false (member '(:start) ben :test #'equal))
@@ -144,6 +145,121 @@
     (is string= "3 players waiting" (state 3 nil +version+))
     (is string= "Already started" (state 3 t +version+))
     (is string= "Version 9.9" (state 3 t "9.9"))))
+
+;;; Saved games
+
+(defun adas-game ()
+  "Return a world of Ada and Eva with a computer, that Eva has left, and Ada."
+  (let ((world (start-game '((:name "Ada" :color (0 140 255) :faction :own)
+                             (:name "Eva" :color (210 40 40) :faction :other :guest 1)
+                             (:name "Computer 1" :color (30 150 60) :faction :other
+                              :computer t))
+                           5)))
+    (dolist (player (list (first (players world)) (second (players world))))
+      (setf (human-p player) t))
+    (add-computer world (second (players world)))
+    (values world (first (players world)))))
+
+(define-test participants-of-a-saved-game
+  :parent lobby
+  (multiple-value-bind (world ada) (adas-game)
+    (let* ((all (saved-participants world ada))
+           (there (take-place all 7 "eva")))
+      (true (saved-p all))
+      (false (saved-p (default-participants)))
+      (is = 0 (host-index all))
+      (is = 1 (host-index (saved-participants world (second (players world)))))
+      (is equal '(nil t nil) (mapcar (lambda (one) (getf one :absent)) all))
+      (is equal '(nil nil t) (mapcar (lambda (one) (getf one :computer)) all))
+      (is = 1 (guest-index there 7))
+      (false (getf (second there) :absent))
+      (is eq nil (take-place all 7 "Ben"))
+      (is eq nil (take-place all 7 "Computer 1"))
+      (is eq nil (take-place there 8 "Eva") "It is taken")
+      (is equal '(nil t nil) (mapcar (lambda (one) (getf one :absent)) (leave-place there 7)))
+      (is equal '((:start) (:load) (:back))
+          (mapcar #'first (start-buttons all 1024 1024 :role :host)))
+      (is equal '((:back))
+          (mapcar #'first (start-buttons there 1024 1024 :role :guest :index 1))))))
+
+(define-test hosting-a-saved-game
+  :parent lobby
+  (multiple-value-bind (world ada) (adas-game)
+    (with-party (host address)
+      ;; both have joined, before the game is chosen
+      (let ((eva (join-party address "Eva"))
+            (ben (join-party address "Ben")))
+        (until (host eva ben) (and (own-index eva) (own-index ben)))
+        (offer-saved-game host world ada '(:zoom 1.5))
+        (until (host eva ben) (and (problem ben) (saved-p (participants eva))))
+        (true (search "saved game" (problem ben)))
+        (is = 1 (own-index eva))
+        ;; nothing can be changed
+        (rename-player eva "Evi")
+        (rename-player host "Adi")
+        (choose-in-lobby eva (list :color 1 (sixth +player-colors+)))
+        ;; she leaves and returns
+        (leave-party eva)
+        (until (host) (getf (second (participants host)) :absent))
+        (let ((eva (join-party address "Eva"))
+              (zoe (join-party address "Zoe")))
+          (until (host eva zoe) (and (own-index eva) (problem zoe)))
+          (is equal '("Ada" "Eva" "Computer 1") (mapcar #'name-of (participants host)))
+          (is eq world (start-party host))
+          (is = 1 (length (computers world)) "Eva plays herself again")
+          (is eq ada (the-world::player host))
+          (until (host eva) (session eva))
+          (is = 2 (id (the-world::player eva)))
+          (until (host eva) (> (step-number (world (session eva))) 20))
+          (is = (third (list 0 0 1.5))
+              (cl-raylib:camera2d-zoom (the-world::camera (make-party-view host)))
+              "It looks like before"))))))
+
+(define-test host-of-a-saved-game
+  :parent lobby
+  ;; Ada has saved it, but Eva is the host now
+  (multiple-value-bind (world ada) (adas-game)
+    (with-party (host address)
+      (rename-player host "Eva")
+      (offer-saved-game host world ada '(:zoom 1.5))
+      (is = 1 (own-index host))
+      (start-party host)
+      (is = 2 (id (the-world::player host)))
+      (is equal '(1 3) (sort (mapcar (lambda (computer) (id (the-world::player computer)))
+                                     (computers world))
+                             #'<)
+          "A computer plays for Ada")
+      (let ((ada (join-party address "Ada")))
+        (until (host ada) (session ada))
+        (is = 1 (length (computers world)))))))
+
+(define-test shared-game-alone
+  :parent lobby
+  (multiple-value-bind (world ada) (adas-game)
+    (setf (computers world) (remove (second (players world)) (computers world)
+                                    :key #'the-world::player))
+    (the-world::first-view nil (list world ada nil) nil)
+    (is = 2 (length (computers world)) "Computers play for all others")))
+
+(define-test leaving-as-host
+  :parent lobby
+  (with-party (host address)
+    (start-party host)
+    (let ((view (make-party-view host)))
+      (choose-in-game-menu view :surrender)
+      (true (leaving-p view) "Nobody else is there")))
+  (with-party (host address)
+    (let ((eva (join-party address "Eva")))
+      (until (host eva) (own-index eva))
+      (start-party host)
+      (until (host eva) (session eva))
+      (let ((view (make-party-view host))
+            (guest-view (make-party-view eva)))
+        (choose-in-game-menu view :surrender)
+        (false (leaving-p view))
+        (is eq :leave (dialog view) "It is asked before")
+        (choose-in-game-menu guest-view :surrender)
+        (true (leaving-p guest-view))))))
 
 (define-test no-party
   :parent lobby

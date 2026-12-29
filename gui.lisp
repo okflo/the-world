@@ -136,8 +136,8 @@ or actors are selected, but not both.")
                      :documentation "True, if the menu for the game is unfolded, see
 game-menu.lisp.")
    (dialog :initform nil :accessor dialog
-           :documentation "What interrupts the game with the next frame, :PAUSE or
-:SAVE, or nil.")
+           :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE
+or :LEAVE, or nil.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -1768,7 +1768,7 @@ ones do something."
          (click-popup view entry (shift-down-p))))
       ((mouse-over-result-p view)
        (when (multiple-value-call #'mouse-over-area-p (new-game-area view))
-         (setf (leaving-p view) t)))
+         (choose-in-game-menu view :surrender)))
       ((mouse-over-player-list-p view))
       ((mouse-over-minimap-p view)
        (multiple-value-bind (x y) (minimap-area view)
@@ -3204,7 +3204,9 @@ saved game has remembered, see VIEW-STATE. Without, it starts at the first actor
        (start-party party))
      (make-party-view party))
     (saved-game
-     (apply #'make-game-view saved-game))
+     (destructuring-bind (world player &optional state) saved-game
+       ;; there may have been others, who aren't there now
+       (make-game-view (let-computers-play world player) player state)))
     (t
      (let ((world (start-game participants)))
        (make-game-view world (first (players world)))))))

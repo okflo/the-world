@@ -6,7 +6,10 @@
 
 (defun make-party-view (party)
   "Return the view for the game of PARTY, that has just begun."
-  (let ((view (make-game-view (world (session party)) (player party))))
+  (let ((view (make-game-view (world (session party)) (player party)
+                              ;; if it is a saved one, it looks like before
+                              (when (typep party 'host)
+                                (third (saved-game party))))))
     (setf (party view) party)
     view))
 
@@ -66,9 +69,10 @@ it still exists."
       ((eq player (player view)) "You have paused the game")
       (t (format nil "~A has paused the game" (name player))))))
 
-(defun status-area (text)
-  "Return x, y, width and height of the box with TEXT in the middle of the window as values."
-  (centered-area (+ (max 240 (raylib:measure-text text 30)) 60) 170 -35))
+(defun status-area (text &optional (buttons 1))
+  "Return x, y, width and height of the box with TEXT and BUTTONS big buttons in the middle of the
+window as values."
+  (centered-area (+ (max (* 260 buttons) (raylib:measure-text text 30)) 40) 170 -35))
 
 (defun mouse-over-pause-p (view)
   "Return true, if the game is paused and the mouse-pointer is over the box, that tells it."
@@ -105,7 +109,7 @@ it still exists."
       (draw-centered-text text (- (nth-value 1 (resume-area)) (if pause-text 60 20))
                           30 :black))
     (when pause-text
-      (draw-big-button "Resume"))))
+      (draw-big-button "Resume" (first (button-areas 1))))))
 
 ;;; The end
 
@@ -114,8 +118,32 @@ it still exists."
   (setf (press view) nil
         (area-start view) nil)
   (with-frozen-game (background view)
-    (wait-for-click background "Back" (problem (party view))))
+    (offer-saving view background "Back" (problem (party view))))
   (setf (leaving-p view) t))
+
+(defun offer-saving (view background button text &optional other-button)
+  "Show TEXT, a button to save the game of VIEW, BUTTON and maybe OTHER-BUTTON, until one of the
+last two is clicked. Return its text, or nil, if the window was closed."
+  (loop for clicked = (wait-for-click background
+                                      (remove nil (list "Save" button other-button))
+                                      text)
+        while (equal clicked "Save")
+        do
+           (browse-to-save view background)
+        finally
+           (return clicked)))
+
+(defun leave-as-host (view background)
+  "Ask the host, if the game of VIEW should really end for everybody."
+  (when (equal "Leave" (offer-saving view background "Leave" "The game ends for everybody"
+                                     "Stay"))
+    (setf (leaving-p view) t)))
+
+(defun others-there-p (view)
+  "Return true, if the game of VIEW would end for others as well, if the player leaves."
+  (and (typep (party view) 'host)
+       (greeted-guests (party view))
+       t))
 
 (defun say-goodbye (party)
   "Leave PARTY. If the program ends now, wait a moment, so that the others get to know it."

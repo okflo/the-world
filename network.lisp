@@ -138,7 +138,10 @@ it."))
    (arrivals :initform nil :accessor arrivals
              :documentation "New connections, that aren't guests yet.")
    (guests :initform nil :accessor guests)
-   (last-number :initform 0 :accessor last-number))
+   (last-number :initform 0 :accessor last-number)
+   (saved-game :initform nil :accessor saved-game
+               :documentation "The game, that will be played on: list of its world, the player of
+the host and the state of the view. Nil, if it will be a new one."))
   (:documentation "The party of the host."))
 
 (defun open-party (participants &optional (port +port+))
@@ -219,6 +222,31 @@ used. An error is signalled, if it isn't possible."
                   (list :start (player-id guest) (game-data world (player host))
                         (paused-by (session host))))))
 
+(defun offer-saved-game (host world player &optional state)
+  "Let the ones in the lobby of HOST play on in WORLD, a saved game. PLAYER has saved it, STATE is
+the one of the view. The host is the human with the same name as before, or else PLAYER. All guests
+need the name of another human in it."
+  (let* ((name (getf (nth (own-index host) (participants host)) :name))
+         (own (or (find-if (lambda (other)
+                             (and (human-player-p world other)
+                                  (string-equal (name other) name)))
+                           (players world))
+                  player))
+         (before (participants host))
+         (participants (saved-participants world own)))
+    (dolist (guest (greeted-guests host))
+      (let* ((number (guest-number guest))
+             (name (getf (nth (guest-index before number) before) :name))
+             (changed (take-place participants number name)))
+        (cond
+          (changed
+           (setf participants changed))
+          (t
+           (setf (greeted-p guest) nil)
+           (refuse guest :saved)))))
+    (setf (saved-game host) (list world own (when (eq own player) state)))
+    (change-participants host participants)))
+
 (defun missing-player (host name)
   "Return the player with NAME, a human, who isn't connected at the moment, or nil."
   (find-if (lambda (player)
@@ -233,7 +261,8 @@ used. An error is signalled, if it isn't possible."
   (let* ((name (clean-name name))
          (missing (and name (session host) (missing-player host name)))
          (participants (and name (null (session host))
-                            (add-guest (participants host) (guest-number guest) name))))
+                            (funcall (if (saved-game host) #'take-place #'add-guest)
+                                     (participants host) (guest-number guest) name))))
     (cond
       ((not (equal version +version+)) (refuse guest :version))
       ((not (eql rules (rules-checksum))) (refuse guest :rules))
@@ -248,12 +277,13 @@ used. An error is signalled, if it isn't possible."
       (participants
        (setf (greeted-p guest) t)
        (change-participants host participants))
+      ((saved-game host) (refuse guest :saved))
       (t (refuse guest :full)))))
 
 (defun change-guest (host guest function value)
   "Change the participant of GUEST in the lobby with FUNCTION, f.e. CHANGE-COLOR."
   (let ((index (guest-index (participants host) (guest-number guest))))
-    (when (and index (null (session host)))
+    (when (and index (null (session host)) (null (saved-game host)))
       (change-participants host (funcall function (participants host) index value)))))
 
 (defun rename-participant (participants index name)
@@ -263,11 +293,11 @@ used. An error is signalled, if it isn't possible."
     (change-participant participants index :name (unique-name others name))))
 
 (defmethod own-index ((host host))
-  0)
+  (host-index (participants host)))
 
 (defmethod rename-player ((host host) name)
   (let ((name (clean-name name)))
-    (when name
+    (when (and name (null (saved-game host)))
       (change-participants host (rename-participant (participants host) 0 name)))))
 
 (defun own-address ()
@@ -335,8 +365,8 @@ used. An error is signalled, if it isn't possible."
            (submit-pause (session host) player nil))
          (announce host (format nil "~A has left, a computer plays on" (name player)))))
       (t
-       (change-participants host (remove-guest (participants host)
-                                               (guest-number guest)))))))
+       (change-participants host (funcall (if (saved-game host) #'leave-place #'remove-guest)
+                                          (participants host) (guest-number guest)))))))
 
 (defmethod attend ((host host))
   (dolist (connection (bt2:with-lock-held ((lock host))
@@ -396,19 +426,28 @@ isn't there, a computer plays, until the player with this name joins."
   (dolist (player (players world))
     (unless (find player (computers world) :key #'player)
       (setf (human-p player) t)))
-  (let-computers-play world player (remove nil (mapcar #'player-id (guests host))))
+  (let ((present (cons (id player) (remove nil (mapcar #'player-id (guests host))))))
+    ;; maybe a computer has played for somebody, when the game was saved
+    (dolist (id present)
+      (set-computer world id nil))
+    (let-computers-play world player present))
   (dolist (guest (greeted-guests host))
     (send-world host guest))
   world)
 
 (defun start-party (host)
-  "Start the game with everybody in the lobby. Return the world."
+  "Start the game with everybody in the lobby, or play on in the saved one. Return the world."
   (let* ((participants (participants host))
-         (world (start-game participants)))
+         (saved-game (saved-game host))
+         (world (if saved-game
+                    (first saved-game)
+                    (start-game participants))))
     (dolist (guest (greeted-guests host))
       (setf (player-id guest)
             (id (nth (guest-index participants (guest-number guest)) (players world)))))
-    (host-world host world (first (players world)))))
+    (host-world host world (if saved-game
+                               (second saved-game)
+                               (first (players world))))))
 
 (defmethod leave-party ((host host))
   (dolist (connection (bt2:with-lock-held ((lock host))
@@ -483,6 +522,7 @@ once: later there is a PROBLEM, or the lobby, or the game."
     (:full "There is no place left")
     (:running "The game has already started. To return, use the same name as before")
     (:name "Please enter a name")
+    (:saved "This is a saved game, you need the same name as in it")
     (t "The host doesn't allow it")))
 
 (defun do-host-message (visit message)
@@ -591,8 +631,11 @@ none within SECONDS or if it is nonsense."
                     (when (equal data '(:the-world :search))
                       (send-datagram socket
                                      (list :the-world :game +version+
-                                           (getf (first (participants host)) :name)
-                                           (length (humans (participants host)))
+                                           (getf (nth (own-index host) (participants host))
+                                                 :name)
+                                           (count-if-not (lambda (participant)
+                                                           (getf participant :absent))
+                                                         (humans (participants host)))
                                            (and (session host) t)
                                            (port host)
                                            (id host))
