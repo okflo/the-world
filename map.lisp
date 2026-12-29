@@ -124,6 +124,7 @@ nil, see CURRENT-PRODUCT.")
   (:documentation "Something built on a tile, its kind is one of +OVERLAYS+."))
 
 (defun finished-p (building)
+  "Return true, if BUILDING is completely built."
   (<= (seconds-left building) 0))
 
 (defclass tile (world-object)
@@ -176,6 +177,7 @@ It is negative below the level of the sea."
                    10)))))
 
 (defun change-tile (tile new-kind)
+  "Change TILE to NEW-KIND with new random resources."
   (setf (kind tile) new-kind
         (resources tile) (initial-resources new-kind)))
 
@@ -183,6 +185,7 @@ It is negative below the level of the sea."
   nil)
 
 (defmethod get-tile ((pf playfield) coords)
+  "Return the tile at COORDS or nil, if they are outside of the map."
   (if (and (>= (first coords) 0)
            (>= (second coords) 0)
            (< (first coords) (first (size pf)))
@@ -219,6 +222,7 @@ integer) results in the same map, without it is a random one."
   (or (cdr (assoc kind +old-kinds+)) kind))
 
 (defun load-map (filename size)
+  "Return the field of SIZE, that was saved in the file FILENAME by SAVE-MAP."
   (let ((field (make-array size))
         (input (with-open-file (f filename :direction :input)
                  (read f))))
@@ -237,6 +241,7 @@ integer) results in the same map, without it is a random one."
     field))
 
 (defun save-map (map filename)
+  "Save the field MAP to the file FILENAME, but no actors and players."
   (let ((output nil))
     (loop for ix from 0 to (1- (first (array-dimensions map)))
           do

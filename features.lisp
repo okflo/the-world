@@ -5,8 +5,8 @@
 
 (defparameter +features+ (list :testing t :fog-of-war t)
   "Name of a feature -> true, if it is on:
-:TESTING     place actors for free with the actors-menu and change tiles with the
-             number keys.
+:TESTING     place actors for free with the actors-menu, change tiles with Alt and
+             the number keys and show the other players with the key C.
 :FOG-OF-WAR  tiles, that nobody of the player has seen yet, are dark.")
 
 (defun feature-p (name)
@@ -14,4 +14,5 @@
   (getf +features+ name))
 
 (defun (setf feature-p) (on-p name)
+  "Switch the feature NAME on or off."
   (setf (getf +features+ name) on-p))

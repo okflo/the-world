@@ -31,8 +31,8 @@
 
 (defun start-buttons (participants width height)
   "Return all buttons as list of lists: the choice and its x, y, width and height.
-The choices are (:number number), (:color index color), (:faction index), (:name) and
-(:start)."
+The choices are (:number number), (:color index color), (:faction index), (:name),
+(:islands) and (:start)."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
     (let ((row-height (start-row-height height)))
       (append
@@ -54,6 +54,9 @@ The choices are (:number number), (:color index color), (:faction index), (:name
                              (+ x (- panel-width +start-margin+ 190))
                              (+ row-y (floor (- row-height 40) 2))
                              190 40))
+       (list (list (list :islands)
+                   (+ x (- panel-width +start-margin+ 190)) (+ y panel-height -185)
+                   190 40))
        ;; the name of the player
        (list (list (list :name)
                    (+ x 162) (+ (start-rows-y y) (floor (- row-height 36) 2))
@@ -69,6 +72,7 @@ The choices are (:number number), (:color index color), (:faction index), (:name
       (:number (change-number participants value))
       (:color (change-color participants value color))
       (:faction (switch-faction participants value))
+      (:islands (switch-islands participants))
       ((:name :start) participants))))
 
 (defparameter +name-length+ 12
@@ -83,6 +87,7 @@ The choices are (:number number), (:color index color), (:faction index), (:name
       name))
 
 (defun delete-letter (name)
+  "Return NAME without its last letter."
   (subseq name 0 (max 0 (1- (length name)))))
 
 (defun change-name (participants name)
@@ -106,6 +111,7 @@ around."
       (:color (equal color (getf (nth value participants) :color))))))
 
 (defun faction-text (participant)
+  "Return the text for the button with the faction of PARTICIPANT."
   (if (eq (getf participant :faction) :own)
       "Your faction"
       "Other faction"))
@@ -113,6 +119,7 @@ around."
 ;;; Drawing
 
 (defun draw-centered-text (text y size color)
+  "Draw TEXT at Y in the middle of the window."
   (raylib:draw-text text
                     (floor (- (raylib:get-screen-width)
                               (raylib:measure-text text size))
@@ -171,6 +178,7 @@ The one of the player is drawn by DRAW-NAME-FIELD."
                              text-y 2 +menu-font-size+ :black))))
 
 (defun draw-start-button (participants button)
+  "Draw BUTTON, see START-BUTTONS. The current choices are marked."
   (destructuring-bind (choice x y width height) button
     (destructuring-bind (name &optional value color) choice
       (let ((chosen-p (chosen-p participants choice))
@@ -192,6 +200,9 @@ The one of the player is drawn by DRAW-NAME-FIELD."
         (let ((text (case name
                       (:number (princ-to-string value))
                       (:faction (faction-text (nth value participants)))
+                      (:islands (if (islands-p participants)
+                                    "Different islands"
+                                    "Same land"))
                       (:start "Start")))
               (size (if (eq name :start) 40 +menu-font-size+)))
           (when text

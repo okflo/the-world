@@ -18,6 +18,7 @@
   (reduce #'+ (passengers ship) :key #'weight))
 
 (defun free-capacity (ship)
+  "Return, which weight SHIP can still take on board."
   (- (capacity ship) (carried-weight ship)))
 
 (defun boardable-p (actor)

@@ -57,6 +57,7 @@
   "Healing spells are used by themselves, if less than this part of life is left.")
 
 (defun attack-property (attack property &optional default)
+  "Return PROPERTY of ATTACK from +ATTACKS+, or DEFAULT, if it has none."
   (kind-property +attacks+ attack property default))
 
 (defun attacks (actor)
@@ -64,6 +65,7 @@
   (kind-property +actors+ (kind actor) :attacks))
 
 (defun healing-p (attack)
+  "Return true, if ATTACK heals instead of doing damage."
   (attack-property attack :heals))
 
 (defun warrior-p (actor)
@@ -81,12 +83,15 @@
     (kind-property +overlays+ (kind building) :life 500)))
 
 (defmethod initialize-instance :after ((object mortal) &key)
+  "Let everything, that can be attacked, start with its full life."
   (setf (life object) (max-life object)))
 
 (defun alive-p (object)
+  "Return true, if OBJECT hasn't been killed or destroyed."
   (plusp (life object)))
 
 (defun hurt-p (object)
+  "Return true, if OBJECT doesn't have its full life."
   (< (life object) (max-life object)))
 
 (defun enemy-p (player object)
@@ -139,6 +144,7 @@
            (enemy-p player object))))
 
 (defun valid-target-p (actor)
+  "Return true, if ACTOR may still attack its target."
   (possible-target-p (owner actor) (target actor) (chosen-attack actor)))
 
 (defun attack-reaches-p (attack from to)
@@ -159,6 +165,7 @@ If one was chosen by an order, only this one counts."
             (attacks actor))))
 
 (defun recharged-p (actor attack)
+  "Return true, if ACTOR is able to use ATTACK again."
   (<= (getf (recharging actor) attack 0) 0))
 
 (defun ready-attack (actor object)
@@ -304,6 +311,7 @@ Actors are more important than buildings."
                         (buildings world))))))))
 
 (defun land-shot (world shot)
+  "Let SHOT hit everybody at the place, where it arrives."
   (dolist (object (hit-objects world shot))
     (hit world (attacker shot) (attack shot) object)))
 
@@ -376,6 +384,7 @@ Actors are more important than buildings."
             (shoot world building (list x (- y +building-top+)) attack enemy)))))))
 
 (defun advance-defences (world seconds)
+  "Let all finished buildings with weapons defend themselves for SECONDS."
   (dolist (building (buildings world))
     (when (and (finished-p building)
                (kind-property +overlays+ (kind building) :attacks))
@@ -477,6 +486,7 @@ Return the coords, if it needs a new way to it, or nil."
       (setf (slowness actor) 1))))
 
 (defun idle-p (actor)
+  "Return true, if ACTOR has nothing to do: no task, no way and no target."
   (and (null (task actor)) (null (way actor)) (null (target actor))))
 
 (defun send-chasing (world chasing)

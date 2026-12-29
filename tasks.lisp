@@ -40,6 +40,7 @@ Return true, if it is finished."))
                  (task-seconds actor) (kind-property +tasks+ name :seconds 0))))
 
 (defun stop-task (actor)
+  "Let ACTOR forget its task and its target. It still finishes its way."
   (forget-target actor)
   (setf (task actor) nil
         (group-pace actor) nil)
@@ -285,6 +286,7 @@ It is one of :impossible, :undamaged and :cost."
 ;;; Several actors are faster.
 
 (defun garbage-p (building)
+  "Return true, if BUILDING (or nil) is garbage."
   (and building (eq (kind building) :garbage)))
 
 (defun clearing-problem (player tile)

@@ -33,6 +33,8 @@
                (:file "ships"
                 :depends-on ("packages" "map" "players" "actors" "the-world"
                              "movement" "tasks" "attacks"))
+               (:file "geography"
+                :depends-on ("packages" "map" "actors" "the-world" "ships"))
                (:file "economy"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "buildings" "tasks"))
@@ -43,7 +45,11 @@
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "movement" "exploring" "buildings"
-                             "attacks" "tasks" "economy" "orders"))
+                             "ships" "attacks" "tasks" "economy" "orders"))
+               (:file "computer-ships"
+                :depends-on ("packages" "map" "players" "actors" "the-world" "ships"
+                             "geography" "exploring" "attacks" "tasks" "orders"
+                             "computer"))
                (:file "game"
                 :depends-on ("packages" "players" "actors" "the-world" "computer"))
                (:file "gui"
@@ -77,6 +83,9 @@
                (:file "sights" :depends-on ("package" "helpers"))
                (:file "gui")
                (:file "game")
-               (:file "start-screen"))
+               (:file "start-screen")
+               (:file "computer-ships")
+               (:file "documentation")
+               (:file "manual"))
   :perform (asdf:test-op (operation system)
              (uiop:symbol-call :parachute :test :the-world-tests)))

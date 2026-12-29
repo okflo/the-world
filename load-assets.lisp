@@ -1,8 +1,10 @@
 (in-package :the-world)
 
 (defun root-path ()
+  "Return the directory of the system."
   (asdf:system-source-directory :the-world))
 (defun assets-file (file)
+  "Return the whole name of FILE in the directory of the assets."
   (format nil "~A/assets/~A"
           (namestring (root-path))
           file))
@@ -149,6 +151,7 @@ vector. They are set to nil there."
     (raylib:unload-image sheet)))
 
 (defun load-sights ()
+  "Load the images of the animals and giants and what they hide behind."
   (load-sheet +sight-textures+ +sight-images+ "sights_sheet.png" 64)
   (loop for texture being the hash-values of +sight-textures+
         do
@@ -212,6 +215,7 @@ void main()
       (raylib:set-texture-wrap texture :texture-wrap-repeat))))
 
 (defun unload-ripples ()
+  "Unload the shader for the water."
   (raylib:unload-shader +ripple-shader+)
   (setf +ripple-shader+ nil))
 
@@ -292,11 +296,13 @@ void main()
           (* 1.6 +fog-drift+) (* 0.8 +fog-drift+) (/ +fog-wobble+ 2)))
 
 (defun load-fog ()
+  "Load the shader for the fog."
   (setf +fog-shader+ (raylib:load-shader-from-memory (cffi:null-pointer)
                                                      (fog-source))
         +fog-time+ (raylib:get-shader-location +fog-shader+ "time")))
 
 (defun unload-fog ()
+  "Unload the shader for the fog."
   (raylib:unload-shader +fog-shader+)
   (setf +fog-shader+ nil))
 
@@ -349,12 +355,14 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
   (setf +compass+ (raylib:load-texture (assets-file "compass-small.png"))))
 
 (defun unload-sheet (textures)
+  "Unload all textures of the hash-table TEXTURES and remove them from it."
   (loop for texture being the hash-values of textures
         do
            (raylib:unload-texture texture))
   (clrhash textures))
 
 (defun unload-sheets ()
+  "Unload everything, that LOAD-SHEETS has loaded."
   (unload-ripples)
   (unload-fog)
   (unload-sheet +tile-textures+)

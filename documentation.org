@@ -1,0 +1,843 @@
+#+TITLE: The World
+#+SUBTITLE: How the code works and what can be adjusted
+#+OPTIONS: ^:nil toc:3
+#+STARTUP: showall
+
+This file explains the ideas behind the code and lists everything, that can be
+adjusted. What single functions do is written in their docstrings. What is still
+to do is in [[file:further-tasks.org][further-tasks.org]].
+
+With each new feature, this file has to be updated as well. The tests in
+=tests/manual.lisp= help with it: they fail, if a variable, an order, a task or a
+property of a kind is missing here, or if a default value isn't right any more.
+
+* Starting and playing
+
+The game needs SBCL, Quicklisp and =cl-raylib=.
+
+#+begin_src lisp
+(ql:quickload :the-world)
+(the-world::the-world)             ; with the start screen
+(the-world::the-world              ; without it, against three computer players
+ (the-world::default-participants 3))
+#+end_src
+
+At the start screen one chooses the own name, the number of computer players
+(also with the keys 1 to 5), all colors, who is allied with whom, and if everybody
+starts on the same land or on different islands.
+
+** Mouse
+
+| Input                                | Effect                                                      |
+|--------------------------------------+-------------------------------------------------------------|
+| left click                           | select the actor or building, a list appears for several    |
+| left click, nothing there            | deselect everything                                         |
+| left drag                            | rubber band: select all own actors in it                    |
+| Shift and left                       | add to the selection, or remove from it                     |
+| right click                          | send the selected actors: move, attack, work or go on board |
+| right click, while choosing a target | cancel it                                                   |
+| middle drag, or Space                | move the map                                                |
+| wheel                                | zoom, or scroll the list, if the pointer is above it        |
+
+** Keys
+
+The keys for actions of the selected actors use the tile under the pointer.
+
+| Key             | Effect                                                                       |
+|-----------------+------------------------------------------------------------------------------|
+| M               | send the selected actors, like the right mouse button                        |
+| A               | attack                                                                       |
+| G               | search for gold                                                              |
+| H               | harvest                                                                      |
+| R               | repair                                                                       |
+| X               | clear up garbage                                                             |
+| W, F, N, B      | build a sawmill, a farm, a mine, barracks                                    |
+| K, E, U         | ships: anchor, go on board, unload                                           |
+| Ctrl and 1 to 9 | remember the selected actors as a group                                      |
+| 1 to 9          | select this group                                                            |
+| C               | center the map on an own actor; with =:testing= on the next player each time |
+| S               | save the map, without actors and players (see =save-map=)                    |
+| Alt and 0 to 6  | only with =:testing=: change the tile clicked last                           |
+| T               | only with =:testing=: print the visible coords                               |
+
+* Overview
+
+** Model and GUI are separated
+
+The most important rule: the *model* knows nothing about the window. It can play a
+whole game without one, that is how the tests and simulated games work. The *GUI*
+looks at the model to draw it, but never changes it directly. Everything players
+want is an *order*, a list of plain data.
+
+#+begin_example
+  mouse, keys --> GUI -------+
+                             |   orders            advance-world
+  computer player ---think---+--> execute-order --> world --------+
+                             |                        ^           |
+  (later: network) ----------+                        +-----------+
+                                                      |
+                             GUI draws <--------------+
+#+end_example
+
+** Files
+
+They are listed in the order, in which they are loaded. Dependencies are declared in
+=the-world.asd=.
+
+| File                  | Content                                                       |
+|-----------------------+---------------------------------------------------------------|
+| =packages.lisp=       | the package, it exports nothing                               |
+| =features.lisp=       | features to switch on and off                                 |
+| =map-generation.lisp= | generates landscapes; an own package, its comments are German |
+| =resources.lisp=      | wood, stone, grain and gold                                   |
+| =map.lisp=            | kinds of tiles and buildings, tiles, saving the map           |
+| =players.lisp=        | players and factions                                          |
+| =actors.lisp=         | kinds of actors, terrain and pace                             |
+| =sights.lisp=         | animals to look at, not part of the world                     |
+| =load-assets.lisp=    | textures and shaders (GUI)                                    |
+| =the-world.lisp=      | the class =world=, starting places, the steps of time         |
+| =movement.lisp=       | finding and following ways                                    |
+| =exploring.lisp=      | what players have explored and what they see                  |
+| =buildings.lisp=      | training                                                      |
+| =attacks.lisp=        | fighting and healing                                          |
+| =tasks.lisp=          | work: searching, building, repairing, clearing up             |
+| =ships.lisp=          | anchoring, going on board and ashore                          |
+| =geography.lisp=      | which tiles are connected: lands, seas and coasts             |
+| =economy.lisp=        | harvesting, growing and eating                                |
+| =orders.lisp=         | all orders                                                    |
+| =computer.lisp=       | computer players                                              |
+| =computer-ships.lisp= | how they cross the sea                                        |
+| =game.lisp=           | who takes part in a game                                      |
+| =gui.lisp=            | camera, input, menus and drawing                              |
+| =start-screen.lisp=   | the start screen and the main function =the-world=            |
+
+** Conventions
+
+- Global variables are called =+name+=, but are no constants. They can be changed
+  with =setf=, also while the game is running. (Only =map-generation.lisp= uses
+  =*name*=.)
+- /Coords/ are lists =(x y)= of integers, a /location/ is an exact position in tiles.
+  Both have their origin in the upper left corner.
+- Kinds are keywords like =:farmer= or =:farm=.
+- Amounts of resources are plists like =(:wood 200 :stone 100)=.
+- Rates are per minute, other times in seconds, distances in tiles.
+- Functions, that tell why something isn't possible, end with =-problem=. They return
+  a keyword, or nil, if it is possible.
+- Every function has a docstring, a test checks this.
+
+* The main concepts
+
+** Kinds and their properties
+
+What makes an elf an elf isn't a class, but an entry in a table. There is only one class
+=actor=, one class =building= and one class =tile=, each object has a slot =kind=. All
+the rest is in an alist, from the kind to a plist of its properties:
+
+#+begin_src lisp
+(:elf :weight 7 :seconds-per-tile 1.5 :sight 6 :terrain (:land) :life 60
+      :attacks (:bow :dagger)
+      :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
+#+end_src
+
+=kind-property= reads them, f.e. =(kind-property +actors+ :elf :life)=. So the game can
+be balanced by changing numbers only. The tables are =+tiles+=, =+overlays+=
+(buildings), =+actors+=, =+attacks+= and =+tasks+=, see [[*Properties of the kinds]].
+
+** The world and its time
+
+The class =world= contains the whole state of a game: the playfield, the players, all
+actors (by their id), the buildings, what is flying around and the computer players.
+
+Time advances in steps of =+seconds-per-step+=, regardless of the frame rate.
+=advance-world= is called for each frame with the seconds passed, and does as many
+steps as fit in. After a long pause, at most =+max-steps+= are made up for. One step
+(=step-world=) consists of:
+
+1. =advance-computers=: computer players give their orders
+2. =advance-actors=: actors move
+3. =advance-exploring=: who sees what
+4. =advance-fights=: attacks, shots and healing
+5. =advance-tasks=: work
+6. =advance-buildings=: training
+7. =advance-economy=: growing and eating
+
+A world can be made without a window, f.e. to try something out:
+
+#+begin_src lisp
+(in-package :the-world)
+(defvar *world* (start-game (default-participants 2) 42)) ; 42: seed of the map
+(loop repeat 6000 do (step-world *world*))                ; five minutes
+(mapcar #'kind (buildings *world*))
+#+end_src
+
+After a game was started in the window, its world is in =+last-world+=.
+
+** The map
+
+The =playfield= has two arrays of the same size: =field= with the tiles, and =arena=
+with the list of the actors on each tile. A tile has a kind, a height, resources and
+perhaps a building, its /overlay/.
+
+=map-generation.lisp= makes the landscape: continents and islands, mountains, rivers,
+moisture, and from these the kinds of tiles, at last cities and villages. The same seed
+results in the same landscape. The amounts of resources and the starting places are
+still random, they depend on =+random-state+= and =*random-state*=.
+
+** Resources
+
+Tiles contain them, players own them, both in a plist. The initial amounts vary by
+chance (=+resource-variation+=). Hidden ones (=+hidden-resources+=, only gold) have to
+be searched before: =known-resource= returns the amount, if the player knows it.
+
+** Orders
+
+An order is a list of a name and its arguments. It contains ids, coords and keywords,
+but never objects, so it can be sent via network or be written to a file.
+=execute-order= performs it for a player and returns true, if it was possible. All
+checks are done there: nobody can move the actors of others or spend, what they don't
+own. An order is a method of =perform-order=.
+
+| Order                                      | Effect                                               |
+|--------------------------------------------+------------------------------------------------------|
+| =(:move ids coords)=                       | send actors, together at the pace of the slowest     |
+| =(:attack ids target &optional attack)=    | attack an actor (id) or a building (coords), or heal |
+| =(:search ids coords &optional corner)=    | search for gold on a tile or in an area              |
+| =(:build ids kind coords)=                 | build, or continue an unfinished building            |
+| =(:harvest ids coords &optional resource)= | harvest in a building                                |
+| =(:repair ids coords)=                     | repair a building                                    |
+| =(:clear ids coords)=                      | clear up garbage                                     |
+| =(:train coords kind)=                     | train an actor in a building                         |
+| =(:produce coords resource)=               | choose, what everybody harvests in a building        |
+| =(:anchor ids coords)=                     | let ships anchor                                     |
+| =(:board ids ship-id)=                     | go on board                                          |
+| =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind   |
+| =(:place-actor kind coords)=               | only with =:testing=: create an actor                |
+| =(:change-tile kind coords)=               | only with =:testing=: change a tile                  |
+
+** Actors and movement
+
+An actor has a =status= (=:idle=, =:moving=, =:working= or =:fighting=) and, if it has
+something to do, a =way=, a =task= or a =target=. Without all of them, it is idle
+(=idle-p=).
+
+=find-way= searches the fastest way with the A*-algorithm, taking into account the
+:COST of the tiles. If the target can't be reached, the way ends as close to it as
+possible. A step goes to one of the 8 neighbours, but not between two obstacles.
+Actors sent together share the pace of the slowest one (=move-together=).
+
+Where an actor may go depends on its =:terrain=. Buildings can admit actors, that couldn't
+enter the tile otherwise: ships may enter a harbour. Starving actors need twice as long
+for their way.
+
+** Tasks
+
+A task is work at a certain place. The actor goes there first. In the slot =task= it is
+a list of its name, the coords and further arguments. For each task there are two
+methods:
+
+- =task-possible-p= tells, if a player can have it done there,
+- =work-on-task= does a bit of the work and returns true, if it is finished.
+
+| Task       | Work                                                                   |
+|------------+------------------------------------------------------------------------|
+| =:search=  | find out, if there is gold; goes on to the next tile, if it is an area |
+| =:build=   | the first one, who arrives, pays; several are faster                   |
+| =:harvest= | move resources from the tile to the player, until nothing is left      |
+| =:repair=  | give a building its life back, paid bit by bit                         |
+| =:clear=   | remove garbage                                                         |
+| =:anchor=  | let the ship anchor                                                    |
+| =:board=   | get on board of a ship                                                 |
+
+After building, repairing or searching, a farmer goes on with the own building there and
+begins to harvest (=next-task=).
+
+** Buildings
+
+Where a building can stand is defined by =:ground= and =:beside=, what the player has to have
+before by =:needs=. An unfinished building has =seconds-left=, that several farmers
+work off together.
+
+Buildings train actors, one after another. They are paid, when they are ordered, and at
+most =+queue-max+= are waiting. Mines and sawmills use up their tile. If nothing at
+all is left, the building becomes /garbage/, that belongs to nobody. After clearing it up,
+the tile has new resources.
+
+** Food
+
+Actors with =:eats= need grain, also on board. If there isn't enough, the player is
+hungry: these actors move at half the pace, and no more of them can be trained.
+
+** Fighting
+
+An actor has one or more attacks, the preferred one first. =ready-attack= picks the first
+one, that reaches the target and is recharged. Direct attacks hit at once, others send a
+=shot=, that needs time to arrive. It hits the target, even if this has moved
+meanwhile, and with a =:radius= all enemies around the place, where it arrives.
+
+- Idle warriors attack enemies near by themselves (=+alert-distance+=), but don't run
+  far after them. With an order they follow to the end.
+- Who is attacked defends itself.
+- Defence towers fire by themselves with all of their attacks.
+- Wizards heal hurt companions by themselves. On the tile of an own building, everybody
+  recovers slowly.
+- A player without actors and buildings is defeated (=defeated-p=).
+
+** Exploring and fog
+
+For each player an array of bits remembers, what is /explored/, another one, what is
+/visible/ now. The GUI and the computer players don't look at them directly, but ask:
+
+- =known-p=: may the player know the ground there?
+- =visible-p=: may the player know, who is there now?
+- =object-known-p=: may the player know of this actor or building? Actors have to be in
+  sight, buildings are remembered.
+
+Without the feature =:fog-of-war=, the answer is always yes. Allies don't share, what
+they see.
+
+** Ships
+
+Ships have a =:capacity=, everybody else a =:weight=. To get on board, the ship has to be
+anchored beside a tile, where a harbour could be built, or in an own harbour. Whoever is
+on board is only in the =passengers= of the ship and not in the world. If the ship sinks,
+all of them are lost.
+
+** Geography
+
+=world-geography= numbers all connected lands and seas once, when the world is made.
+Mountains separate lands, as most warriors can't cross them. =coasts= are the places,
+where ships can anchor. Straits between two lands are left out, as nobody knows, on which
+side the passengers would go ashore.
+
+** Players, factions and participants
+
+Players in the same faction are allied (=allied-p=). Before a game, the participants are
+plain plists like
+
+#+begin_src lisp
+(:name "Computer 1" :color (210 40 40) :faction :other :computer t)
+#+end_src
+
+The functions in =game.lisp= return a changed copy of the list, =start-game= makes a world
+of it. If the first participant has =:islands t=, everybody starts on another island, as long
+as there are enough.
+
+** Computer players
+
+They use the same orders as everybody else and only know, what their player knows. Every
+=+thinking-seconds+=, =think= returns a list of orders. It doesn't change anything, and
+nothing is planned ahead: what to do next always follows from the state of the world. The
+parts of it are functions called =think-of-...=:
+
+1. /Farmers/: repair, build the next missing building of =+computer-plan+=, clear up,
+   search for gold, and harvest, what is needed most.
+2. /Training/: up to =+computer-farmers+= farmers, then warriors, as long as there is
+   enough grain.
+3. /Exploring/: the first warriors are scouts.
+4. /Attacking/: everybody defends the home. A whole army goes to the closest known enemy.
+   The guards stay.
+5. /Ships/: if no enemy is known on the own land, build a harbour and a ship. The ship
+   explores the sea, brings a crew to a foreign land, and picks it up again, when nothing is
+   left to do there.
+
+When writing such a function, never sort or change a list, that was passed to it, without
+=copy-list=: also the result of =remove-if-not= may share its end with the original.
+
+** The GUI
+
+The class =view= is, what the player in front of the screen sees and has selected: camera,
+selected actors or building, popup, groups, chosen action. It isn't part of the world, so it
+wouldn't be saved or sent to others.
+
+For each frame, =play= calls =handle-input=, =advance-world= and =handle-drawing=.
+
+- /Selecting/: =handle-map-click= remembers, where the button was pressed, =finish-press=
+  decides, when it is released: a click or a rubber band. If there are several things, a
+  popup lists them (=listed-entries=).
+- /Actions/: buttons and keys use the same lists, f.e. =(:build :farm)=. =actions= returns the
+  possible ones for the selection, =action-problem= tells, why one can't be done at a tile. If
+  an action needs a target, a frame follows the pointer, until a tile is clicked.
+- /Drawing/: water with its ripples, then tiles, buildings, ways, actors, shots, symbols of
+  tasks and fog; above it the menu, the popup and the minimap.
+- /Jumping/: actors move evenly in the model. That they jump, is only drawn.
+
+** Images
+
+Textures belong to the window, not to the model. They are loaded by =load-sheets= and found by
+their kind. A sheet is a row of images in the *same order* as the table of their kinds:
+
+| Sheet                | Table            | Size of an image |
+|----------------------+------------------+------------------|
+| =tileset.png=        | =+tiles+=        | 256 x 256        |
+| =overlays_sheet.png= | =+overlays+=     | 256 x 256        |
+| =actors_sheet.png=   | =+actors+=       | 160 x 160        |
+| =sights_sheet.png=   | =+sight-images+= | 64 x 64          |
+
+What is red (=+ink+=) in the sheets of actors and buildings is replaced by the color of the
+player. The water and the fog are drawn by small shaders, whose source is made by
+=ripple-source= and =fog-source=.
+
+Animals (/sights/) are only decoration: where they are follows from the coords and the time
+alone, nothing of it is stored.
+
+* Adjusting the game
+
+** How to change something
+
+All variables can be changed in the source, or with =setf= while the game is running:
+
+#+begin_src lisp
+(in-package :the-world)
+(setf +computer-army+ 20)
+(setf (feature-p :fog-of-war) nil)
+(setf (getf (rest (assoc :elf +actors+)) :life) 90)
+#+end_src
+
+In the last case SBCL may warn, as the tables are written as constants; to be safe, change them in
+the source and evaluate the definition again.
+
+Most changes have an effect immediately. Exceptions are marked in the tables:
+
+- *G*: only for a new game
+- *W*: only after opening the window again
+
+If the default is long, there is a /list/ instead of its value; look at the source then.
+
+** All variables
+
+*** Features
+
+In =features.lisp=:
+
+| Variable     | Default                      |   | Effect                                                                                                                                        |
+|--------------+------------------------------+---+-----------------------------------------------------------------------------------------------------------------------------------------------|
+| =+features+= | =(:testing t :fog-of-war t)= |   | features, that are on, see =feature-p=; =:testing= allows to place actors and change tiles for free, =:fog-of-war= hides, what isn't explored |
+
+*** Start of a game and time
+
+In =the-world.lisp=:
+
+| Variable             | Default                             |   | Effect                                                            |
+|----------------------+-------------------------------------+---+-------------------------------------------------------------------|
+| =+start-actors+=     | =(:farmer :swordsman)=              | G | the actors, each player starts with, the first has to be a farmer |
+| =+start-needs+=      | =(:wood 400 :stone 400 :grain 400)= | G | resources, that have to be near the start                         |
+| =+start-distance+=   | =8=                                 | G | up to how many tiles away they count                              |
+| =+island-size+=      | =1000=                              | G | how many tiles an island needs to start there                     |
+| =+seconds-per-step+= | =0.05=                              |   | length of a step of time                                          |
+| =+max-steps+=        | =20=                                |   | most steps at once, more are skipped                              |
+
+*** Participants
+
+In =game.lisp=:
+
+| Variable              | Default         |   | Effect                                                          |
+|-----------------------+-----------------+---+-----------------------------------------------------------------|
+| =+factions+=          | =(:own :other)= | G | the factions to choose from, the first is the one of the player |
+| =+default-computers+= | =1=             | G | how many computer players are offered first                     |
+
+*** Players
+
+In =players.lisp=:
+
+| Variable          | Default |   | Effect                                                                              |
+|-------------------+---------+---+-------------------------------------------------------------------------------------|
+| =+player-colors+= | /list/  | W | colors of the players; one less than that is the highest number of computer players |
+
+*** Resources
+
+In =resources.lisp=:
+
+| Variable               | Default                       |   | Effect                                                                                |
+|------------------------+-------------------------------+---+---------------------------------------------------------------------------------------|
+| =+resources+=          | =(:wood :stone :grain :gold)= |   | all kinds of resources in the order to show them                                      |
+| =+hidden-resources+=   | =(:gold)=                     |   | resources, that have to be searched                                                   |
+| =+start-resources+=    | /list/                        | G | what each player owns at the beginning                                                |
+| =+resource-variation+= | =0.5=                         | G | how much the amounts of tiles vary: 0.5 is from 50% to 150%; also how far grain grows |
+
+*** Map
+
+In =map.lisp=:
+
+| Variable         | Default |   | Effect                                                       |
+|------------------+---------+---+--------------------------------------------------------------|
+| =+tiles+=        | /list/  |   | kinds of tiles, see [[*Properties of the kinds]]                 |
+| =+overlays+=     | /list/  |   | kinds of buildings, see [[*Properties of the kinds]]             |
+| =+highest-feet+= | =10000= |   | feet above the sea of the highest point, only for showing it |
+| =+deepest-feet+= | =10000= |   | feet below the sea of the deepest point                      |
+
+*** Generating the map
+
+In =map-generation.lisp=:
+
+| Variable                      | Default |   | Effect                                                |
+|-------------------------------+---------+---+-------------------------------------------------------|
+| =map-generation:*sea-level*=  | =0.3d0= | G | height of the sea, from 0 to 1                        |
+| =map-generation::*fertility*= | /list/  | G | how much villages like the kinds of tiles around them |
+
+*** Actors
+
+In =actors.lisp=:
+
+| Variable     | Default |   | Effect                                                               |
+|--------------+---------+---+----------------------------------------------------------------------|
+| =+actors+=   | /list/  |   | kinds of actors, see [[*Properties of the kinds]]                        |
+| =+terrains+= | /list/  |   | named sets of kinds of tiles for =:terrain=, =:beside= and =:admits= |
+
+*** Exploring
+
+In =exploring.lisp=:
+
+| Variable           | Default |   | Effect                                                     |
+|--------------------+---------+---+------------------------------------------------------------|
+| =+sight-distance+= | =5=     |   | how far actors and buildings see, if they have no =:sight= |
+| =+watch-seconds+=  | =0.25=  |   | how often is found out, who sees what                      |
+
+*** Buildings and work
+
+In =buildings.lisp= and =tasks.lisp=:
+
+| Variable        | Default |   | Effect                                                          |
+|-----------------+---------+---+-----------------------------------------------------------------|
+| =+queue-max+=   | =5=     |   | how many actors can wait for their training in a building       |
+| =+tasks+=       | /list/  |   | kinds of tasks, see [[*Properties of the kinds]]                    |
+| =+repair-rate+= | =10=    |   | life, a building gets back per second by each actor             |
+| =+repair-cost+= | =0.5=   |   | cost of a complete repair as a part of the cost of the building |
+
+*** Fighting
+
+In =attacks.lisp=:
+
+| Variable           | Default |   | Effect                                                                                                   |
+|--------------------+---------+---+----------------------------------------------------------------------------------------------------------|
+| =+attacks+=        | /list/  |   | kinds of attacks, see [[*Properties of the kinds]]                                                           |
+| =+alert-distance+= | =5=     |   | how near enemies have to be, that idle warriors attack them                                              |
+| =+healing-rate+=   | =1=     |   | life, an actor gets back per second on the tile of an own building                                       |
+| =+spell-need+=     | =0.7=   |   | who has less than this part of the life is healed by a spell                                             |
+| =+shot-rest+=      | =0.4=   |   | how long a hit is shown                                                                                  |
+| =+building-top+=   | =0.35=  |   | how far above the center of the tile the shots of towers start                                           |
+| =+ways-per-step+=  | =2=     |   | how many ways to enemies are searched at most in one step; less means less stutter, but slower reactions |
+
+*** Computer players
+
+In =computer.lisp=:
+
+| Variable                  | Default                |   | Effect                                                                      |
+|---------------------------+------------------------+---+-----------------------------------------------------------------------------|
+| =+thinking-seconds+=      | =1=                    |   | how often they think; more makes them easier to beat                        |
+| =+computer-plan+=         | /list/                 |   | the buildings, they want to have, the most important one first              |
+| =+computer-stock+=        | /list/                 |   | resources, they want to have in stock                                       |
+| =+computer-savings+=      | =(:wood 50 :stone 20)= |   | what is left after building anything but a sawmill                          |
+| =+computer-farmers+=      | =7=                    |   | how many farmers they want                                                  |
+| =+computer-searchers+=    | =2=                    |   | how many farmers search for gold at once                                    |
+| =+computer-workers+=      | =3=                    |   | how many farmers harvest in one building                                    |
+| =+computer-reserve+=      | =5=                    |   | for how many minutes there has to be grain, before warriors are trained     |
+| =+computer-guards+=       | =4=                    |   | how many warriors stay at home                                              |
+| =+computer-army+=         | =10=                   |   | how many more are needed for an attack                                      |
+| =+computer-home+=         | =12=                   |   | up to this distance the home is defended                                    |
+| =+computer-scouts+=       | =2=                    |   | how many of the guards explore the land                                     |
+| =+computer-surroundings+= | =24=                   |   | up to this number of steps from home, they explore the closest places first |
+| =+computer-tiles+=        | =5000=                 | G | how many tiles around the home are taken into account                       |
+| =+computer-repair+=       | =0.7=                  |   | buildings with less than this part of their life are repaired               |
+
+*** Computer players at sea
+
+In =computer-ships.lisp=:
+
+| Variable                       | Default |   | Effect                                                                      |
+|--------------------------------+---------+---+-----------------------------------------------------------------------------|
+| =+computer-crew+=              | =6=     |   | how many warriors besides the guards are needed to cross the sea            |
+| =+computer-sea+=               | =500=   |   | how many tiles a sea needs to be worth a harbour                            |
+| =+computer-island+=            | =150=   |   | how many tiles a foreign land needs to be worth a visit                     |
+| =+computer-explored+=          | =0.7=   |   | a foreign land is left, if this part of it is explored and nobody was found |
+| =+computer-expedition-scouts+= | =2=     |   | how many warriors explore a foreign land at once                            |
+
+*** Animals
+
+In =sights.lisp=:
+
+| Variable         | Default |   | Effect                                                           |
+|------------------+---------+---+------------------------------------------------------------------|
+| =+sights+=       | /list/  |   | which animals appear on which tiles, how often and how they move |
+| =+sight-images+= | /list/  | W | the images in =sights_sheet.png= in their order                  |
+| =+sight-zoom+=   | =0.2=   |   | if the map is smaller than this, no animals are drawn            |
+| =+peek-depth+=   | =30=    |   | how much is drawn of an animal below the top of what is in front |
+
+*** Images, water and fog
+
+In =load-assets.lisp=:
+
+| Variable           | Default                |   | Effect                                                                                 |
+|--------------------+------------------------+---+----------------------------------------------------------------------------------------|
+| =+ink+=            | =(203 55 60)=          | W | the red in the sheets, that is replaced by the color of the player                     |
+| =+ground-size+=    | =10000=                | W | white areas with that many pixels are the ground of a tile, needed for peeking animals |
+| =+rippling-kinds+= | =(:water :seamonster)= | W | the kinds of tiles, that ripple                                                        |
+| =+ripple-tiles+=   | =8=                    | W | after that many tiles the ripples are repeated                                         |
+| =+ripples+=        | /list/                 | W | the waves of the water                                                                 |
+| =+fog-wobble+=     | =0.8=                  | W | how irregular the edge of the fog is, in tiles                                         |
+| =+fog-drift+=      | =0.12=                 | W | how many tiles the clouds move per second                                              |
+| =+mist-color+=     | =(60 65 75)=           | W | color of the mist on tiles, that nobody sees now                                       |
+| =+mist-density+=   | =0.4=                  | W | how much the mist hides, from 0 to 1                                                   |
+
+*** Menu
+
+In =gui.lisp=:
+
+| Variable               | Default |   | Effect                                                  |
+|------------------------+---------+---+---------------------------------------------------------|
+| =+menu-width+=         | =330=   |   | width of the menu in pixels                             |
+| =+menu-margin+=        | =30=    |   | distance of the menu to the borders of the window       |
+| =+menu-padding+=       | =10=    |   | distance of the text to the borders of a box            |
+| =+menu-font-size+=     | =20=    |   | size of the font                                        |
+| =+player-list-width+=  | =280=   |   | width of the list of the players                        |
+| =+actor-row-height+=   | =36=    |   | height of an actor in the unfolded actors-menu          |
+| =+actors-menu-width+=  | =200=   |   | width of this menu                                      |
+| =+selection-box-rows+= | =5=     |   | most rows in the box of the selected actors             |
+| =+popup-rows+=         | =10=    |   | most rows in the popup, more are reached with the wheel |
+
+*** Selecting
+
+In =gui.lisp=:
+
+| Variable        | Default       |   | Effect                                                               |
+|-----------------+---------------+---+----------------------------------------------------------------------|
+| =+drag-pixels+= | =8=           |   | how far the mouse has to be moved for a rubber band, less is a click |
+| =+band-color+=  | =(255 150 0)= |   | color of the rubber band and of the frame around a selected building |
+
+*** Moving actors
+
+In =gui.lisp=:
+
+| Variable             | Default  |   | Effect                                                                     |
+|----------------------+----------+---+----------------------------------------------------------------------------|
+| =+actor-size+=       | =160=    | W | width and height of the images of actors                                   |
+| =+actor-stack-step+= | =12=     |   | shift between several actors of the same kind on a tile                    |
+| =+actor-stack-max+=  | =5=      |   | how many of them are drawn at most                                         |
+| =+jump-seconds+=     | =1.2=    |   | time of a jump to the next tile                                            |
+| =+jump-height+=      | =0.35=   |   | height of a jump in tiles                                                  |
+| =+jump-heights+=     | /list/   |   | other heights for some kinds of actors                                     |
+| =+path-color+=       | =nil=    |   | color of the line to the target, nil is the color of the player            |
+| =+path-pattern+=     | =(0 14)= |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line |
+| =+path-width+=       | =6=      |   | its width, nil hides it                                                    |
+
+*** Fighting, fog and buildings
+
+In =gui.lisp=:
+
+| Variable           | Default             |   | Effect                                                         |
+|--------------------+---------------------+---+----------------------------------------------------------------|
+| =+attack-looks+=   | /list/              |   | how shots and spells look like: =:shape=, =:color= and =:size= |
+| =+strike-seconds+= | =0.35=              |   | how long an actor dashes forward for a direct attack           |
+| =+fog-seconds+=    | =1.0=               |   | how long it takes, until the fog has cleared                   |
+| =+exhausted-tint+= | =(150 150 150 255)= |   | color to darken buildings with nothing left to harvest         |
+
+*** The symbol for gold
+
+In =gui.lisp=:
+
+| Variable             | Default            |   | Effect                                               |
+|----------------------+--------------------+---+------------------------------------------------------|
+| =+gold-curl+=        | /list/             |   | shape of the curls                                   |
+| =+gold-spike+=       | /list/             |   | shape of the spike                                   |
+| =+gold-ring+=        | =(0.58 0.41 0.16)= |   | radius of the ring, of the gold in it and of the dot |
+| =+gold-mark-size+=   | =80=               |   | size on the map                                      |
+| =+gold-mark-pixels+= | =30=               |   | least size on the screen                             |
+
+*** Minimap
+
+In =gui.lisp=:
+
+| Variable            | Default |   | Effect                                |
+|---------------------+---------+---+---------------------------------------|
+| =+minimap-size+=    | =200=   |   | its width or height in pixels         |
+| =+minimap-dot+=     | =3=     |   | radius of the dots of the actors      |
+| =+minimap-seconds+= | =2=     |   | how often the ground is painted again |
+| =+minimap-colors+=  | /list/  |   | colors of the kinds of tiles          |
+
+*** Symbols and words for tasks
+
+In =gui.lisp=:
+
+| Variable            | Default        |   | Effect                                                  |
+|---------------------+----------------+---+---------------------------------------------------------|
+| =+task-symbols+=    | /list/         |   | the lines of the symbols                                |
+| =+symbol-grounds+=  | /list/         |   | their background colors                                 |
+| =+still-symbols+=   | =(:exhausted)= |   | symbols, that don't swing                               |
+| =+symbol-radius+=   | =38=           |   | their size on the map                                   |
+| =+symbol-pixels+=   | =19=           |   | their least size on the screen                          |
+| =+symbol-distance+= | =1.3=          |   | distance of several symbols as a factor of their radius |
+| =+activities+=      | /list/         |   | how the work is called, f.e. "harvesting"               |
+
+*** Start screen
+
+In =start-screen.lisp=:
+
+| Variable            | Default |   | Effect                                   |
+|---------------------+---------+---+------------------------------------------|
+| =+start-width+=     | =820=   |   | width of the panel                       |
+| =+start-margin+=    | =30=    |   | space between its border and its content |
+| =+start-tiles+=     | /list/  |   | kinds of tiles in the background         |
+| =+start-tile-size+= | =128=   |   | their size in pixels                     |
+| =+name-length+=     | =12=    |   | most letters of a name                   |
+
+** Internal variables
+
+They are no settings, but caches, tables of the implementation or states. Changing them breaks
+something.
+
+| Variable                            | Content                                                             |
+|-------------------------------------+---------------------------------------------------------------------|
+| =+tile-width+=                      | width of a tile in pixels, a constant, as the images have this size |
+| =+tile-height+=                     | its height                                                          |
+| =+unknown-tile+=                    | what =get-tile= returns outside of the map                          |
+| =+old-kinds+=                       | former names of kinds in saved maps                                 |
+| =+random-state+=                    | source of chance for the resources                                  |
+| =+last-world+=                      | the world of the last game in the window, useful for looking at it  |
+| =+directions+=                      | the 8 neighbours                                                    |
+| =+circles+=                         | cache of =circle=                                                   |
+| =+number-keys+=                     | the keys from 0 to 9                                                |
+| =+tile-textures+=                   | textures of the tiles                                               |
+| =+actor-textures+=                  | textures of the actors                                              |
+| =+overlay-textures+=                | textures of the buildings                                           |
+| =+sight-textures+=                  | textures of the animals                                             |
+| =+front-textures+=                  | hills and trees without the ground                                  |
+| =+compass+=                         | texture of the compass                                              |
+| =+ripple-shader+=                   | shader of the water                                                 |
+| =+ripple-time+=                     | its variable for the time                                           |
+| =+fog-shader+=                      | shader of the fog                                                   |
+| =+fog-time+=                        | its variable for the time                                           |
+| =map-generation::*tile-kinds*=      | all kinds of tiles, that can be generated                           |
+| =map-generation::*gradients*=       | directions for the noise                                            |
+| =map-generation::*4-neighbours*=    | the 4 neighbours                                                    |
+| =map-generation::*8-neighbours*=    | the 8 neighbours                                                    |
+| =map-generation::*kind-characters*= | letters for =print-map=                                             |
+
+** Properties of the kinds
+
+*** Tiles: =+tiles+= in =map.lisp=
+
+| Property     | Meaning                                                      |
+|--------------+--------------------------------------------------------------|
+| =:cost=      | factor for the time to cross the tile, 1 is normal           |
+| =:resources= | average amounts at the beginning (G)                         |
+| =:chances=   | probability of resources, that aren't on every such tile (G) |
+
+*** Buildings: =+overlays+= in =map.lisp=
+
+| Property         | Meaning                                                        |
+|------------------+----------------------------------------------------------------|
+| =:cost=          | resources needed to build it; without, it can't be built       |
+| =:seconds=       | time one actor needs to build it, or to clear it up            |
+| =:clearing-cost= | resources needed to clear it up                                |
+| =:ground=        | kinds of tiles, it can be built on                             |
+| =:beside=        | terrains or kinds of tiles, one of which has to be a neighbour |
+| =:needs=         | finished buildings and harvested resources needed before       |
+| =:admits=        | terrains; own actors of these can enter the building           |
+| =:sight=         | how far it sees, otherwise =+sight-distance+=                  |
+| =:attacks=       | attacks it uses by itself                                      |
+| =:trains=        | kinds of actors, that can be trained there                     |
+| =:harvests=      | what each worker harvests per minute, one resource at a time   |
+| =:grows=         | how much the resources of the tile grow per minute             |
+| =:life=          | damage it endures                                              |
+
+*** Actors: =+actors+= in =actors.lisp=
+
+| Property            | Meaning                                                         |
+|---------------------+-----------------------------------------------------------------|
+| =:seconds-per-tile= | time to cross a normal tile                                     |
+| =:terrain=          | terrains (=+terrains+=) or kinds of tiles; =:any= is for flying |
+| =:tasks=            | tasks it is able to do                                          |
+| =:sight=            | how far it sees, otherwise =+sight-distance+=                   |
+| =:weight=           | without, no ship can carry it                                   |
+| =:capacity=         | the weight, it can carry itself                                 |
+| =:cost=             | resources needed to train it                                    |
+| =:training-seconds= | time needed to train it                                         |
+| =:eats=             | grain per minute                                                |
+| =:life=             | damage it endures, 10 if missing                                |
+| =:attacks=          | its attacks, the preferred one first                            |
+
+Who has attacks, but no tasks, is a warrior, see =warrior-p=. Only warriors attack by
+themselves. Ships have the task =:anchor=, so they are none and need an order.
+
+*** Attacks: =+attacks+= in =attacks.lisp=
+
+| Property     | Meaning                                                |
+|--------------+--------------------------------------------------------|
+| =:damage=    | life, the target loses                                 |
+| =:heals=     | life, an own actor gets back instead                   |
+| =:seconds=   | time until the attacker can do the next thing          |
+| =:recharge=  | time until this attack is possible again               |
+| =:range=     | up to this distance, 1 are the neighbours              |
+| =:closest=   | from this distance on                                  |
+| =:speed=     | tiles per second of the shot; without, it hits at once |
+| =:radius=    | other enemies around the target are hit as well        |
+| =:buildings= | factor for the damage of buildings                     |
+| =:slows=     | factor for the time to move and to attack              |
+| =:lasts=     | how long it slows down                                 |
+
+*** Tasks: =+tasks+= in =tasks.lisp=
+
+| Property   | Meaning                               |
+|------------+---------------------------------------|
+| =:seconds= | time needed, if it is always the same |
+
+* Recipes
+
+** A new kind of actor
+
+1. Add an entry to the end of =+actors+=.
+2. Add its image (160 x 160, the player's color in red) to the right end of the first row
+   of =actors_sheet.png=.
+3. Add it to =:trains= of a building in =+overlays+=.
+4. Perhaps give it an own height of its jumps in =+jump-heights+=.
+
+** A new building
+
+1. Add an entry to the end of =+overlays+=, with a =:cost=.
+2. Add its image (256 x 256) to the end of =overlays_sheet.png=.
+3. If computer players should build it, add it to =+computer-plan+=.
+
+The menu finds it by itself.
+
+** A new attack
+
+1. Add an entry to =+attacks+= and its name to =:attacks= of an actor or a building.
+2. If something flies or glows, add its look to =+attack-looks+=.
+
+** A new task
+
+1. Add its name to =+tasks+= and to =:tasks= of the actors.
+2. Write methods for =task-possible-p= and =work-on-task=.
+3. Write a method for =perform-order=, usually with =order-task=.
+4. Add a symbol to =+task-symbols+=, a word to =+activities+= and an action to the menu
+   (=actions=, =action-problem= and =action-text= in =gui.lisp=).
+
+** After each of them
+
+Write tests, and update this file.
+
+* Tests
+
+They use Parachute and need no window:
+
+#+begin_src lisp
+(asdf:test-system :the-world)
+(parachute:test 'the-world-tests::hunger)  ; a single one
+#+end_src
+
+=tests/helpers.lisp= has everything to make small worlds, that are always the same:
+
+#+begin_src lisp
+(let* ((world (draw-world "..~h"
+                          "..~h"))
+       (farmer (place-actor world (anna world) :farmer '(0 0))))
+  (order world (anna world) :move (list (id farmer)) '(1 1))
+  (advance world 5)
+  (is equal '(1 1) (coords farmer)))
+#+end_src
+
+- =draw-world= makes a map of letters: =.= meadow, =~= water, =s= swamp, =h= hills, =m= mountain,
+  =w= light wood, =d= dense wood. Its players are =anna= and =bert=.
+- =order= gives an order, =advance= lets time pass.
+- =with-seed= makes chance repeatable, =without-fog= switches the fog off.
+- The test package imports everything it needs, new names have to be added to
+  =tests/package.lisp=.

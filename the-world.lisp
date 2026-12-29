@@ -10,6 +10,8 @@
               :documentation "All buildings of the players.")
    (computers :initform nil :accessor computers
               :documentation "The computer players, see computer.lisp.")
+   (geography :initform nil :accessor geography
+              :documentation "The lands and seas, see WORLD-GEOGRAPHY.")
    (last-id :initform 0 :accessor last-id
             :documentation "The id given to an actor most recently.")
    (shots :initform nil :accessor shots
@@ -115,12 +117,50 @@ Most of them can't cross mountains."
                              best-score score))))))
     best))
 
-(defun find-start (world kind)
+(defparameter +island-size+ 1000
+  "How many tiles an island needs at least, if players start on different ones.")
+
+(defun find-island-start (world kind)
+  "Return coords for FIND-START on a large land, where nobody else is, or nil.
+Ships have to be able to land there."
+  (let ((taken (loop for actor being the hash-values of (actors world)
+                     collect (land-at world (coords actor))))
+        (others (loop for actor being the hash-values of (actors world)
+                      collect (coords actor)))
+        (best nil)
+        (best-score nil))
+    (loop with found = 0
+          repeat 4000
+          while (< found 10)
+          for coords = (mapcar #'random (size (playfield world)))
+          for land = (land-at world coords)
+          when (and land
+                    (not (member land taken))
+                    (>= (land-size world land) +island-size+)
+                    (< (tile-cost (get-tile (playfield world) coords)) 2)
+                    (accessible-p world
+                                  (make-instance 'actor :kind kind :coords coords)
+                                  coords)
+                    (find land (coasts (world-geography world)) :key #'third)
+                    (good-start-p world coords (warrior-land world coords)))
+            do
+               (incf found)
+               (let ((score (loop for other in others
+                                  minimize (distance coords other))))
+                 (when (or (null best) (> score best-score))
+                   (setf best coords
+                         best-score score))))
+    best))
+
+(defun find-start (world kind &optional islands-p)
   "Return coords, where a player can start with an actor of KIND.
 There is space around, and all resources to begin with are near, if possible. The
 first player gets a large land, the others start on the same one, so that their
-warriors can meet, but far away from each other."
-  (or (find-start-if world kind t)
+warriors can meet, but far away from each other. With ISLANDS-P, everybody gets a land
+for itself, as long as there are enough large ones."
+  (or (when (and islands-p (plusp (hash-table-count (actors world))))
+        (find-island-start world kind))
+      (find-start-if world kind t)
       (find-start-if world kind nil)
       (error "There is no place to start for ~S." kind)))
 
@@ -134,17 +174,18 @@ warriors can meet, but far away from each other."
                 return beside)
         coords)))
 
-(defun place-start-actors (world player)
-  "Place +START-ACTORS+ of PLAYER at a good place, side by side."
-  (let ((start (find-start world (first +start-actors+))))
+(defun place-start-actors (world player &optional islands-p)
+  "Place +START-ACTORS+ of PLAYER at a good place, side by side. See FIND-START."
+  (let ((start (find-start world (first +start-actors+) islands-p)))
     (place-actor world player (first +start-actors+) start)
     (dolist (kind (rest +start-actors+))
       (place-actor world player kind (find-place-beside world kind start)))))
 
-(defun make-world (&optional (players '("Player" "Computer")) seed)
+(defun make-world (&optional (players '("Player" "Computer")) seed islands-p)
   "Return a new world with a generated map. Each player starts with +START-ACTORS+.
 PLAYERS are names or descriptions, see MAKE-PLAYERS. The same SEED (an integer)
-results in the same map, see GENERATE-MAP."
+results in the same map, see GENERATE-MAP. With ISLANDS-P, the players start on
+different islands."
   (let ((world (make-instance 'world
                               :players (make-players players)
                               :playfield
@@ -154,8 +195,10 @@ results in the same map, see GENERATE-MAP."
                                              ;;(load-map "~/the-world.map" '(100 100))
                                              :arena (make-array '(200 200)
                                                                 :initial-element nil)))))
+    ;; it takes some time, so better now than while playing
+    (world-geography world)
     (dolist (player (players world))
-      (place-start-actors world player))
+      (place-start-actors world player islands-p))
     world))
 
 (defun clamp (v min max)
@@ -166,10 +209,12 @@ MIN is expected to be less than or equal to MAX."
               min v)))
 
 (defun vec2list-floor (vec)
+  "Return the coordinates of VEC as list, rounded down."
   (list (floor (vx vec))
         (floor (vy vec))))
 
 (defun vec2list-ceiling (vec)
+  "Return the coordinates of VEC as list, rounded up."
   (list (ceiling (vx vec))
         (ceiling (vy vec))))
 

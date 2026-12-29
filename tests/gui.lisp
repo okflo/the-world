@@ -65,10 +65,40 @@ She has already explored everything."
     (false (member foreign (selected-actors view)))
     (is equal (list orc) (selected-actors view))
     (click-tile view (tile-at world 2 0) nil)
-    (is equal '() (selected-actors view))
-    (is eq (tile-at world 2 0) (selected-tile view))
+    (is equal '() (selected-actors view) "She sees nobody there")
+    (is eq (tile-at world 2 0) (selected-tile view) "This is for testing")
+    (click-tile view (tile-at world 1 0) nil)
+    (click-tile view nil t)
+    (is equal (list orc) (selected-actors view) "Shift keeps the selection")
     (click-tile view nil nil)
-    (false (selected-tile view) "Outside of the map")))
+    (is equal '() (selected-actors view) "Outside of the map")
+    (let ((+features+ (list :testing nil :fog-of-war nil)))
+      (click-tile view (tile-at world 0 0) nil)
+      (remhash (id foreign) (actors world))
+      (setf (get-actors world '(2 0)) nil)
+      (click-tile view (tile-at world 2 0) nil)
+      (is equal '() (selected-actors view) "An empty tile deselects everything")
+      (is eq nil (selected-tile view)))))
+
+(define-test frame-around-building
+  :parent gui
+  (let* ((world (draw-world "...."))
+         (view (make-view world))
+         (farmer (place-actor world (anna world) :farmer '(0 0)))
+         (building (finished-building world (anna world) :barracks 2 0)))
+    (flet ((framed ()
+             (loop for x below 4
+                   when (framed-p view (tile-at world x 0))
+                     collect x)))
+      (click-tile view (tile-at world 0 0) nil)
+      (is equal (list farmer) (selected-actors view))
+      (is equal '() (framed) "Only buildings get one")
+      (click-tile view (tile-at world 2 0) nil)
+      (is eq building (selected-building view))
+      (is equal '(2) (framed))
+      (click-tile view (tile-at world 3 0) nil)
+      (is eq nil (selected-building view))
+      (is equal '() (framed)))))
 
 (define-test click-several-actors
   :parent gui
@@ -607,7 +637,7 @@ She has already explored everything."
     (is string= "Mine (exhausted)" (entry-text view mine))
     (finished-building world (bert world) :mine 1 0)
     (click-tile view (tile-at world 1 0) nil)
-    (false (selected-building view) "It isn't hers")))
+    (is eq nil (selected-building view) "The other one isn't hers")))
 
 (define-test gold-mark
   :parent gui
@@ -900,3 +930,80 @@ She has already explored everything."
     (is string= "Garbage 50%" (building-text world garbage player))
     (is string= "Clear up" (action-text view '(:clear) tile) "It is paid")
     (is equal (list (list :clear player 1)) (tile-symbols view tile))))
+
+(define-test foreign-actor-in-popup
+  :parent gui
+  (without-fog
+    (let* ((world (draw-world ".."))
+           (view (make-view world))
+           (orc (place-actor world (bert world) :orc '(0 0))))
+      (click-tile view (tile-at world 0 0) nil)
+      (is equal (list orc) (popup-entries view))
+      (is equal '() (selected-actors view)))))
+
+(define-test building-with-actors
+  :parent gui
+  (let* ((world (draw-world "w."))
+         (view (make-view world))
+         (sawmill (finished-building world (anna world) :sawmill 0 0))
+         (farmer (place-actor world (anna world) :farmer '(0 0)))
+         (elf (place-actor world (anna world) :elf '(1 0))))
+    (click-tile view (tile-at world 0 0) nil)
+    (is eq sawmill (selected-building view) "It is selected at once")
+    (is equal (list sawmill farmer) (popup-entries view) "The actors are listed")
+    (true (entry-selected-p view sawmill))
+    (false (entry-selected-p view farmer))
+    (click-popup view farmer nil)
+    (is equal (list farmer) (selected-actors view))
+    (false (selected-building view))
+    ;; with shift, the building doesn't replace the actors
+    (click-tile view (tile-at world 1 0) nil)
+    (click-tile view (tile-at world 0 0) t)
+    (is equal (list elf) (selected-actors view))
+    (false (selected-building view))
+    (is equal (list sawmill farmer) (popup-entries view))))
+
+(define-test rubber-band
+  :parent gui
+  (without-fog
+    (let* ((world (draw-world "......"
+                              "......"))
+           (view (make-view world))
+           (farmer (place-actor world (anna world) :farmer '(0 0)))
+           (orc (place-actor world (anna world) :orc '(1 1)))
+           (elf (place-actor world (anna world) :elf '(4 0)))
+           (sawmill (finished-building world (anna world) :farm 5 1)))
+      (place-actor world (bert world) :orc '(1 0))
+      (select-building view sawmill)
+      ;; it doesn't matter, where it starts
+      (select-area view 700 500 0 0 nil)
+      (is equal (list orc farmer) (selected-actors view) "Only the own ones")
+      (false (selected-building view))
+      (is equal (list :all farmer orc) (popup-entries view))
+      (is string= "All (2)" (entry-text view :all))
+      (true (entry-selected-p view :all) "All are preselected")
+      (is equal '(2 0) (coords (popup-tile view)))
+      ;; choose from them
+      (click-popup view orc t)
+      (is equal (list farmer) (selected-actors view))
+      (false (entry-selected-p view :all))
+      (click-popup view :all t)
+      (is = 2 (length (selected-actors view)))
+      (click-popup view orc nil)
+      (is equal (list orc) (selected-actors view))
+      (false (popup-tile view))
+      (is equal '() (popup-actors view))
+      ;; more with shift
+      (select-area view 1000 0 1400 200 t)
+      (is equal (list elf orc) (selected-actors view))
+      (false (popup-tile view) "It is only one")
+      (select-area view 1000 0 1400 200 t)
+      (is equal (list elf orc) (selected-actors view) "It never deselects")
+      ;; the dead aren't listed any more
+      (select-area view 0 0 5000 5000 nil)
+      (is = 4 (length (popup-entries view)))
+      (setf (life elf) 0)
+      (is equal (list :all farmer orc) (popup-entries view))
+      ;; nobody
+      (select-area view 600 0 900 200 nil)
+      (is equal '() (selected-actors view)))))

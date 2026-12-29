@@ -33,6 +33,7 @@ CHANCES is a plist with the probability of resources, that are not always there.
                                            +random-state+))))))
 
 (defun (setf resource) (amount holder resource)
+  "Set, how much of RESOURCE HOLDER (a tile or a player) has."
   (setf (getf (resources holder) resource) amount))
 
 (defun affordable-p (holder cost)

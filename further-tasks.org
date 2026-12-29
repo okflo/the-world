@@ -131,6 +131,23 @@ their capacity / used capacity, in the left menue.
 - ships get an action, to anchor - only possible at the coast, where
   the land-tile is of the same kind, where harbours are buildable.
 
+** DONE Improve selection with mouse
+CLOSED: [2026-12-29 Tue]
+- clicking and moving the pointer draws rectangle rubber-band in
+  transparent orange.
+- all actors in the rectangle are selected. as currently implented a
+  white box appears with all actors. but all actors is preselected.
+- clicking on a building selects the building, but shows all actors in
+  the beneath box, to be selected, as currently implemented.
+- just clicking in a tile without actors does nothing.
+- just clicking in a tile with actors, shows the actors in the beneath
+  white box.
+** DONE write a in-depth documention
+CLOSED: [2026-12-29 Tue]
+- explain the main concepts of the code
+- make a special table, with all variables that can be customized.
+- put it in a org-file named documentation.org
+- for the future, update the org-file with each new feature.
 
 * bugs
 ** DONE farmer at plain tile
@@ -152,6 +169,13 @@ there is currently no way in the ui to make a mine harvest gold and
 stones at the same time, if there are more than 2 farmers at a
 mine. fix it. farmers should have their own way to "decide" in the ui,
 whether they farm gold or stone.
+** DONE make sure, that every function is documented.
+CLOSED: [2026-12-29 Tue]
+** DONE only draw the red quadrat, if a building is selected. 
+CLOSED: [2026-12-29 Tue]
+and make it orange
+** DONE  clicking on a plain tile deselects everything else
+CLOSED: [2026-12-29 Tue]
 
 * suggestions
 Found by Claude. Change SUGGESTED to TODO, if it should be done.
@@ -246,8 +270,25 @@ a menu with "continue", "new game" and "quit".
 a mine only becomes garbage, if there is nothing left at all. if it
 stays "exhausted", there has to be gold, nobody has found yet. idea:
 keep it as a hint, or let every exhausted mine become garbage.
-** SUGGESTED the computer player doesn't use ships
+** SUGGESTED ships don't attack by themselves
+since they can anchor, they have a task and don't count as warriors any
+more (see warrior-p). a ship with a cannon ignores enemies near, until
+it is attacked or gets an order. idea: only count real work as a task
+there.
+** SUGGESTED the seed isn't for everything
+the same seed results in the same landscape, but the resources and the
+starting places are different each time. idea: use it for everything,
+f.e. to play the same game again, or for a network game.
+** SUGGESTED the computer forgets enemies without buildings overseas
+actors are only known, while somebody sees them. if the ship finds a
+single farmer on an explored island and sails back to get the
+warriors, he is forgotten, and nobody comes. buildings stay known, so
+it only matters at the end of a game. idea: let the ship patrol, when
+everything is explored.
+** DONE the computer player doesn't use ships
+CLOSED: [2026-12-29 Tue]
 it never builds a harbour, so it stays on the land, where it has
 started. all players start on the same land, so ships are only useful
 to come from another side. idea: let it cross the sea, too, and maybe
 offer to start on different islands.
+

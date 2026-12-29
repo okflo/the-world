@@ -108,12 +108,14 @@
           (push player (seen-by building)))))))
 
 (defun in-sight-p (player coords)
+  "Return true, if PLAYER sees the tile at COORDS now, regardless of the features."
   (let ((visible (visible player)))
     (and visible
          (array-in-bounds-p visible (first coords) (second coords))
          (plusp (aref visible (first coords) (second coords))))))
 
 (defun advance-exploring (world seconds)
+  "Let everybody look around. After some of these SECONDS, find out, who sees what."
   (loop for actor being the hash-values of (actors world)
         do
            (look world actor))

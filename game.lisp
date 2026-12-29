@@ -4,7 +4,8 @@
 ;;; participants are plain data, a list of plists like
 ;;; (:name "Computer 1" :color (210 40 40) :faction :other :computer t).
 ;;; The first one is the player in front of the screen. How to choose them is shown
-;;; in start-screen.lisp.
+;;; in start-screen.lisp. If the first one has :ISLANDS t, everybody starts on another
+;;; island.
 
 (defparameter +factions+ '(:own :other)
   "The factions to choose from: the one of the player and the other one. Everybody
@@ -77,6 +78,15 @@ If somebody else has it already, they swap their colors."
                                 (first +factions+)))
         participants)))
 
+(defun islands-p (participants)
+  "Return true, if everybody should start on another island."
+  (getf (first participants) :islands))
+
+(defun switch-islands (participants)
+  "Return PARTICIPANTS, who start on different islands instead of the same land, or
+the other way round."
+  (change-participant participants 0 :islands (not (islands-p participants))))
+
 (defun opponents-p (participants)
   "Return true, if there is somebody to fight against."
   (some (lambda (participant)
@@ -86,7 +96,7 @@ If somebody else has it already, they swap their colors."
 
 (defun start-game (participants &optional seed)
   "Return a new world for PARTICIPANTS, the computer players are ready to think."
-  (let ((world (make-world participants seed)))
+  (let ((world (make-world participants seed (islands-p participants))))
     (loop for player in (players world)
           for participant in participants
           when (getf participant :computer)

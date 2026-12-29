@@ -50,6 +50,7 @@ Es sind Keywords, damit sie in jedem Package ohne Präfix vergleichbar sind.")
   (:documentation "Ein einzelnes Feld der Landkarte."))
 
 (defmethod print-object ((tile tile) stream)
+  "Gibt TILE lesbar mit Art und Höhe aus."
   (print-unreadable-object (tile stream :type t)
     (format stream "~A ~,3F" (tile-kind tile) (tile-height tile))))
 
@@ -470,6 +471,7 @@ der Kartenmitte. Zur Küste hin läuft das Land flach aus."
 ;;; Priorität. Die Kinder von Position p liegen bei 2p+1 und 2p+2.
 
 (defun make-heap ()
+  "Erzeugt einen leeren Heap, siehe HEAP-PUSH und HEAP-POP."
   (make-array 256 :adjustable t :fill-pointer 0))
 
 (defun heap-push (heap priority index)

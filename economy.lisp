@@ -193,6 +193,7 @@ Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet
            (setf (hungry-p player) hungry-p)))
 
 (defun advance-economy (world seconds)
+  "Let resources grow, empty buildings become garbage and everybody eat for SECONDS."
   (loop for building in (buildings world)
         do
            (grow-resources world building seconds))

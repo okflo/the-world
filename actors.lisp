@@ -114,9 +114,11 @@ others. Otherwise nil, see MOVE-TOGETHER.")
       (kind-property +actors+ (kind actor) :seconds-per-tile)))
 
 (defun actor-terrain (actor)
+  "Return the terrain, ACTOR is allowed to enter, see +TERRAINS+."
   (kind-property +actors+ (kind actor) :terrain))
 
 (defun flying-p (actor)
+  "Return true, if ACTOR can fly, so that it may enter every tile."
   (eq (actor-terrain actor) :any))
 
 (defun terrain-includes-p (terrain kind)
@@ -180,6 +182,7 @@ to fight or get another order."
   (remove-if #'way (get-actors world coords)))
 
 (defun (setf get-actors) (actors world coords)
+  "Set the list of the actors at COORDS. To move one, use MOVE-ACTOR."
   (setf (aref (arena (playfield world)) (first coords) (second coords))
         actors))
 

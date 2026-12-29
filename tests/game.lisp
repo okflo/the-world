@@ -3,9 +3,11 @@
 (define-test game)
 
 (defun colors (participants)
+  "Return the colors of PARTICIPANTS."
   (mapcar (lambda (participant) (getf participant :color)) participants))
 
 (defun factions (participants)
+  "Return the factions of PARTICIPANTS."
   (mapcar (lambda (participant) (getf participant :faction)) participants))
 
 (define-test participants

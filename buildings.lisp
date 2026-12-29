@@ -52,6 +52,7 @@ It is one of :impossible, :full, :hungry and :cost."
                            :training-seconds)))))
 
 (defun advance-buildings (world seconds)
+  "Continue the training in all buildings for SECONDS."
   (loop for building in (buildings world)
         do
            (advance-building world building seconds)))

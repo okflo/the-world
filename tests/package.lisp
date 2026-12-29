@@ -65,6 +65,13 @@
                 #:add-computer #:think #:land #:player-actors #:player-buildings
                 #:missing-buildings #:think-of-producing #:think-of-repairing #:saved-for-building #:leaves-savings-p #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
+                #:home #:closest-farmer
+                ;; geography and ships of the computer
+                #:world-geography #:coasts #:land-at #:land-size #:sea-at #:sea-size
+                #:+island-size+ #:+computer-sea+ #:+computer-island+
+                #:+computer-crew+ #:sea-needed-p #:find-harbour-site
+                #:think-of-harbour #:find-destination
+                #:islands-p #:switch-islands
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
                 #:fading #:sight-poses #:white-area #:ground-pixels
@@ -77,7 +84,8 @@
                 ;; gui
                 #:view #:selected-tile #:selected-actors #:selected-building
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
-                #:click-tile #:click-popup
+                #:click-tile #:click-popup #:select-area #:select-building #:entry-selected-p #:framed-p
+                #:popup-actors
                 #:click-action #:click-target #:current-action
                 #:action-problem #:action-text
                 #:jump #:jump-height #:+jump-seconds+ #:drawn-location

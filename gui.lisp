@@ -83,7 +83,8 @@ After the hit, an attack with a :RADIUS in +ATTACKS+ spreads out up to it.")
    (pointed-tile :initform nil :accessor pointed-tile
                  :documentation "The tile, that was under the mouse-pointer last.")
    (selected-tile :initform nil :accessor selected-tile
-                  :documentation "The selected tile or nil.")
+                  :documentation "The tile clicked last or nil. Only its building
+gets a frame, see FRAMED-P.")
    (chosen-action :initform nil :accessor chosen-action
                   :documentation "The action, for which a tile has to be selected
 now, or nil, see CURRENT-ACTION.")
@@ -93,6 +94,12 @@ area with the mouse, or nil.")
    (popup-tile :initform nil :accessor popup-tile
                :documentation "The tile, whose actors are listed in the popup, or
 nil, if it is closed.")
+   (popup-actors :initform nil :accessor popup-actors
+                 :documentation "The actors selected with the rubber band, that are
+listed in the popup, or nil, if it is for the tile.")
+   (press :initform nil :accessor press
+          :documentation "While the mouse-button is pressed on the map: list of the
+position there, the tile and the moving actor or nil. Otherwise nil.")
    (popup-first :initform 0 :accessor popup-first
                 :documentation "Number of rows scrolled away in the popup.")
    (selected-actors :initform nil :accessor selected-actors)
@@ -250,6 +257,7 @@ Return true, if it has changed. At the beginning, it is there at once."
           (max 0 (- (raylib:get-screen-height) (* 2 +menu-margin+)))))
 
 (defun menu-line-height ()
+  "Return the height of a line of text in the menu."
   (+ +menu-font-size+ 2))
 
 (defun actors-menu-header-height ()
@@ -315,6 +323,7 @@ The bar is red, if nobody is working on it. An exhausted building is dark."
   (draw-life building (+ x 64) (+ y 4) 128))
 
 (defun rippling-p (tile)
+  "Return true, if TILE is water, that is drawn with ripples."
   (member (kind tile) +rippling-kinds+))
 
 (defun ripple-source-area (tile)
@@ -541,6 +550,7 @@ Moving actors may reach into the window from the tiles around."
          (<= y (vy mouse)) (< (vy mouse) (+ y height)))))
 
 (defun actors-menu-shown-p (view)
+  "Return true, if the actors-menu is unfolded. It is only for testing."
   (and (feature-p :testing) (actors-menu-open-p view)))
 
 (defun mouse-over-actors-menu-p (view)
@@ -590,6 +600,7 @@ Moving actors may reach into the window from the tiles around."
                     (minimap-position view (+ x 0.5) (+ y 0.5)))))
 
 (defun mouse-over-minimap-p (view)
+  "Return true, if the mouse-pointer is over the minimap."
   (multiple-value-call #'mouse-over-area-p (minimap-area view)))
 
 (defun click-minimap (view x y)
@@ -788,9 +799,10 @@ For :ATTACK they need to have any attack or the given one."
 
 (defun ship-at (view tile)
   "Return the own ship on TILE to get on board of: the one with the most space."
-  (first (sort (remove-if-not (lambda (actor)
-                                (and (own-p view actor) (capacity actor)))
-                              (shown-actors view tile))
+  (first (sort (copy-list
+                (remove-if-not (lambda (actor)
+                                 (and (own-p view actor) (capacity actor)))
+                               (shown-actors view tile)))
                #'> :key (lambda (ship)
                           (if (anchored-p ship) (free-capacity ship) -1)))))
 
@@ -808,6 +820,7 @@ For :ATTACK they need to have any attack or the given one."
       resources)))
 
 (defun finished-building-selected-p (view)
+  "Return true, if a building is selected, that is finished."
   (and (selected-building view)
        (finished-p (selected-building view))))
 
@@ -854,6 +867,7 @@ An action is a list of its name and arguments."
             collect (list :build kind))))
 
 (defun button-height (action)
+  "Return the height of the button for ACTION."
   (ecase (first action)
     ((:search :harvest :attack :produce :repair :clear :build-menu :board :load :anchor
       :unload :leave)
@@ -954,6 +968,7 @@ ACTIONS. They start at X, Y with a gap. Return a list of the results."
 ;;; The build-menu unfolds to the right of the menu, beside its button
 
 (defun build-menu-shown-p (view)
+  "Return true, if the build-menu is unfolded and somebody selected can build."
   (and (build-menu-open-p view)
        (able-actors view :build)))
 
@@ -979,6 +994,7 @@ ACTIONS. They start at X, Y with a gap. Return a list of the results."
                      (- width (* 2 +menu-padding+))))))
 
 (defun mouse-over-build-menu-p (view)
+  "Return true, if the mouse-pointer is over the unfolded build-menu."
   (and (build-menu-shown-p view)
        (multiple-value-call #'mouse-over-area-p (build-menu-area view))))
 
@@ -1123,6 +1139,7 @@ In this case, they are deselected, if all of them already were selected."
               (append (reverse own) others)))))
 
 (defun select-building (view building)
+  "Select BUILDING instead of any actors."
   (setf (selected-actors view) nil
         (selected-building view) building))
 
@@ -1141,15 +1158,42 @@ These are its standing actors, the oldest first, and an own building. The first 
               (list building))
             actors)))
 
-(defun select-entry (view tile entry extend-p)
-  "Select ENTRY of TILE, see TILE-ENTRIES."
+(defun listed-entries (view)
+  "Return everything, that is listed in the popup: what is on its tile or the actors,
+that were selected with the rubber band, as long as they are there."
+  (cond
+    ((popup-actors view)
+     (let ((actors (remove-if (lambda (actor)
+                                (or (not (alive-p actor)) (carrier actor)))
+                              (popup-actors view))))
+       (if (rest actors)
+           (cons :all actors)
+           actors)))
+    ((popup-tile view)
+     (tile-entries view (popup-tile view)))))
+
+(defun listed-own-actors (view)
+  "Return the own actors, that are listed in the popup."
+  (remove-if-not (lambda (entry) (and (typep entry 'actor) (own-p view entry)))
+                 (listed-entries view)))
+
+(defun select-entry (view entry extend-p)
+  "Select ENTRY of the popup or of a tile, see TILE-ENTRIES."
   (etypecase entry
     ((eql :all)
-     (select-actors view (standing-actors (world view) (coords tile)) extend-p))
+     (select-actors view (listed-own-actors view) extend-p))
     (actor
      (select-actors view (list entry) extend-p))
     (building
      (select-building view entry))))
+
+(defun entry-selected-p (view entry)
+  "Return true, if ENTRY of the popup is selected, for :ALL if all own actors are."
+  (cond
+    ((eq entry :all)
+     (subsetp (listed-own-actors view) (selected-actors view)))
+    ((typep entry 'building) (eq entry (selected-building view)))
+    (t (member entry (selected-actors view)))))
 
 ;;; Groups: Ctrl and a number remember the selected actors, the number alone selects
 ;;; them again.
@@ -1217,35 +1261,130 @@ These are its standing actors, the oldest first, and an own building. The first 
              (remhash actor (poses view))))
 
 (defun close-popup (view)
+  "Close the popup and forget, what it has listed."
   (setf (popup-tile view) nil
+        (popup-actors view) nil
         (popup-first view) 0))
 
 (defun click-tile (view tile extend-p)
-  "Select, what is on TILE, or open the popup, if there are several things.
-TILE is nil outside of the map."
-  (let ((entries (when tile (tile-entries view tile))))
+  "Select, what is on TILE. A building is selected at once, a single own actor as
+well. Everybody else there is listed in the popup. If there is nothing, or TILE is
+nil outside of the map, nothing is selected any more, unless EXTEND-P."
+  (let* ((entries (when tile (tile-entries view tile)))
+         (building (find-if (lambda (entry) (typep entry 'building)) entries)))
     (close-popup view)
-    (setf (selected-tile view) tile)
     (unless extend-p
       (setf (selected-actors view) nil
             (selected-building view) nil))
+    ;; for testing, tiles without anything are needed as well
     (cond
-      ((rest entries)
-       (setf (popup-tile view) tile))
+      ((and tile (or entries (feature-p :testing)))
+       (setf (selected-tile view) tile))
+      ((not extend-p)
+       (setf (selected-tile view) nil)))
+    (when entries
       ;; a building can't be added to the selected actors
-      ((and entries
-            (not (and extend-p (typep (first entries) 'building))))
-       (select-entry view tile (first entries) extend-p)))))
+      (when (and building (not extend-p))
+        (select-building view building))
+      (if (or (rest entries)
+              (and (null building) (not (own-p view (first entries)))))
+          (setf (popup-tile view) tile)
+          (unless building
+            (select-entry view (first entries) extend-p))))))
+
+;;; The rubber band: dragging the mouse selects all own actors in a rectangle
+
+(defparameter +drag-pixels+ 8
+  "How far the mouse has to be moved to draw a rubber band. Less is a click.")
+(defparameter +band-color+ '(255 150 0)
+  "The color of the rubber band as red, green and blue.")
+
+(defun actors-in-area (view x1 y1 x2 y2)
+  "Return the own actors between two corners on the map, the oldest first."
+  (sort (remove-if-not (lambda (actor)
+                         (multiple-value-bind (x y) (actor-center view actor)
+                           (and (<= (min x1 x2) x (max x1 x2))
+                                (<= (min y1 y2) y (max y1 y2)))))
+                       (player-actors (world view) (player view)))
+        #'< :key #'id))
+
+(defun select-area (view x1 y1 x2 y2 extend-p)
+  "Select all own actors between two corners on the map, additionally to the others, if
+EXTEND-P. If there are several, the popup lists them beside the area."
+  (let ((actors (actors-in-area view x1 y1 x2 y2)))
+    (close-popup view)
+    (setf (selected-tile view) nil
+          (selected-building view) nil)
+    (unless extend-p
+      (setf (selected-actors view) nil))
+    (setf (selected-actors view)
+          (append (reverse (set-difference actors (selected-actors view)))
+                  (selected-actors view)))
+    (when (rest actors)
+      (destructuring-bind (width height) (size (playfield (world view)))
+        (setf (popup-actors view) actors
+              (popup-tile view)
+              (get-tile (playfield (world view))
+                        (list (clamp (floor (max x1 x2) +tile-width+) 0 (1- width))
+                              (clamp (floor (min y1 y2) +tile-height+)
+                                     0 (1- height)))))))))
+
+(defun band-area (view)
+  "Return x and y of the start of the rubber band and of the mouse-pointer on the map
+as list, or nil, if the mouse was hardly moved."
+  (when (press view)
+    (let* ((start (first (press view)))
+           (from (raylib:get-world-to-screen-2d start (camera view)))
+           (mouse (raylib:get-mouse-position))
+           (pointer (raylib:get-screen-to-world-2d mouse (camera view))))
+      (when (>= (max (abs (- (vx from) (vx mouse)))
+                     (abs (- (vy from) (vy mouse))))
+                +drag-pixels+)
+        (list (vx start) (vy start) (vx pointer) (vy pointer))))))
+
+(defun finish-press (view)
+  "Do, what the pressed mouse-button was for, as soon as it is released: select the
+actors in the rubber band or what was clicked."
+  (when (and (press view)
+             (not (mouse-button-down-p :mouse-button-left)))
+    (let ((area (band-area view)))
+      (destructuring-bind (start tile actor) (press view)
+        (declare (ignore start))
+        (setf (press view) nil)
+        (cond
+          (area
+           (destructuring-bind (x1 y1 x2 y2) area
+             (select-area view x1 y1 x2 y2 (shift-down-p))))
+          (actor
+           (close-popup view)
+           (select-actors view (list actor) (shift-down-p)))
+          (t
+           (click-tile view tile (shift-down-p))))))))
+
+(defun draw-band (view)
+  "Draw the rubber band."
+  (let ((area (band-area view)))
+    (when area
+      (destructuring-bind (x1 y1 x2 y2) area
+        (let ((rectangle (raylib:make-rectangle :x (min x1 x2) :y (min y1 y2)
+                                                :width (abs (- x1 x2))
+                                                :height (abs (- y1 y2)))))
+          (raylib:draw-rectangle-rec
+           rectangle (apply #'raylib:make-rgba (append +band-color+ '(70))))
+          (raylib:draw-rectangle-lines-ex
+           rectangle (/ 2.0 (raylib:camera2d-zoom (camera view)))
+           (apply #'raylib:make-rgba (append +band-color+ '(255)))))))))
 
 (defun click-popup (view entry extend-p)
   "Select ENTRY of the popup. With EXTEND-P it stays open to select more."
   (let ((selectable-p (or (eq entry :all) (own-p view entry))))
     (when selectable-p
-      (select-entry view (popup-tile view) entry extend-p)
+      (select-entry view entry extend-p)
       (unless (and extend-p (not (typep entry 'building)))
         (close-popup view)))))
 
 (defun shift-down-p ()
+  "Return true, as long as one of the shift keys is held."
   (or (raylib:is-key-down :key-left-shift)
       (raylib:is-key-down :key-right-shift)))
 
@@ -1258,29 +1397,32 @@ TILE is nil outside of the map."
     (setf (area-start view) nil)))
 
 (defun handle-map-click (view)
-  "Select the moving actor under the mouse-pointer or else what is on the tile.
-If this actor is already selected, a second click selects the tile below.
+  "Remember, where the mouse-button was pressed, see FINISH-PRESS. The moving actor
+there counts, or, if it is already selected, the tile below.
 If an action has been chosen, the click selects its target instead."
-  (let ((actor (moving-actor-under-pointer view)))
-    (cond
-      ;; an area begins here, it is finished by FINISH-AREA
-      ((equal (current-action view) '(:search))
-       (setf (area-start view) (tile-under-pointer view)))
-      ((current-action view)
-       (click-target view (tile-under-pointer view)))
-      ((and actor
-            (or (shift-down-p)
-                (not (equal (selected-actors view) (list actor)))))
-       (close-popup view)
-       (select-actors view (list actor) (shift-down-p)))
-      (t
-       (click-tile view (tile-under-pointer view) (shift-down-p))))))
+  (cond
+    ;; an area begins here, it is finished by FINISH-AREA
+    ((equal (current-action view) '(:search))
+     (setf (area-start view) (tile-under-pointer view)))
+    ((current-action view)
+     (click-target view (tile-under-pointer view)))
+    (t
+     (let ((actor (moving-actor-under-pointer view)))
+       (setf (press view)
+             (list (raylib:get-screen-to-world-2d (raylib:get-mouse-position)
+                                                  (camera view))
+                   (tile-under-pointer view)
+                   (when (and actor
+                              (or (shift-down-p)
+                                  (not (equal (selected-actors view)
+                                              (list actor)))))
+                     actor)))))))
 
 ;;; The popup
 
 (defun popup-entries (view)
   "Return the entries to show in the popup and the number of all as values."
-  (let* ((entries (tile-entries view (popup-tile view)))
+  (let* ((entries (listed-entries view))
          (number (length entries))
          (first (clamp (popup-first view) 0 (max 0 (- number +popup-rows+)))))
     (values (subseq entries first (min number (+ first +popup-rows+)))
@@ -1317,6 +1459,7 @@ It is beside its tile, but always completely inside of the window."
               height))))
 
 (defun mouse-over-popup-p (view)
+  "Return true, if the popup is open and the mouse-pointer is over it."
   (and (popup-tile view)
        (multiple-value-call #'mouse-over-area-p (popup-area view))))
 
@@ -1348,7 +1491,7 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
     (cond
       ((not (seen-p view (coords tile))) nil)
       ((and attack (healing-p attack))
-       (first (sort possible #'<
+       (first (sort (copy-list possible) #'<
                     :key (lambda (actor) (/ (life actor) (max-life actor))))))
       (t
        (first possible)))))
@@ -1620,6 +1763,7 @@ ones do something."
        (click-action view action)))))
 
 (defun change-selected-tile (view kind)
+  "Change the selected tile to KIND, if there is one. It is only for testing."
   (when (selected-tile view)
     (give-order view :change-tile kind (coords (selected-tile view)))))
 
@@ -1629,6 +1773,7 @@ ones do something."
   "The keys for the numbers from 0 to 9.")
 
 (defun handle-input (view)
+  "Handle the keys and the mouse for this frame."
   (let ((wheel (raylib:get-mouse-wheel-move))
         (key (raylib:get-key-pressed))
         scale)
@@ -1640,7 +1785,7 @@ ones do something."
     (forget-dead view)
     ;; everybody has left
     (when (and (popup-tile view)
-               (null (tile-entries view (popup-tile view))))
+               (null (listed-entries view)))
       (close-popup view))
     ;; keys
     (let ((number (position key +number-keys+)))
@@ -1722,6 +1867,7 @@ ones do something."
          (send-selected-actors view))))
     ;; mouse-botton-left
     (finish-area view)
+    (finish-press view)
     (cond
       ;; clicks on the menu don't reach the map
       ((mouse-over-menu-p view)
@@ -1731,6 +1877,7 @@ ones do something."
        (handle-map-click view)))))
 
 (defun draw-compass ()
+  "Draw the compass in the lower right corner of the window."
   (raylib:draw-circle (- (raylib:get-screen-width) 100)
                       (- (raylib:get-screen-height) 100)
                       75.0
@@ -1787,6 +1934,7 @@ So nothing jumps, if actors come to a tile or leave it."
               (list dx dy scale)))))
 
 (defun player-color (player)
+  "Return the color of PLAYER, as raylib needs it."
   (apply #'raylib:make-rgba (append (color player) '(255))))
 
 (defun draw-life (object x y width)
@@ -2368,6 +2516,7 @@ A building to build is already shown palely."
     (values (+ x (floor (- width 180) 2)) (+ y (- height 60)) 180 40)))
 
 (defun mouse-over-result-p (view)
+  "Return true, if the result is shown and the mouse-pointer is over it."
   (and (result-text view)
        (multiple-value-call #'mouse-over-area-p (result-area view))))
 
@@ -2417,6 +2566,7 @@ A building to build is already shown palely."
                  (* 2 +menu-padding+))))))
 
 (defun mouse-over-player-list-p (view)
+  "Return true, if the mouse-pointer is over the list of all players."
   (multiple-value-call #'mouse-over-area-p (player-list-area view)))
 
 (defun draw-player-list (view)
@@ -2435,6 +2585,7 @@ A building to build is already shown palely."
                                    :black)))))
 
 (defun draw-menu-background (x y width height)
+  "Draw the transparent gray background of a menu."
   (raylib:draw-rectangle x y width height
                          (raylib:make-rgba 220 220 220 240)))
 
@@ -2513,6 +2664,7 @@ F.e. \"Sawmill 65% paused\" or \"Sawmill exhausted\"."
                        (kind-name kind) (+ x +menu-padding+) row-y))))
 
 (defun draw-box (x y width height)
+  "Draw an empty white box with a border."
   (raylib:draw-rectangle x y width height :white)
   (raylib:draw-rectangle-lines-ex
    (raylib:make-rectangle :x x :y y :width width :height height)
@@ -2869,10 +3021,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
   "Return the text for ENTRY in the popup, see TILE-ENTRIES."
   (etypecase entry
     ((eql :all)
-     (format nil "All (~D)"
-             (count-if (lambda (actor) (own-p view actor))
-                       (standing-actors (world view)
-                                        (coords (popup-tile view))))))
+     (format nil "All (~D)" (length (listed-own-actors view))))
     (actor
      (if (or (own-p view entry) (null (owner entry)))
          (actor-text (world view) entry)
@@ -2905,7 +3054,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
               for text = (entry-text view entry)
               do
                  (cond
-                   ((member entry (selected-actors view))
+                   ((entry-selected-p view entry)
                     (draw-row-selection x row-y width))
                    ((and own-p (eq entry pointed))
                     (raylib:draw-rectangle (+ x 4) row-y (- width 8)
@@ -2960,7 +3109,13 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (when (and (current-action view) (not (mouse-over-menu-p view)))
     (tile-under-pointer view)))
 
+(defun framed-p (view tile)
+  "Return true, if there is a frame around TILE, as its building is selected."
+  (and (selected-building view)
+       (equal (coords (selected-building view)) (coords tile))))
+
 (defun handle-drawing (view)
+  "Draw the whole window for this frame: the map and everything above it."
   (raylib:with-drawing
     (raylib:clear-background :lightgray)
     (raylib:with-mode-2d ((camera view))
@@ -2969,14 +3124,14 @@ a box describing the tile under the mouse-pointer and one with the selection."
             do
                (repaint-tile view i)
                (draw-known-gold view i)
-               (when (eq i (selected-tile view))
+               (when (framed-p view i)
                  (raylib:draw-rectangle-lines-ex
                   (raylib:make-rectangle
                    :x (* (first (coords i)) +tile-width+)
                    :y (* (second (coords i)) +tile-height+)
                    :width +tile-width+
                    :height +tile-height+)
-                  5.0 :red)))
+                  5.0 (apply #'raylib:make-rgba (append +band-color+ '(255))))))
       (draw-paths view)
       (draw-actors view)
       (draw-shots view)
@@ -2984,7 +3139,8 @@ a box describing the tile under the mouse-pointer and one with the selection."
       (when (feature-p :fog-of-war)
         (draw-fog view))
       (when (target-tile view)
-        (draw-target-frame view (current-action view) (target-tile view))))
+        (draw-target-frame view (current-action view) (target-tile view)))
+      (draw-band view))
     (draw-compass)
     (draw-minimap view)
     (draw-player-list view)

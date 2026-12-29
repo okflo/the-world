@@ -63,14 +63,17 @@ number of steps to them from HOME.")
 ;;; What it knows
 
 (defun player-actors (world player)
+  "Return all actors of PLAYER, but not the ones on board of ships."
   (loop for actor being the hash-values of (actors world)
         when (eq (owner actor) player)
           collect actor))
 
 (defun player-buildings (world player)
+  "Return all buildings of PLAYER, also the unfinished ones."
   (remove player (buildings world) :key #'owner :test-not #'eq))
 
 (defun building-tile (world building)
+  "Return the tile, BUILDING stands on."
   (get-tile (playfield world) (coords building)))
 
 (defun explore-land (world computer actor)
@@ -108,21 +111,26 @@ VALUE is a function of a tile, returning a positive number or nil."
                  farmers))
 
 (defun without-order-p (actor)
+  "Return true, if ACTOR is free to get an order."
   (idle-p actor))
 
 (defun closest-farmer (farmers coords)
   "Return the one of FARMERS closest to COORDS, preferably one without order."
-  (first (sort (or (remove-if-not #'without-order-p farmers)
-                   (copy-list farmers))
+  ;; a copy, as the result of REMOVE-IF-NOT may share its end with FARMERS
+  (first (sort (copy-list (or (remove-if-not #'without-order-p farmers) farmers))
                #'<
                :key (lambda (farmer) (distance (coords farmer) coords)))))
 
 (defun warriors (actors)
-  (remove-if-not #'warrior-p actors))
+  "Return the ones of ACTORS, that are warriors. Ships are none of them."
+  (remove-if-not (lambda (actor)
+                   (and (warrior-p actor) (null (capacity actor))))
+                 actors))
 
 ;;; Building and searching
 
 (defun grows-p (building resource)
+  "Return true, if RESOURCE grows at BUILDING."
   (getf (kind-property +overlays+ (kind building) :grows) resource))
 
 (defun useful-p (world building resource)
@@ -145,11 +153,12 @@ VALUE is a function of a tile, returning a positive number or nil."
       (loop for (kind resource) in +computer-plan+
             ;; keep the ones with several resources for the others
             for building = (first
-                            (sort (remove-if-not
-                                   (lambda (building)
-                                     (and (eq (kind building) kind)
-                                          (useful-p world building resource)))
-                                   buildings)
+                            (sort (copy-list
+                                   (remove-if-not
+                                    (lambda (building)
+                                      (and (eq (kind building) kind)
+                                           (useful-p world building resource)))
+                                    buildings))
                                   #'< :key #'other-uses))
             collect (list kind resource building)
             do
@@ -398,6 +407,8 @@ It is only one, as each of them has to be paid."
                           (remove-if-not
                            (lambda (kind)
                              (and (wanted-p kind)
+                                  ;; see THINK-OF-SHIP
+                                  (null (kind-property +actors+ kind :capacity))
                                   (leaves-savings-p player kind savings)
                                   (not (train-problem player building kind))))
                            (trainable-kinds building)))
@@ -411,10 +422,11 @@ It is only one, as each of them has to be paid."
 (defun scouts (computer actors)
   "Return the ones of ACTORS, who explore the land: the warriors, who are there for
 the longest time."
-  (let ((warriors (sort (remove-if-not
-                         (lambda (actor)
-                           (gethash (coords actor) (warrior-steps computer)))
-                         (warriors actors))
+  (let ((warriors (sort (copy-list
+                         (remove-if-not
+                          (lambda (actor)
+                            (gethash (coords actor) (warrior-steps computer)))
+                          (warriors actors)))
                         #'< :key #'id)))
     (subseq warriors 0 (min (length warriors) +computer-scouts+))))
 
@@ -506,9 +518,11 @@ It is enough to reach a tile beside them."
                          (buildings world))))
 
 (defun closest-object (objects coords)
+  "Return the one of OBJECTS closest to COORDS or nil, if there are none."
   (closest-object-if (constantly t) objects coords))
 
 (defun attack-order (attackers object)
+  "Return the order for ATTACKERS to attack OBJECT, an actor or a building."
   (list :attack (mapcar #'id attackers)
         (if (typep object 'actor) (id object) (coords object))))
 
@@ -517,7 +531,12 @@ It is enough to reach a tile beside them."
 Enemies near home are attacked by all, otherwise only a whole army leaves. The
 ones, that are already out, go on to the next enemy."
   (let* ((home (home computer))
-         (idle (remove-if-not #'idle-p (warriors actors)))
+         ;; for the ones abroad see THINK-OF-EXPEDITION
+         (idle (remove-if-not (lambda (warrior)
+                                (and (idle-p warrior)
+                                     (gethash (coords warrior)
+                                              (warrior-steps computer))))
+                              (warriors actors)))
          (enemies (when idle (reachable-enemies world computer))))
     (flet ((close-p (object)
              (<= (distance (coords object) home) +computer-home+)))
@@ -557,6 +576,7 @@ farmers, the next one follows, when it thinks again."
                                      free)))))
       (add (think-of-repairing world computer farmers free))
       (add (think-of-building world computer farmers free))
+      (add (think-of-harbour world computer actors farmers free))
       (add (think-of-clearing world computer farmers free))
       (add (think-of-searching world computer farmers free))
       (add (think-of-harvesting world computer actors farmers free)))
@@ -568,6 +588,9 @@ farmers, the next one follows, when it thinks again."
               (remove nil (list attack
                                 (unless (intersection busy (second exploring))
                                   exploring)
+                                (think-of-sailing world computer actors)
+                                (think-of-expedition world computer actors)
+                                (think-of-ship world computer actors)
                                 (think-of-training world computer actors
                                                    farmers)))))))
 

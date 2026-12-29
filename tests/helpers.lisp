@@ -41,12 +41,15 @@ There are no actors in it."
                                                   :initial-element nil)))))
 
 (defun tile-at (world x y)
+  "Return the tile at X, Y."
   (get-tile (playfield world) (list x y)))
 
 (defun anna (world)
+  "Return the first player of WORLD."
   (first (players world)))
 
 (defun bert (world)
+  "Return the second player of WORLD."
   (second (players world)))
 
 (defun set-stock (player &rest resources)
@@ -60,6 +63,7 @@ There are no actors in it."
     building))
 
 (defun order (world player &rest order)
+  "Let PLAYER give ORDER. Return true, if it is possible."
   (execute-order world player order))
 
 (defun advance (world seconds)
