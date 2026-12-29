@@ -91,10 +91,16 @@ others. Otherwise nil, see MOVE-TOGETHER.")
                 :documentation "The building to attack after TARGET or nil.")
    (ordered-p :initform nil :accessor ordered-p
               :documentation "True, if the player has ordered to attack TARGET.")
+   (post :initform nil :accessor post
+         :documentation "Coords, where the actor began to fight without an order and where it
+goes back to, or nil.")
+   (given-up :initform nil :accessor given-up
+             :documentation "List of the WHEREABOUTS of enemies, it couldn't get at. As long
+as they stay there, it doesn't try again by itself.")
    (chosen-attack :initform nil :accessor chosen-attack
                   :documentation "The attack to use, if possible, or nil.")
    (chased-to :initform nil :accessor chased-to
-              :documentation "Coords of TARGET, when its way was found.")
+              :documentation "Coords of TARGET, when its way was found, or POST on the way back.")
    (busy-seconds :initform 0 :accessor busy-seconds
                  :documentation "Time until the next attack is possible.")
    (recharging :initform nil :accessor recharging

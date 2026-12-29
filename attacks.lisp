@@ -51,6 +51,9 @@
 
 (defparameter +alert-distance+ 5
   "Idle warriors attack enemies up to this distance in tiles by themselves.")
+(defparameter +chase-distance+ 4
+  "Without an order, warriors follow an enemy up to this distance in tiles from the place,
+where they were. Then they go back.")
 (defparameter +healing-rate+ 1
   "Life, an actor gets back per second on the tile of an own building.")
 (defparameter +spell-need+ 0.7
@@ -180,7 +183,11 @@ If one was chosen by an order, only this one counts."
                  (attacks actor)))))
 
 (defun set-target (actor object &key ordered-p attack)
-  "Let ACTOR attack OBJECT, preferably with ATTACK."
+  "Let ACTOR attack OBJECT, preferably with ATTACK.
+If the player hasn't ordered it, the actor remembers, where to go back to."
+  (cond
+    (ordered-p (setf (post actor) nil))
+    ((and object (null (post actor))) (setf (post actor) (coords actor))))
   (setf (target actor) object
         (ordered-p actor) ordered-p
         (chosen-attack actor) attack
@@ -201,7 +208,9 @@ If one was chosen by an order, only this one counts."
 
 (defun forget-target (actor)
   "Let ACTOR stop attacking, because it has got another order."
-  (setf (next-target actor) nil)
+  (setf (next-target actor) nil
+        (post actor) nil
+        (given-up actor) nil)
   (when (target actor)
     (clear-target actor)))
 
@@ -219,7 +228,7 @@ If one was chosen by an order, only this one counts."
            (return best)))
 
 (defun closest-enemy (world actor distance)
-  "Return the enemy of ACTOR closest to it, up to DISTANCE, or nil.
+  "Return the enemy of ACTOR closest to it, up to DISTANCE, that is worth it, or nil.
 Actors are more important than buildings."
   (flet ((closest (objects)
            (loop with best = nil
@@ -228,7 +237,8 @@ Actors are more important than buildings."
                  for its-distance = (distance (coords actor) (coords object))
                  when (and (enemy-p (owner actor) object)
                            (<= its-distance best-distance)
-                           (or (null best) (< its-distance best-distance)))
+                           (or (null best) (< its-distance best-distance))
+                           (worth-fighting-p actor object))
                    do
                       (setf best object
                             best-distance its-distance)
@@ -267,8 +277,10 @@ Actors are more important than buildings."
              (enemy-p (owner actor) attacker))
     (let ((target (target actor)))
       (cond
-        ((and (null target) (null (way actor)))
-         (set-target actor attacker))
+        ;; on the way back it defends itself, too
+        ((and (null target) (or (null (way actor)) (post actor)))
+         (when (worth-fighting-p actor attacker)
+           (set-target actor attacker)))
         ;; the building can wait
         ((and (typep target 'building)
               (<= (distance (coords actor) (coords attacker)) +alert-distance+))
@@ -392,13 +404,36 @@ Actors are more important than buildings."
 (defparameter +ways-per-step+ 2
   "How many ways to targets are searched at most in one step of time.")
 
-(defun chase (actor object)
+(defun whereabouts (object)
+  "Return the id of the actor OBJECT and its coords, or only the coords of a building."
+  (if (typep object 'actor)
+      (list (id object) (coords object))
+      (coords object)))
+
+(defun worth-fighting-p (actor object)
+  "Return true, if ACTOR should attack OBJECT by itself: it can do it from here, or it may
+get closer and hasn't tried in vain before."
+  (or (in-reach-p actor object)
+      (and (may-chase-p actor object)
+           (not (member (whereabouts object) (given-up actor) :test #'equal)))))
+
+(defun give-up (world actor)
+  "Let ACTOR stop attacking, because it can't or mustn't get closer to its target."
+  (let ((known (mapcar #'whereabouts (append (all-actors world) (buildings world)))))
+    (setf (given-up actor)
+          (adjoin (whereabouts (target actor))
+                  ;; forget the ones, that have moved or are dead
+                  (intersection (given-up actor) known :test #'equal)
+                  :test #'equal)))
+  (clear-target actor))
+
+(defun chase (world actor object)
   "Return the coords, if ACTOR needs a new way to OBJECT, or nil.
 If it can't get any closer, it gives up."
   (let ((goal (coords object)))
     (cond
       ((and (null (way actor)) (equal goal (chased-to actor)))
-       (clear-target actor)
+       (give-up world actor)
        nil)
       ;; go on, unless the target has moved far compared to the rest of the way
       ((or (null (way actor))
@@ -408,12 +443,15 @@ If it can't get any closer, it gives up."
        (setf (chased-to actor) goal)))))
 
 (defun may-chase-p (actor object)
-  "Return true, if ACTOR may follow OBJECT. Without an order it stays near."
+  "Return true, if ACTOR may follow OBJECT. Without an order, a warrior only follows actors
+near its post, and only goes to buildings, that are close."
   (or (ordered-p actor)
       (and (warrior-p actor)
            (not (anchored-p actor))
-           (<= (distance (coords actor) (coords object))
-               (+ +alert-distance+ 1)))))
+           (if (and (post actor) (typep object 'actor))
+               (< (distance (location actor) (post actor)) +chase-distance+)
+               (<= (distance (coords actor) (coords object))
+                   (+ +alert-distance+ 1))))))
 
 (defun stop-moving (world actor)
   "Let ACTOR stop in the center of its tile."
@@ -442,10 +480,27 @@ Return the coords, if it needs a new way to it, or nil."
                 (use-attack world actor attack object))))))
        nil)
       ((may-chase-p actor object)
-       (chase actor object))
+       (chase world actor object))
       (t
-       (clear-target actor)
+       (give-up world actor)
        nil))))
+
+(defun returning-p (actor)
+  "Return true, if ACTOR is on its way back to its post."
+  (and (post actor) (null (target actor)) (equal (chased-to actor) (post actor))))
+
+(defun go-back (actor)
+  "Return the coords of the post of ACTOR, if it needs a way back to it after a fight, or
+nil."
+  (cond
+    ((null (post actor)) nil)
+    ((and (null (way actor))
+          ;; it is there, or as close as possible
+          (or (returning-p actor) (equal (coords actor) (post actor))))
+     (setf (post actor) nil
+           (chased-to actor) nil))
+    ((not (returning-p actor))
+     (setf (chased-to actor) (post actor)))))
 
 (defun heal-somebody (world actor)
   "Let ACTOR use a healing spell, if somebody near needs it. Return true, if so."
@@ -509,8 +564,12 @@ The same kind on the same tile shares a way. As this takes time, there are only
                           goal))))
 
 (defun look-around (world actor)
-  "Let ACTOR attack an enemy near, if it is a warrior without anything to do."
-  (when (and (owner actor) (warrior-p actor) (idle-p actor))
+  "Let ACTOR attack an enemy near, if it is a warrior without anything to do.
+After a fight it does so, before it goes back."
+  (when (and (owner actor)
+             (warrior-p actor)
+             (or (idle-p actor)
+                 (and (post actor) (null (target actor)) (not (returning-p actor)))))
     (let ((enemy (closest-enemy world actor +alert-distance+)))
       (when enemy
         (set-target actor enemy)))))
@@ -531,6 +590,11 @@ The same kind on the same tile shares a way. As this takes time, there are only
                        (null (way actor))
                        (heal-somebody world actor))
             (let ((goal (when (target actor) (fight world actor))))
+              ;; after a fight
+              (when (and (post actor) (null (target actor)))
+                (look-around world actor)
+                (unless (target actor)
+                  (setf goal (go-back actor))))
               (when goal
                 (let ((group (assoc goal chasing :test #'equal)))
                   (if group

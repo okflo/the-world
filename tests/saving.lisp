@@ -91,6 +91,24 @@ on the table of all actors: there, new ones take the places of those, who have g
       (advance loaded 20)
       (true (same-game-p world loaded) "The computers think the same"))))
 
+(define-test saved-post
+  :parent saving
+  (let* ((world (draw-world "............"))
+         (swordsman (place-actor world (anna world) :swordsman '(0 0)))
+         (farmer (place-actor world (bert world) :farmer '(4 0))))
+    (loop repeat 400
+          until (and (not (alive-p farmer)) (returning-p swordsman))
+          do
+             (advance world 0.05))
+    (setf (the-world::given-up swordsman) '((7 (3 0)) (5 5)))
+    (let* ((loaded (saved-and-loaded world (anna world)))
+           (own (find-actor loaded (id swordsman))))
+      (is equal '(0 0) (post own))
+      (true (returning-p own))
+      (is equal '((7 (3 0)) (5 5)) (the-world::given-up own))
+      (advance loaded 20)
+      (is equal '(0 0) (coords own) "It still goes back"))))
+
 (define-test dead-ones
   :parent saving
   (let* ((world (draw-world "...."))

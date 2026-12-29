@@ -432,8 +432,12 @@ one, that reaches the target and is recharged. Direct attacks hit at once, other
 =shot=, that needs time to arrive. It hits the target, even if this has moved
 meanwhile, and with a =:radius= all enemies around the place, where it arrives.
 
-- Idle warriors attack enemies near by themselves (=+alert-distance+=), but don't run
-  far after them. With an order they follow to the end.
+- Idle warriors attack enemies near by themselves (=+alert-distance+=). They remember, where they
+  were (=post=), follow an enemy only up to =+chase-distance+= from there, and go back afterwards,
+  also after winning, unless another enemy is near. With an order they follow to the end and stay
+  there.
+- If an enemy can't be reached, f.e. behind a river, they go back, too, and don't try it again
+  by themselves, until it moves (=given-up=).
 - Who is attacked defends itself.
 - Defence towers fire by themselves with all of their attacks.
 - Wizards heal hurt companions by themselves. On the tile of an own building, everybody
@@ -870,6 +874,7 @@ In =attacks.lisp=:
 |--------------------+---------+---+----------------------------------------------------------------------------------------------------------|
 | =+attacks+=        | /list/  |   | kinds of attacks, see [[*Properties of the kinds]]                                                           |
 | =+alert-distance+= | =5=     |   | how near enemies have to be, that idle warriors attack them                                              |
+| =+chase-distance+= | =4=     |   | how far warriors follow an enemy without an order, before they go back                                   |
 | =+healing-rate+=   | =1=     |   | life, an actor gets back per second on the tile of an own building                                       |
 | =+spell-need+=     | =0.7=   |   | who has less than this part of the life is healed by a spell                                             |
 | =+shot-rest+=      | =0.4=   |   | how long a hit is shown                                                                                  |

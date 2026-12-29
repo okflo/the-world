@@ -342,3 +342,126 @@ They are the second and third value. Nothing has happened yet."
     (advance world 2)
     (true (alive-p orc))
     (true (hurt-p orc))))
+
+;;; Going back to the post
+
+(define-test follow-only-some-tiles
+  :parent fighting
+  ;; the orc is as fast as the swordsman
+  (multiple-value-bind (world swordsman orc)
+      (duel "..............................." :swordsman 5 :orc 9)
+    (order world (bert world) :move (list (id orc)) '(30 0))
+    (let ((furthest (loop repeat 40
+                          do
+                             (advance world 0.5)
+                          maximize (first (coords swordsman)))))
+      (is = (+ 5 +chase-distance+) furthest "It follows, but not forever")
+      (is equal '(5 0) (coords swordsman) "It has gone back")
+      (is eq :idle (status swordsman))
+      (false (target swordsman))
+      (false (post swordsman)))))
+
+(define-test follow-with-an-order
+  :parent fighting
+  (multiple-value-bind (world swordsman orc)
+      (duel "..............................." :swordsman 5 :orc 9)
+    (order world (anna world) :attack (list (id swordsman)) (id orc))
+    (order world (bert world) :move (list (id orc)) '(30 0))
+    (advance world 30)
+    (true (> (first (coords swordsman)) 15) "It follows to the end")
+    (is eq orc (target swordsman))
+    (false (post swordsman))))
+
+(define-test back-after-winning
+  :parent fighting
+  (multiple-value-bind (world swordsman farmer) (duel "............" :swordsman 0 :farmer 4)
+    (loop repeat 400
+          while (alive-p farmer)
+          do
+             (advance world 0.05))
+    (is equal '(3 0) (coords swordsman))
+    (advance world 0.1)
+    (true (returning-p swordsman))
+    (advance world 10)
+    (is equal '(0 0) (coords swordsman)))
+  ;; with an order it stays there
+  (multiple-value-bind (world swordsman farmer) (duel "............" :swordsman 0 :farmer 4)
+    (order world (anna world) :attack (list (id swordsman)) (id farmer))
+    (advance world 40)
+    (false (alive-p farmer))
+    (is equal '(3 0) (coords swordsman))))
+
+(define-test next-enemy-before-going-back
+  :parent fighting
+  (multiple-value-bind (world swordsman first) (duel "............" :swordsman 0 :farmer 3)
+    (let ((second (place-actor world (bert world) :farmer '(4 0)))
+          (third (place-actor world (bert world) :farmer '(9 0))))
+      (setf (life second) 20 (life first) 20)
+      (loop repeat 600
+            while (alive-p second)
+            do
+               (advance world 0.05)
+               (true (equal '(0 0) (post swordsman))))
+      (false (alive-p first))
+      (false (alive-p second) "It goes on with the next one")
+      (advance world 20)
+      (is equal '(0 0) (coords swordsman))
+      (false (hurt-p third) "But it doesn't move from one to the next forever"))))
+
+(define-test order-instead-of-going-back
+  :parent fighting
+  (multiple-value-bind (world swordsman farmer) (duel "............" :swordsman 0 :farmer 4)
+    (loop repeat 400
+          while (alive-p farmer)
+          do
+             (advance world 0.05))
+    (order world (anna world) :move (list (id swordsman)) '(8 0))
+    (false (post swordsman))
+    (advance world 20)
+    (is equal '(8 0) (coords swordsman))))
+
+(define-test defence-on-the-way-back
+  :parent fighting
+  (multiple-value-bind (world swordsman farmer) (duel "............" :swordsman 0 :farmer 4)
+    (loop repeat 400
+          until (and (not (alive-p farmer)) (returning-p swordsman))
+          do
+             (advance world 0.05))
+    (true (returning-p swordsman))
+    (let ((orc (place-actor world (bert world) :orc (coords swordsman))))
+      (setf (life orc) 10)
+      (advance world 5)
+      (false (alive-p orc) "It strikes back")
+      (advance world 10)
+      (is equal '(0 0) (coords swordsman)))))
+
+(define-test unreachable-enemy
+  :parent fighting
+  ;; it tries once, and doesn't run to the shore and back forever
+  (multiple-value-bind (world swordsman farmer) (duel "...~......." :swordsman 0 :farmer 4)
+    (let ((furthest (loop repeat 40
+                          do
+                             (advance world 0.5)
+                          maximize (first (coords swordsman)))))
+      (is = 2 furthest))
+    (is equal '(0 0) (coords swordsman))
+    (loop repeat 40
+          do
+             (advance world 0.5)
+             (is equal '(0 0) (coords swordsman)))
+    ;; if the enemy moves, there may be a way
+    (order world (bert world) :move (list (id farmer)) '(5 0))
+    (is = 2 (loop repeat 40
+                  do
+                     (advance world 0.5)
+                  maximize (first (coords swordsman))))))
+
+(define-test destroying-without-an-order
+  :parent fighting
+  (let* ((world (draw-world "........"))
+         (orc (place-actor world (anna world) :orc '(0 0)))
+         (farm (finished-building world (bert world) :farm 5 0)))
+    (setf (life farm) 30)
+    (advance world 40)
+    (false (alive-p farm))
+    (is equal '(0 0) (coords orc) "It has gone back")))
