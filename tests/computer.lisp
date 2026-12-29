@@ -341,3 +341,29 @@ Wood and gold are enough for a long game."
         (change-tile (tile-at world 5 0) :light-wood (chance world))
         (setf (resource (tile-at world 5 0) :wood) 100)
         (false (clearing) "There is another place")))))
+
+(define-test computer-without-anything
+  :parent computer
+  (without-fog
+    (multiple-value-bind (world computer) (draw-computer-world)
+      (let ((player (bert world)))
+        (is eq nil (missing-by-hand world player) "It has enough")
+        (set-stock player :grain 500)
+        (is eq :wood (missing-by-hand world player))
+        (let ((order (find :gather (think world computer) :key #'first)))
+          (is eq :wood (third order))
+          (true (apply #'order world player order)))
+        ;; not all of them, and it doesn't last forever
+        (loop repeat 60
+              until (find :sawmill (player-buildings world player) :key #'kind)
+              do
+                 (advance world 10))
+        (true (find :sawmill (player-buildings world player) :key #'kind))
+        (advance world 60)
+        (false (eq :wood (missing-by-hand world player)) "Now the sawmill is for it")
+        ;; its only farmer must not change between wood and stone all the time
+        (loop repeat 90
+              until (find :farm (player-buildings world player) :key #'kind)
+              do
+                 (advance world 10))
+        (true (find :farm (player-buildings world player) :key #'kind) "It goes on")))))

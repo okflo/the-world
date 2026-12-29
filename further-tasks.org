@@ -374,6 +374,19 @@ pause the game.
 -> it pauses and lets the game go on, and goes back in dialogs. At the
 start screen and in the lobby it does nothing.
 
+** DONE hitting 1, 2, ... should focus on actors
+CLOSED: [2026-12-29 Tue]
+- as we know - ctrl-1 etc marks selected actors, that they become
+  selected again, when 1, etc is hit.
+- BUT - it should also bring the actors into view.
+-> the map only moves, if not all of them are in view already.
+
+** DONE H is home
+CLOSED: [2026-12-29 Tue]
+- hitting the "h"-key should bring the first building built into view,
+  or rather the oldest still standing building.
+-> without a building, it is the first actor. harvesting has the key V now.
+
 * bugs
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]
@@ -412,13 +425,23 @@ CLOSED: [2026-12-29 Tue]
 * suggestions
 Found by Claude. Change SUGGESTED to TODO, if it should be done.
 
-** SUGGESTED without wood and sawmill, a player is stuck
-a new sawmill needs 50 wood and 20 stone. who has spent all wood without
-having a sawmill, never gets wood again. idea: the first sawmill is for
-free, or farmers slowly gather a little wood by hand.
-** SUGGESTED harvesting gold is hardly worth it
+** DONE without wood and sawmill, a player is stuck
+CLOSED: [2026-12-29 Tue]
+a new sawmill needs 50 wood and 20 stone. who has spent all wood
+without having a sawmill, never gets wood again. idea: the first
+sawmill is for free, or farmers slowly gather a little wood by hand.
+-> yep let farmers very slowly gather wood and also stone by
+hand. This needs corresponding entries in the action menue of farmers.
+-> "gather wood" and "stone" in the menu of farmers, 10 wood or 5 stone
+per minute (+gathering+ in economy.lisp). computer players do it, too.
+** DONE harvesting gold is hardly worth it
+CLOSED: [2026-12-29 Tue]
 a farmer gets 10 gold or 40 stone per minute, no longer both together.
 a higher rate for gold may be needed (:harvests of :mine in map.lisp).
+-> no increase numbers of gold and wood, that is put into the
+terrain. for wood at least 5times.
+-> 5 times as much wood and 3 times as much gold on all tiles, see
++tiles+ in map.lisp. the rates of harvesting are the same as before.
 ** SUGGESTED searching for gold, where there never is any
 when searching an area, farmers also search meadows, woods and swamps,
 although gold only occurs in mountains, hills, desert and stoney

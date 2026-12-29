@@ -866,6 +866,9 @@ An action is a list of its name and arguments."
             (cons '(:harvest)
                   (loop for resource in (resources-to-choose)
                         collect (list :harvest resource))))
+          (when (able-actors view :gather)
+            (loop for resource in (gatherable-kinds)
+                  collect (list :gather resource)))
           (when (able-actors view :repair)
             (list '(:repair)))
           (when (able-actors view :clear)
@@ -886,21 +889,21 @@ An action is a list of its name and arguments."
 (defun button-height (action)
   "Return the height of the button for ACTION."
   (ecase (first action)
-    ((:search :harvest :attack :produce :repair :clear :build-menu :board :load :anchor
+    ((:search :harvest :gather :attack :produce :repair :clear :build-menu :board :load :anchor
       :unload :leave)
      30)
     ;; with an image and the cost
     ((:build :train) 52)))
 
 (defun button-rows (actions)
-  "Return ACTIONS as list of rows. What to harvest is beside each other, and so are
+  "Return ACTIONS as list of rows. What to harvest is beside each other, and so are what to gather,
 repairing and clearing up, or anchoring and unloading."
   (loop with rows = nil
         for action in actions
         do
            (if (and rows
                     (member (list (first (first (first rows))) (first action))
-                            '((:harvest :harvest) (:repair :clear)
+                            '((:harvest :harvest) (:gather :gather) (:repair :clear)
                               (:anchor :unload))
                             :test #'equal))
                (push action (first rows))
@@ -1123,6 +1126,68 @@ If there are several, it is the one, whose center is the closest."
   (multiple-value-bind (x y) (actor-center view actor)
     (center-map-at view x y)))
 
+(defun best-center (places width height)
+  "Return the place [x, y] to be in the center of a part of the map with WIDTH and HEIGHT to see
+PLACES: their middle, or, if none of them can be seen from there, the one closest to it."
+  (flet ((middle (position)
+           (let ((numbers (mapcar position places)))
+             (/ (+ (reduce #'min numbers) (reduce #'max numbers)) 2))))
+    (let ((x (middle #'first))
+          (y (middle #'second)))
+      (if (some (lambda (place)
+                  (and (< (abs (- (first place) x)) (/ width 2))
+                       (< (abs (- (second place) y)) (/ height 2))))
+                places)
+          (list x y)
+          (first (sort (copy-list places) #'<
+                       :key (lambda (place) (distance place (list x y)))))))))
+
+(defun in-view-p (view place width height)
+  "Return true, if PLACE [x, y] on the map can be seen in a window of WIDTH and HEIGHT, beside the
+menu and not only at the border."
+  (let* ((zoom (raylib:camera2d-zoom (camera view)))
+         (offset (raylib:camera2d-offset (camera view)))
+         (target (raylib:camera2d-target (camera view)))
+         (x (+ (* (- (first place) (vx target)) zoom) (vx offset)))
+         (y (+ (* (- (second place) (vy target)) zoom) (vy offset)))
+         (border (* zoom 0.4 +tile-width+)))
+    (and (<= (+ +menu-margin+ +menu-width+ border) x (- width border))
+         (<= border y (- height border)))))
+
+(defun show-actors (view actors &optional (width (raylib:get-screen-width))
+                                  (height (raylib:get-screen-height)))
+  "Move the map, so that ACTORS are in view in the window of WIDTH and HEIGHT. If all of them
+already are, it stays. Instead of somebody on board, the ship is shown."
+  (let ((places (loop for actor in actors
+                      collect (multiple-value-bind (x y)
+                                  (actor-center view (or (carrier actor) actor))
+                                (list x y))))
+        (zoom (raylib:camera2d-zoom (camera view))))
+    (unless (every (lambda (place) (in-view-p view place width height)) places)
+      ;; in the middle of what the menu on the left doesn't cover
+      (let ((covered (+ +menu-margin+ +menu-width+)))
+        (destructuring-bind (x y)
+            (best-center places (/ (- width covered) zoom) (/ height zoom))
+          (center-map-at view (- x (/ covered 2 zoom)) y))))))
+
+(defun home-building (view)
+  "Return the oldest building of the player, that still stands, or nil. Unfinished ones only count, if
+there is no other."
+  (let ((buildings (reverse (player-buildings (world view) (player view)))))
+    (or (find-if #'finished-p buildings)
+        (first buildings))))
+
+(defun show-home (view)
+  "Center the map at the home of the player: the oldest building, or, without any, the first actor."
+  (let ((building (home-building view))
+        (actor (first (player-actors (world view) (player view)))))
+    (cond
+      (building
+       (destructuring-bind (x y) (coords building)
+         (center-map-at view (* (+ x 0.5) +tile-width+) (* (+ y 0.5) +tile-height+))))
+      (actor
+       (center-map view actor)))))
+
 (defun show-next-player (view)
   "Center the map at the first actor of the player. For testing also at the ones of
 the next player each time, f.e. to watch a computer."
@@ -1213,7 +1278,7 @@ that were selected with the rubber band, as long as they are there."
     (t (member entry (selected-actors view)))))
 
 ;;; Groups: Ctrl and a number remember the selected actors, the number alone selects
-;;; them again.
+;;; them again and brings them into view.
 
 (defun group (view number)
   "Return the actors remembered as group NUMBER."
@@ -1251,7 +1316,9 @@ that were selected with the rubber band, as long as they are there."
          (change-selected-tile view kind))))
     ((zerop number) nil)
     (control-p (remember-group view number))
-    (t (select-group view number))))
+    ((group view number)
+     (select-group view number)
+     (show-actors view (group view number)))))
 
 (defun forget-dead (view)
   "Deselect everything, that isn't alive any more, and remove it from the groups."
@@ -1680,6 +1747,14 @@ immediately. Farmers, that are already harvesting, only change the resource."
          (:unknown "Not found yet")
          (:empty "Nothing left")
          (:impossible "Nothing to harvest")))
+      ((eq name :gather)
+       (ecase (gather-problem tile kind)
+         ((nil) nil)
+         (:occupied (if (garbage-p (overlay tile))
+                        "There is garbage"
+                        "There is a building"))
+         (:empty (format nil "No ~(~A~) here" (kind-name kind)))
+         (:impossible "Not possible")))
       ((eq name :repair)
        (ecase (repair-problem (player view) tile)
          ((nil) nil)
@@ -1696,6 +1771,10 @@ immediately. Farmers, that are already harvesting, only change the resource."
       ((task-possible-p (world view) (player view) name (coords tile)) nil)
       ((eq name :search) "Already searched")
       (t "Nothing to harvest"))))
+
+(defun gather-text (resource)
+  "Return, how to call gathering RESOURCE by hand, f.e. \"Gather wood\"."
+  (format nil "Gather ~(~A~)" (kind-name resource)))
 
 (defun action-text (view action tile)
   "Return, what clicking TILE would do, f.e. \"Build sawmill\"."
@@ -1714,6 +1793,7 @@ immediately. Farmers, that are already harvesting, only change the resource."
                         (cost-text (kind-property +overlays+ :garbage
                                                   :clearing-cost)))))
       (:harvest (format nil "Harvest~@[ ~(~A~)~]" (and kind (kind-name kind))))
+      (:gather (gather-text kind))
       (:attack (if kind (kind-name kind) "Attack"))
       (:build
        ;; if it is possible, although there is a building, it is unfinished
@@ -1833,6 +1913,8 @@ ones do something."
       (:key-f
        (action-at-pointer view '(:build :farm)))
       (:key-h
+       (show-home view))
+      (:key-v
        (action-at-pointer view '(:harvest)))
       (:key-r
        (action-at-pointer view '(:repair)))
@@ -2211,6 +2293,10 @@ Each is a list of its end and its start. Actors on the same way share them."
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
      (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
+    (:gather
+     (0.18 (-0.45 0.65) (0.2 -0.55))
+     (0.3 (0.22 -0.42) (0.5 -0.22))
+     (0.16 (0.12 -0.6) (0.62 -0.5) (0.52 0.02) (0.12 -0.24)))
     (:stone
      (0.16 (-0.6 0.45) (-0.55 -0.05) (-0.2 -0.45) (0.25 -0.4) (0.6 0.05)
       (0.55 0.45) (-0.6 0.45))
@@ -2238,11 +2324,11 @@ Each is a list of its end and its start. Actors on the same way share them."
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
   "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel,
-anchor, an arrow into a boat and pitchfork, and
+anchor, an arrow into a boat, pitchfork and axe, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
-the alchemists. They are shown instead of the pitchfork, while harvesting them.
+the alchemists. They are shown instead of the pitchfork or the axe, while harvesting or gathering them.
 A line is a list of its thickness and its points. The symbol reaches from -1 to 1
 in both directions.")
 (defparameter +symbol-grounds+ '((:gold 255 203 0) (:stone 200 200 200))
@@ -2629,15 +2715,15 @@ A building to build is already shown palely."
                     +menu-font-size+ color))
 
 (defparameter +activities+
-  '((:search . "searching") (:build . "building") (:harvest . "harvesting")
+  '((:search . "searching") (:build . "building") (:harvest . "harvesting") (:gather . "gathering")
     (:repair . "repairing") (:clear . "clearing up")
     (:anchor . "anchoring") (:board . "boarding"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
-  "Return, what ACTOR is harvesting, f.e. \"harvesting stone\"."
+  "Return, what ACTOR is harvesting or gathering, f.e. \"harvesting stone\"."
   (format nil "~A~@[ ~(~A~)~]"
-          (cdr (assoc :harvest +activities+))
+          (cdr (assoc (first (task actor)) +activities+))
           (actor-product world actor)))
 
 (defun activity-text (world actor)
@@ -2646,7 +2732,7 @@ A building to build is already shown palely."
     ((eq (status actor) :fighting) "fighting")
     ((and (way actor) (target actor)) "attacking")
     ((way actor) "moving")
-    ((eq (first (task actor)) :harvest)
+    ((member (first (task actor)) '(:harvest :gather))
      (harvest-text world actor))
     ((task actor)
      (format nil "~A~[~:; ~:*~D s~]"
@@ -2859,7 +2945,7 @@ If there is a PROBLEM, it is shown as not possible."
 
 (defun active-action-p (view action)
   "Return true, if the target of ACTION is selected now, or if it is the resource,
-that is harvested in the selected building or by all selected farmers."
+that is harvested in the selected building, or harvested or gathered by all selected farmers."
   (destructuring-bind (name &optional kind) action
     (cond
       ((eq name :build-menu)
@@ -2867,9 +2953,11 @@ that is harvested in the selected building or by all selected farmers."
       ((eq name :produce)
        (getf (products-in-work (world view) (selected-building view)) kind))
       ((equal action (current-action view)))
-      ((and (eq name :harvest) kind)
-       (every (lambda (farmer) (eq (actor-product (world view) farmer) kind))
-              (able-actors view :harvest))))))
+      ((and (member name '(:harvest :gather)) kind)
+       (every (lambda (farmer)
+                (and (eq (first (task farmer)) name)
+                     (eq (actor-product (world view) farmer) kind)))
+              (able-actors view name))))))
 
 (defun product-text (view resource)
   "Return the text to choose RESOURCE in the selected building and as second value,
@@ -2919,8 +3007,11 @@ if there is a problem, f.e. \"Gold: not found yet\"."
     (raylib:draw-rectangle-lines x y width height :darkgray))
   (destructuring-bind (name &optional kind) action
     (ecase name
-      ((:search :harvest :repair :clear :build-menu)
+      ((:search :harvest :gather :repair :clear :build-menu)
        (raylib:draw-text (cond
+                           ;; the others beside it, like for harvesting
+                           ((and (eq name :gather) (eq kind (first (gatherable-kinds))))
+                            (gather-text kind))
                            ((eq name :search) "Search for gold")
                            ((eq name :repair) "Repair")
                            ((eq name :clear) "Clear up")

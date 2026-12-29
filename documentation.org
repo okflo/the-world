@@ -120,13 +120,14 @@ The keys for actions of the selected actors use the tile under the pointer.
 | M               | send the selected actors, like the right mouse button                        |
 | A               | attack                                                                       |
 | G               | search for gold                                                              |
-| H               | harvest                                                                      |
+| V               | harvest                                                                      |
 | R               | repair                                                                       |
 | X               | clear up garbage                                                             |
 | W, F, N, B      | build a sawmill, a farm, a mine, barracks                                    |
 | K, E, U         | ships: anchor, go on board, unload                                           |
 | Ctrl and 1 to 9 | remember the selected actors as a group                                      |
-| 1 to 9          | select this group                                                            |
+| 1 to 9          | select this group, and move the map there, unless all of them are in view    |
+| H               | home: center the map on the oldest building, or without any on an actor      |
 | C               | center the map on an own actor; with =:testing= on the next player each time |
 | Alt and 0 to 6  | only with =:testing=: change the tile clicked last                           |
 | T               | only with =:testing=: print the visible coords                               |
@@ -358,6 +359,7 @@ own. An order is a method of =perform-order=.
 | =(:search ids coords &optional corner)=    | search for gold on a tile or in an area              |
 | =(:build ids kind coords)=                 | build, or continue an unfinished building            |
 | =(:harvest ids coords &optional resource)= | harvest in a building                                |
+| =(:gather ids resource coords)=            | gather wood or stone by hand                         |
 | =(:repair ids coords)=                     | repair a building                                    |
 | =(:clear ids coords)=                      | clear up garbage                                     |
 | =(:train coords kind)=                     | train an actor in a building                         |
@@ -392,17 +394,18 @@ methods:
 - =task-possible-p= tells, if a player can have it done there,
 - =work-on-task= does a bit of the work and returns true, if it is finished.
 
-| Task       | Work                                                                   |
-|------------+------------------------------------------------------------------------|
-| =:search=  | find out, if there is gold; goes on to the next tile, if it is an area |
-| =:build=   | the first one, who arrives, pays; several are faster                   |
-| =:harvest= | move resources from the tile to the player, until nothing is left      |
-| =:repair=  | give a building its life back, paid bit by bit                         |
-| =:clear=   | remove garbage                                                         |
-| =:anchor=  | let the ship anchor                                                    |
-| =:board=   | get on board of a ship                                                 |
+| Task       | Work                                                                    |
+|------------+-------------------------------------------------------------------------|
+| =:search=  | find out, if there is gold; goes on to the next tile, if it is an area  |
+| =:build=   | the first one, who arrives, pays; several are faster                    |
+| =:harvest= | move resources from the tile to the player, until nothing is left       |
+| =:gather=  | the same by hand, where no building is; very slow, but it needs nothing |
+| =:repair=  | give a building its life back, paid bit by bit                          |
+| =:clear=   | remove garbage                                                          |
+| =:anchor=  | let the ship anchor                                                     |
+| =:board=   | get on board of a ship                                                  |
 
-After building, repairing or searching, a farmer goes on with the own building there and
+After building, repairing, searching or gathering, a farmer goes on with the own building there and
 begins to harvest (=next-task=).
 
 ** Buildings
@@ -484,7 +487,8 @@ nothing is planned ahead: what to do next always follows from the state of the w
 parts of it are functions called =think-of-...=:
 
 1. /Farmers/: repair, build the next missing building of =+computer-plan+=, clear up,
-   search for gold, and harvest, what is needed most.
+   search for gold, and harvest, what is needed most. If they can't pay for the next building,
+   and no own building is for what is missing, they gather it by hand (=missing-by-hand=).
 2. /Training/: up to =+computer-farmers+= farmers, then warriors, as long as there is
    enough grain.
 3. /Exploring/: the first warriors are scouts.
@@ -737,14 +741,14 @@ In =features.lisp=:
 
 In =the-world.lisp=:
 
-| Variable             | Default                             |   | Effect                                                            |
-|----------------------+-------------------------------------+---+-------------------------------------------------------------------|
-| =+start-actors+=     | =(:farmer :swordsman)=              | G | the actors, each player starts with, the first has to be a farmer |
-| =+start-needs+=      | =(:wood 400 :stone 400 :grain 400)= | G | resources, that have to be near the start                         |
-| =+start-distance+=   | =8=                                 | G | up to how many tiles away they count                              |
-| =+island-size+=      | =1000=                              | G | how many tiles an island needs to start there                     |
-| =+seconds-per-step+= | =0.05=                              |   | length of a step of time                                          |
-| =+max-steps+=        | =20=                                |   | most steps at once, more are skipped                              |
+| Variable             | Default                              |   | Effect                                                            |
+|----------------------+--------------------------------------+---+-------------------------------------------------------------------|
+| =+start-actors+=     | =(:farmer :swordsman)=               | G | the actors, each player starts with, the first has to be a farmer |
+| =+start-needs+=      | =(:wood 2000 :stone 400 :grain 400)= | G | resources, that have to be near the start                         |
+| =+start-distance+=   | =8=                                  | G | up to how many tiles away they count                              |
+| =+island-size+=      | =1000=                               | G | how many tiles an island needs to start there                     |
+| =+seconds-per-step+= | =0.05=                               |   | length of a step of time                                          |
+| =+max-steps+=        | =20=                                 |   | most steps at once, more are skipped                              |
 
 *** One game on several computers
 
@@ -843,14 +847,15 @@ In =exploring.lisp=:
 
 *** Buildings and work
 
-In =buildings.lisp= and =tasks.lisp=:
+In =buildings.lisp=, =tasks.lisp= and =economy.lisp=:
 
-| Variable        | Default |   | Effect                                                          |
-|-----------------+---------+---+-----------------------------------------------------------------|
-| =+queue-max+=   | =5=     |   | how many actors can wait for their training in a building       |
-| =+tasks+=       | /list/  |   | kinds of tasks, see [[*Properties of the kinds]]                    |
-| =+repair-rate+= | =10=    |   | life, a building gets back per second by each actor             |
-| =+repair-cost+= | =0.5=   |   | cost of a complete repair as a part of the cost of the building |
+| Variable        | Default               |   | Effect                                                          |
+|-----------------+-----------------------+---+-----------------------------------------------------------------|
+| =+queue-max+=   | =5=                   |   | how many actors can wait for their training in a building       |
+| =+tasks+=       | /list/                |   | kinds of tasks, see [[*Properties of the kinds]]                    |
+| =+repair-rate+= | =10=                  |   | life, a building gets back per second by each actor             |
+| =+repair-cost+= | =0.5=                 |   | cost of a complete repair as a part of the cost of the building |
+| =+gathering+=   | =(:wood 10 :stone 5)= |   | what a farmer gathers by hand per minute, and which resources   |
 
 *** Fighting
 

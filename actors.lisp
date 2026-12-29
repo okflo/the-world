@@ -24,7 +24,7 @@
                  :cost (:grain 40) :training-seconds 15 :eats 2)
     (:farmer     :weight 8 :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
                  :attacks (:pitchfork)
-                 :tasks (:search :build :harvest :repair :clear)
+                 :tasks (:search :build :harvest :gather :repair :clear)
                  :cost (:grain 50) :training-seconds 20)
     (:paper-ship :weight 5 :capacity 15 :tasks (:anchor)
                  :seconds-per-tile 2.0 :terrain (:sea)

@@ -75,13 +75,51 @@ more, the one of the building, see CURRENT-PRODUCT."
     nil))
 
 (defun actor-product (world actor)
-  "Return the resource, ACTOR is harvesting or going to harvest, or nil."
+  "Return the resource, ACTOR is harvesting or gathering or going to do so, or nil."
   (destructuring-bind (&optional name coords choice &rest rest) (task actor)
     (declare (ignore rest))
-    (when (eq name :harvest)
-      (first (harvest-rates (owner actor)
-                            (get-tile (playfield world) coords)
-                            choice)))))
+    (case name
+      (:harvest (first (harvest-rates (owner actor)
+                                      (get-tile (playfield world) coords)
+                                      choice)))
+      (:gather choice))))
+
+;;; :gather - collect a resource by hand, where there is no building. It is very slow, but
+;;; costs nothing, so nobody is stuck without the resources for a sawmill. Its argument is the
+;;; resource.
+
+(defparameter +gathering+ '(:wood 10 :stone 5)
+  "The resources, that can be gathered by hand, and how much of it each actor gets per minute.")
+
+(defun gatherable-kinds ()
+  "Return the kinds of resources, that can be gathered by hand."
+  (loop for (resource) on +gathering+ by #'cddr
+        collect resource))
+
+(defun gather-problem (tile resource)
+  "Return, why RESOURCE can't be gathered on TILE, or nil. It is one of :impossible, :occupied and
+:empty."
+  (cond
+    ((not (and tile (getf +gathering+ resource))) :impossible)
+    ((overlay tile) :occupied)
+    ((not (plusp (resource tile resource))) :empty)))
+
+(defmethod task-possible-p (world player (name (eql :gather)) coords
+                            &rest arguments)
+  (declare (ignore player))
+  (not (gather-problem (get-tile (playfield world) coords) (first arguments))))
+
+(defmethod work-on-task (world actor seconds (name (eql :gather)) coords
+                         &rest arguments)
+  (let* ((tile (get-tile (playfield world) coords))
+         (resource (first arguments))
+         (amount (min (per-minute (getf +gathering+ resource) seconds)
+                      (resource tile resource))))
+    (decf (resource tile resource) amount)
+    (incf (resource (owner actor) resource) amount)
+    (pushnew resource (harvested (owner actor)))
+    ;; it ends, when nothing is left
+    nil))
 
 (defun choose-product (world building resource)
   "Let everybody in BUILDING harvest RESOURCE, whatever they have chosen before."

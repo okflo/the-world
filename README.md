@@ -53,7 +53,8 @@ in what you need for them, and defence towers watch over it all.
 Choose your colour and your opponents, and press **Start**. Then:
 
 1. Click your **farmer** and build a **sawmill** in a forest and a **farm** on a meadow. Farmers
-   start harvesting there by themselves.
+   start harvesting there by themselves. If you have run out of wood or stone, they can also
+   gather some by hand, but this takes long.
 2. Click the farm and train more farmers.
 3. Build **barracks** and train your first warriors, before somebody else does.
 4. Send somebody to explore. Let a farmer search for **gold** in the hills and mountains, and
@@ -72,7 +73,8 @@ corner.
 | **Right click** | go there, attack, work, or go on board |
 | **Middle drag**, or **Space** | move the map |
 | **Wheel** | zoom |
-| **Ctrl** and **1** to **9** | remember a group, the number alone selects it again |
+| **Ctrl** and **1** to **9** | remember a group, the number alone selects and shows it again |
+| **H** | home, to your oldest building |
 | **C** | back to your people |
 | **Escape** | pause, and go on |
 

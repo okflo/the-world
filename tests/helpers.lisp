@@ -14,6 +14,10 @@
         unless (member resource +hidden-resources+)
           collect resource and collect amount))
 
+(defun average (kind resource)
+  "Return the average amount of RESOURCE of a tile of KIND."
+  (getf (kind-property +tiles+ kind :resources) resource))
+
 (defun draw-world (&rest rows)
   "Return a world with a map like ROWS (strings of +LETTERS+) and two players.
 There are no actors in it."

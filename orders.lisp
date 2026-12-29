@@ -67,6 +67,11 @@ COORDS: RESOURCE or, without it, what is chosen for the building."
         ((and tile (not (product-problem player tile resource)))
          (order-task world player ids :harvest coords resource))))))
 
+(defmethod perform-order (world player (name (eql :gather)) &rest arguments)
+  "(:gather ids resource coords) Let the own actors with IDS gather RESOURCE by hand at COORDS."
+  (destructuring-bind (ids resource coords) arguments
+    (order-task world player ids :gather coords resource)))
+
 (defmethod perform-order (world player (name (eql :repair)) &rest arguments)
   "(:repair ids coords) Let the own actors with IDS repair the building at COORDS."
   (destructuring-bind (ids coords) arguments

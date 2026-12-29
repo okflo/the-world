@@ -202,6 +202,60 @@ VALUE is a function of a tile, returning a positive number or nil."
                                  (getf cost resource 0))
                               amount))))))
 
+(defun short-resources (world player)
+  "Return the resources, of which PLAYER doesn't have enough for the next building, see WORTH-IT-P."
+  (let ((kind (loop for (kind) in (missing-buildings world player)
+                    unless (missing-needs world player kind)
+                      return kind)))
+    (when kind
+      (remove-if (lambda (resource)
+                   (>= (resource player resource)
+                       (+ (getf (kind-property +overlays+ kind :cost) resource 0)
+                          (if (eq kind :sawmill) 0 (getf +computer-savings+ resource 0)))))
+                 +resources+))))
+
+(defun missing-by-hand (world player)
+  "Return the resource, that PLAYER needs for the next building, but can only gather by hand, as no
+own building is for it. If there is none, return nil."
+  (find-if (lambda (resource)
+             (and (member resource (gatherable-kinds))
+                  (notany (lambda (building)
+                            (and (member resource (harvestable-kinds building))
+                                 (useful-p world building resource)))
+                          (player-buildings world player))))
+           (short-resources world player)))
+
+(defun gathering-p (farmer resource)
+  "Return true, if FARMER is gathering RESOURCE by hand or going to do so."
+  (and (eq (first (task farmer)) :gather)
+       (eq (third (task farmer)) resource)))
+
+(defun think-of-gathering (world computer farmers free)
+  "Return an order for one of the FREE farmers to gather by hand, what is missing for the next
+building, or nil."
+  (let* ((player (player computer))
+         (resource (missing-by-hand world player))
+         (number (count-if (lambda (farmer) (gathering-p farmer resource)) farmers)))
+    (when (and resource (< number +computer-workers+))
+      (let* ((short (short-resources world player))
+             (candidates
+               (remove-if-not
+                (lambda (farmer)
+                  (cond
+                    ((gathering-p farmer resource) nil)
+                    ((or (without-order-p farmer) (eq (first (task farmer)) :gather)) t)
+                    ;; only the first one leaves other work for it, but nothing as urgent
+                    ((zerop number)
+                     (null (intersection short (harvested-resources world farmer))))))
+                free))
+             (tile (when candidates
+                     (best-tile computer (lambda (tile)
+                                           (unless (gather-problem tile resource)
+                                             (resource tile resource)))))))
+        (when tile
+          (list :gather (list (id (closest-farmer candidates (coords tile))))
+                resource (coords tile)))))))
+
 (defun think-of-building (world computer farmers free)
   "Return an order for one of the FREE farmers to build something or nil."
   (let* ((player (player computer))
@@ -340,7 +394,8 @@ There has to be space for one more of FARMERS, otherwise return nil."
   "Return an order for one of the FREE farmers to harvest or nil.
 What is missing most and is harvested by the fewest farmers comes first. If all
 farmers are busy, one changes from something, there is plenty of."
-  (let ((player (player computer)))
+  (let* ((player (player computer))
+         (by-hand (missing-by-hand world player)))
     (labels ((ratio (resource)
                (/ (resource player resource) (wanted-stock resource actors)))
              (urgency (resource)
@@ -350,8 +405,11 @@ farmers are busy, one changes from something, there is plenty of."
                                           (harvested-resources world farmer)))
                                 farmers))))
              (spare-p (farmer)
-               (every (lambda (resource) (> (ratio resource) 1.5))
-                      (harvested-resources world farmer))))
+               ;; by hand is only better than nothing
+               (if (eq (first (task farmer)) :gather)
+                   (not (gathering-p farmer by-hand))
+                   (every (lambda (resource) (> (ratio resource) 1.5))
+                          (harvested-resources world farmer)))))
       (let* ((idle (find-if #'without-order-p free))
              (farmer (or idle (find-if #'spare-p free))))
         (when farmer
@@ -580,7 +638,8 @@ farmers, the next one follows, when it thinks again."
       (add (think-of-harbour world computer actors farmers free))
       (add (think-of-clearing world computer farmers free))
       (add (think-of-searching world computer farmers free))
-      (add (think-of-harvesting world computer actors farmers free)))
+      (add (think-of-harvesting world computer actors farmers free))
+      (add (think-of-gathering world computer farmers free)))
     (let* ((attack (think-of-attacking world computer actors))
            (busy (append (second attack) (reduce #'append orders :key #'second)))
            (exploring (think-of-exploring world computer actors farmers)))

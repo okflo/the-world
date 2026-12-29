@@ -66,7 +66,7 @@ Most of them can't cross mountains."
 (defparameter +start-actors+ '(:farmer :swordsman)
   "The actors, each player starts with. The first one has to be a farmer.")
 
-(defparameter +start-needs+ '(:wood 400 :stone 400 :grain 400)
+(defparameter +start-needs+ '(:wood 2000 :stone 400 :grain 400)
   "The resources, that have to be close to the place, where a player starts.")
 
 (defparameter +start-distance+ 8

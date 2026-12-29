@@ -49,7 +49,7 @@
                 #:known-p #:visible-p #:object-known-p #:watch #:visible-number
                 #:think-of-exploring #:scouts #:unknown-place #:warrior-steps
                 #:groups #:remember-group #:select-group #:group-numbers
-                #:handle-number #:group-pace #:move-together
+                #:handle-number #:show-actors #:best-center #:in-view-p #:home-building #:show-home #:group-pace #:move-together
                 #:move-mist #:mist #:shown-actors #:shown-building #:tile-owners
                 #:owner-text #:player-list-text #:show-next-player #:shown-player
                 #:+sight-distance+ #:sight #:explore #:explored-p
@@ -67,6 +67,7 @@
                 #:+repair-rate+ #:known-resource
                 #:searched-p #:searched #:area-coords #:searchable-coords
                 ;; economy
+                #:+gathering+ #:gatherable-kinds #:gather-problem #:think-of-gathering #:missing-by-hand
                 #:harvest-rates #:product #:actor-product #:products-in-work #:product-problem #:current-product #:workers #:paused-p #:exhausted-p
                 ;; attacks
                 #:+attacks+ #:+alert-distance+ #:+healing-rate+ #:+shot-rest+

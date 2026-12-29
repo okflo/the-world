@@ -118,7 +118,7 @@
     (order world player :move (list (id farmer)) '(0 0))
     (advance world 600)
     (is near 300 (resource tile :grain) "It stops growing")
-    (is = 20 (resource tile :wood) "Only grain grows")))
+    (is = (average :meadow :wood) (resource tile :wood) "Only grain grows")))
 
 (define-test exhausted
   :parent economy
@@ -217,3 +217,67 @@
       (is near 0 (resource tile :gold))
       (is eq :stone (actor-product world b))
       (is eq :working (status b)))))
+
+(define-test gathering
+  :parent economy
+  (let* ((world (draw-world "wmw~"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0)))
+         (elf (place-actor world player :elf '(0 0))))
+    (set-stock player :wood 0 :stone 0 :grain 100)
+    (flet ((gather (actor resource x)
+             (order world player :gather (list (id actor)) resource (list x 0))))
+      (false (gather elf :wood 0) "Only farmers do")
+      (false (gather farmer :stone 0) "There is only wood")
+      (false (gather farmer :grain 0) "It isn't possible by hand")
+      (false (gather farmer :wood 3) "There is only water")
+      (true (gather farmer :wood 0))
+      (advance world 60)
+      (true (near (getf +gathering+ :wood) (resource player :wood)))
+      (true (near (- (average :light-wood :wood) (getf +gathering+ :wood))
+                  (resource (tile-at world 0 0) :wood)))
+      (true (< (getf +gathering+ :wood) 60) "Much slower than in a sawmill")
+      (is string= "Farmer (gathering wood)" (actor-text world farmer))
+      ;; nothing left
+      (setf (resource (tile-at world 0 0) :wood) 1)
+      (advance world 20)
+      (is = 0 (resource (tile-at world 0 0) :wood))
+      (is eq :idle (status farmer))
+      (false (gather farmer :wood 0))
+      (true (gather farmer :stone 1))
+      (advance world 60)
+      (true (plusp (resource player :stone)))
+      ;; with a building there, they work in it
+      (is eq :gather (first (task farmer)))
+      (finished-building world player :mine 1 0)
+      (is eq :occupied (gather-problem (tile-at world 1 0) :stone))
+      (advance world 1)
+      (is eq :harvest (first (task farmer))))))
+
+(define-test gathering-is-enough
+  :parent economy
+  ;; without any resources, farmers still get a sawmill
+  (let* ((world (draw-world "wm"))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0))))
+    (set-stock player :grain 100)
+    (false (order world player :build (list (id farmer)) :sawmill '(0 0)))
+    (loop for (resource amount) on '(:wood 50 :stone 20) by #'cddr
+          for x from 0
+          do
+             (order world player :gather (list (id farmer)) resource (list x 0))
+             (loop repeat 100
+                   until (>= (resource player resource) amount)
+                   do
+                      (advance world 10)))
+    (true (order world player :build (list (id farmer)) :sawmill '(0 0)))))
+
+(define-test enough-in-the-land
+  :parent economy
+  ;; three farmers have work for a while, before a building is exhausted
+  (loop for (building kind resource) in '((:sawmill :light-wood :wood) (:mine :mountain :gold))
+        do
+           (true (>= (/ (average kind resource)
+                        (* 3 (getf (kind-property +overlays+ building :harvests) resource)))
+                     10)
+                 "~A of a ~A" resource building)))

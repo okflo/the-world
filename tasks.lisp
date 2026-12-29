@@ -6,6 +6,7 @@
   '((:search :seconds 10)
     (:build)
     (:harvest)
+    (:gather)
     (:repair)
     (:clear)
     (:anchor)
@@ -50,7 +51,7 @@ Return true, if it is finished."))
 (defun next-task (world actor name coords arguments)
   "Return the task to do for ACTOR after the task NAME at COORDS or nil.
 If it is searching in an area, it is the next tile there. Otherwise, after building,
-searching or repairing it goes on with the own building there: finish it or harvest in it."
+searching, repairing or gathering it goes on with the own building there: finish it or harvest in it."
   (or (when (and (eq name :search) arguments)
         (next-search world actor (first arguments)
                      ;; it may be, that the tile wasn't reachable
@@ -60,7 +61,7 @@ searching or repairing it goes on with the own building there: finish it or harv
 (defun task-in-building (world actor name coords)
   "Return the task for ACTOR, having done NAME, in the own building at COORDS or nil."
   (let ((building (overlay (get-tile (playfield world) coords))))
-    (when (and (member name '(:build :search :repair))
+    (when (and (member name '(:build :search :repair :gather))
                building
                (eq (owner building) (owner actor)))
       (cond
