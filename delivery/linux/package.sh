@@ -15,7 +15,7 @@ LD_LIBRARY_PATH=/delivery/lib SOURCES=/work/sources PROGRAM="/work/$name/the-wor
 cp /delivery/lib/* "$name/lib/"
 cp -r assets licenses "$name/"
 cp /delivery/licenses/* "$name/licenses/"
-cp README.txt icon.png "$name/"
+cp README.txt LICENSE.txt icon.png "$name/"
 
 tar czf "$name.tar.gz" "$name"
 

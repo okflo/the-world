@@ -16,4 +16,5 @@ prepare() { # directory
     cp "$here"/../assets/*.png "$1/assets/"
     rm -f "$1/assets/tilset-mono.png"
     cp "$here/build.lisp" "$here/README.txt" "$here/icon.png" "$1/"
+    cp "$here/../LICENSE" "$1/LICENSE.txt"
 }

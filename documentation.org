@@ -490,6 +490,13 @@ game.
 Animals (/sights/) are only decoration: where they are follows from the coords and the time
 alone, nothing of it is stored.
 
+* License
+
+The code and everything in =assets/= are under the zlib license, see =LICENSE=. Everybody may use,
+change and sell them, but must not claim to have written the original, and has to mark changed
+versions. The packages contain it as =LICENSE.txt=, and the licenses of the libraries in
+=licenses/=.
+
 * Delivering the game
 
 Players need neither SBCL nor any library. There is one program, containing SBCL, all Lisp

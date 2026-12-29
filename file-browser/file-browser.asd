@@ -3,6 +3,7 @@
 (asdf:defsystem
     :file-browser
   :version "0.1"
+  :license "zlib"
   :description "A simple file browser for raylib, to choose a file to save or load."
   :depends-on (:cl-raylib :cffi)
   :in-order-to ((asdf:test-op (asdf:test-op :file-browser/tests)))

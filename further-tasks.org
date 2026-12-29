@@ -238,9 +238,11 @@ machine or the computer of a friend.
 -> first try on windows 10, 2026-12-29: it had no opengl 3.3 and crashed,
   see the bug "memory fault at the start on windows".
 -> the new package works on windows 10, also shadows and fog.
-** SUGGESTED a license for the game
+** DONE a license for the game
+CLOSED: [2026-12-29 Tue]
 it has none yet. it is needed, before the game is published. which one
 is up to you.
+-> zlib, for the code and the assets.
 ** SUGGESTED deliver the game for macos
 sbcl can't build for other systems, and there is nothing like wine for
 macos, so it needs a mac, f.e. at github actions. macos also wants

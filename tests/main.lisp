@@ -59,3 +59,9 @@
     (fail (open-software-drawing directory) 'error "It is told, that it is missing"))
   (true (search "OpenGL 3.3" (princ-to-string (make-condition 'no-window)))
         "Players are told, what is missing"))
+
+(define-test license
+  :parent main
+  (true (probe-file (asdf:system-relative-pathname :the-world "LICENSE")))
+  (dolist (system '(:the-world :file-browser))
+    (is string= "zlib" (asdf:system-license (asdf:find-system system)))))

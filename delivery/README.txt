@@ -15,4 +15,5 @@ If the game stops with an error, it is written to this file:
 Linux:    ~/.local/share/the-world/the-world.log
 Windows:  %LOCALAPPDATA%\the-world\the-world.log
 
-The licenses of everything used by the game are in the directory "licenses".
+The game, its code and its images, is under the zlib license, see LICENSE.txt. The licenses
+of everything used by the game are in the directory "licenses".

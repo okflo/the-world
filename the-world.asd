@@ -6,6 +6,7 @@
 (asdf:defsystem
     :the-world
   :version "0.1"
+  :license "zlib"
   :depends-on (:cl-raylib :cffi :file-browser)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
   :components ((:file "packages")

@@ -73,7 +73,7 @@ SOURCES="Z:$work/sources" PROGRAM="Z:$work/$name/the-world.exe" \
     > "$work/build.log" 2>&1 \
     || { tail -40 "$work/build.log"; exit 1; }
 
-cp -r "$work/assets" "$work/licenses" "$work/README.txt" .
+cp -r "$work/assets" "$work/licenses" "$work/README.txt" "$work/LICENSE.txt" .
 mkdir software
 cp "$mesa/x64/opengl32.dll" "$mesa/x64/libgallium_wgl.dll" software/
 cp "$here/windows/mesa-license.txt" licenses/mesa.txt
