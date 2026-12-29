@@ -199,13 +199,15 @@ CLOSED: [2026-12-29 Tue]
 - include the licenses of raylib, cl-raylib, sbcl, libffi and the lisp
   libraries.
 - describe in documentation.org, how to make a release.
-** TODO test the packages on other distributions
+** DONE test the packages on other distributions
+CLOSED: [2026-12-29 Tue]
 - start them in containers with f.e. debian, ubuntu and fedora.
   -> done: debian 12 and 13, ubuntu 20.04 and 24.04, fedora, see
   delivery/test-linux.sh.
 - graphics can't be tested completely there, so also try it on a real
   desktop.
-  -> still to do, needs a real computer.
+  -> the appimage of 0.2 ran fine on a real linux desktop, in a network
+  game with windows 10.
 ** DONE file browser for windows
 CLOSED: [2026-12-29 Tue]
 - it has to handle paths with "\" and drives like "C:".
@@ -243,6 +245,23 @@ CLOSED: [2026-12-29 Tue]
 it has none yet. it is needed, before the game is published. which one
 is up to you.
 -> zlib, for the code and the assets.
+** SUGGESTED the windows game as one exe
+download one file, click it, play. the exe itself only needs dlls of
+windows; missing are raylib.dll, libffi-8.dll and the pictures in
+assets, about 5 mb together.
+- while building, read these files into the lisp image.
+- at the start, write them to an own directory for each version in
+  AppData, unless they are already there and intact, and load raylib
+  from there.
+- main risk: sbcl reopens its dlls very early at the start, so they have
+  to be written before. try this first in wine, then on windows 10.
+- the licenses have to come along, too: show them in "about", or write
+  them next to the other files.
+- without the directory "software" (77 mb, for computers without
+  opengl): keep the zip as second download for them.
+- the exe gets about 60 mb. windows may still warn about an unknown
+  program, only signing it helps.
+- describe it in documentation.org and on the release page.
 ** SUGGESTED deliver the game for macos
 sbcl can't build for other systems, and there is nothing like wine for
 macos, so it needs a mac, f.e. at github actions. macos also wants
