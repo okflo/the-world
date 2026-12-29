@@ -91,7 +91,7 @@
              (when (owner object)
                (push (cons (sight object) (coords object))
                      (gethash (owner object) all)))))
-      (loop for actor being the hash-values of (actors world)
+      (loop for actor in (all-actors world)
             do
                (add actor))
       (mapc #'add (buildings world)))
@@ -116,7 +116,7 @@
 
 (defun advance-exploring (world seconds)
   "Let everybody look around. After some of these SECONDS, find out, who sees what."
-  (loop for actor being the hash-values of (actors world)
+  (loop for actor in (all-actors world)
         do
            (look world actor))
   (dolist (building (buildings world))

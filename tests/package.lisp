@@ -10,6 +10,13 @@
   (:import-from :the-world
                 ;; features
                 #:+features+ #:feature-p
+                ;; network
+                #:open-party #:join-party #:start-party #:leave-party #:advance-party
+                #:attend #:participants #:problem #:notices #:guests #:connection
+                #:waiting-for #:text-to-data #:data-to-text #:plain-text-p
+                #:order-valid-p #:+shared-orders+ #:+rules+ #:rules-checksum
+                #:search-games #:stop-search #:found-games #:split-address
+                #:add-guest #:remove-guest #:human-p #:submit-pause #:paused-by
                 ;; session
                 #:session #:host-session #:guest-session #:submit-order
                 #:advance-session #:receive-message #:messages #:different-p
@@ -30,7 +37,7 @@
                 #:make-players #:color #:id #:hungry-p
                 #:+actors+ #:actor #:status #:location #:previous-location #:way
                 #:task #:task-seconds #:can-enter-p #:seconds-to-cross
-                #:get-actors #:place-actor #:standing-actors #:move-actor
+                #:get-actors #:all-actors #:remove-actor #:place-actor #:standing-actors #:move-actor
                 ;; world
                 #:world #:players #:actors #:buildings #:moving-actors
                 #:make-world #:step-world #:advance-world #:+seconds-per-step+

@@ -30,6 +30,7 @@ the new ones. Since 2, the source of chance is saved.")
 
 (defparameter +unsaved-slots+
   '((world playfield players actors  ; they have an own place in the file
+     actor-list                      ; the same again
      geography)                      ; computed again from the map
     (computer land warrior-steps))   ; the same, see EXPLORE-LAND
   "Class -> its slots, that are not saved as they are.")
@@ -232,8 +233,7 @@ VIEW is a plist with anything the GUI wants to remember, it may contain actors a
 buildings."
   (let ((references (make-hash-table :test 'eq))
         (field (field (playfield world)))
-        (actors (loop for actor being the hash-values of (actors world)
-                      collect actor))
+        (actors (all-actors world))
         (buildings nil)
         (lost 0)
         (waiting nil))
@@ -344,7 +344,7 @@ the screen, the third one the plist for the GUI."
                                              (list :player (getf slots :id)))))
         (dolist (slots actors)
           (let ((actor (find-object (list :actor (getf slots :id)))))
-            (setf (gethash (id actor) (actors world)) actor)
+            (enter-actor world actor)
             (push actor (get-actors world (coords actor)))))
         (dolist (slots buildings)
           (let ((building (find-object (cons :building (getf slots :coords)))))

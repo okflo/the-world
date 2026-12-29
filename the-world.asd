@@ -7,7 +7,7 @@
     :the-world
   :version "0.1"
   :license "zlib"
-  :depends-on (:cl-raylib :cffi :file-browser)
+  :depends-on (:cl-raylib :cffi :file-browser :usocket :bordeaux-threads :babel)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
   :components ((:file "packages")
                (:file "features" :depends-on ("packages"))
@@ -63,6 +63,10 @@
                (:file "saving"
                 :depends-on ("packages" "map" "players" "actors" "the-world" "attacks"
                              "geography" "computer"))
+               (:file "connection" :depends-on ("packages" "saving"))
+               (:file "network"
+                :depends-on ("packages" "features" "players" "actors" "computer"
+                             "computer-ships" "game" "session" "saving" "connection"))
                (:file "gui"
                 :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
@@ -104,6 +108,7 @@
                (:file "computer-ships")
                (:file "saving")
                (:file "session")
+               (:file "network")
                (:file "game-menu")
                (:file "main")
                (:file "documentation")

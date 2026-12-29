@@ -227,7 +227,7 @@ They are the second and third value. Nothing has happened yet."
     (advance world 1)
     (is = 2.5 (slowness orc))
     (is = 5 (seconds-to-cross orc (tile-at world 4 0)))
-    (remhash (id wizard) (actors world))
+    (remove-actor world wizard)
     (advance world 6)
     (is = 1 (slowness orc))))
 

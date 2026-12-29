@@ -3,7 +3,7 @@
 ;;; on the computer of the developer, where Quicklisp knows, where they are.
 
 (defvar *before* (asdf:already-loaded-systems))
-(ql:quickload '(:cl-raylib :cffi) :silent t)
+(ql:quickload '(:cl-raylib :cffi :usocket :bordeaux-threads) :silent t)
 (let ((*standard-output* (make-broadcast-stream)))
   (asdf:load-system :the-world))
 
@@ -22,12 +22,20 @@ the ones, that belong to SBCL."
    :test #'equal))
 
 (defun license-files (directory)
-  "Return the files with the license in DIRECTORY."
-  (remove-if-not (lambda (file)
-                   (some (lambda (word)
-                           (search word (file-namestring file) :test #'char-equal))
-                         '("licen" "copying" "copyright")))
-                 (uiop:directory-files directory)))
+  "Return the files with the license in DIRECTORY. If there is none, some libraries tell it in
+the README or in the definition of the system."
+  (flet ((files (words)
+           (remove-if-not (lambda (file)
+                            (some (lambda (word)
+                                    (search word (file-namestring file) :test #'char-equal))
+                                  words))
+                          (uiop:directory-files directory))))
+    (or (files '("licen" "copying" "copyright"))
+        (remove-if-not (lambda (file)
+                         (let ((text (uiop:read-file-string file)))
+                           (or (search "license" text :test #'char-equal)
+                               (search "public domain" text :test #'char-equal))))
+                       (files '("readme" ".asd"))))))
 
 (defun copy (from to)
   "Copy the file or directory FROM to TO."
@@ -47,8 +55,8 @@ the ones, that belong to SBCL."
           (files (license-files directory)))
       (format t "~&~A~:[   HAS NO FILE WITH A LICENSE~;~]~%" name files)
       (copy directory sources)
-      (dolist (file files)
-        (copy file (merge-pathnames (format nil "~A.txt" name) licenses)))))
+      (when files
+        (copy (first files) (merge-pathnames (format nil "~A.txt" name) licenses)))))
   ;; the game as it is now, but only what is needed
   (let ((game (merge-pathnames "the-world/" sources)))
     (ensure-directories-exist game)

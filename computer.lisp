@@ -64,7 +64,7 @@ number of steps to them from HOME.")
 
 (defun player-actors (world player)
   "Return all actors of PLAYER, but not the ones on board of ships."
-  (loop for actor being the hash-values of (actors world)
+  (loop for actor in (all-actors world)
         when (eq (owner actor) player)
           collect actor))
 
@@ -234,7 +234,7 @@ VALUE is a function of a tile, returning a positive number or nil."
   "Return an order for one of the FREE farmers to repair a building or nil.
 It waits, until there are no enemies around."
   (let* ((player (player computer))
-         (enemies (loop for actor being the hash-values of (actors world)
+         (enemies (loop for actor in (all-actors world)
                         when (and (enemy-p player actor)
                                   (object-known-p player actor))
                           collect (coords actor)))
@@ -515,8 +515,7 @@ It is enough to reach a tile beside them."
                           (loop for (dx dy) in (cons '(0 0) +directions+)
                                   thereis (gethash (list (+ x dx) (+ y dy))
                                                    (warrior-steps computer))))))
-                 (append (loop for actor being the hash-values of (actors world)
-                               collect actor)
+                 (append (all-actors world)
                          (buildings world))))
 
 (defun closest-object (objects coords)

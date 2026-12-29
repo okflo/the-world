@@ -51,7 +51,7 @@
              (loop for (kind x y) in actors
                    do
                       (place-actor world player kind (list x y))))
-    (loop for actor being the hash-values of (actors world)
+    (loop for actor in (all-actors world)
           when (and (eq (kind actor) :farmer) (eq (owner actor) own))
             do
                (order world own :harvest (list (id actor)) (coords actor)))

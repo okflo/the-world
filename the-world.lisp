@@ -6,6 +6,8 @@
    (players :initform nil :initarg :players :accessor players)
    (actors :initform (make-hash-table) :accessor actors
            :documentation "Id -> actor, all actors of the world.")
+   (actor-list :initform nil :accessor actor-list
+               :documentation "The same as a list, or nil, see ALL-ACTORS.")
    (buildings :initform nil :accessor buildings
               :documentation "All buildings of the players.")
    (computers :initform nil :accessor computers
@@ -96,8 +98,7 @@ Most of them can't cross mountains."
 
 (defun find-start-if (world kind good-p)
   "Return coords for FIND-START or nil. If GOOD-P, everything needed has to be near."
-  (let* ((others (loop for actor being the hash-values of (actors world)
-                       collect actor))
+  (let* ((others (all-actors world))
          (land (when others
                  (warrior-land world (coords (first others)))))
          (best nil)
@@ -132,9 +133,9 @@ Most of them can't cross mountains."
 (defun find-island-start (world kind)
   "Return coords for FIND-START on a large land, where nobody else is, or nil.
 Ships have to be able to land there."
-  (let ((taken (loop for actor being the hash-values of (actors world)
+  (let ((taken (loop for actor in (all-actors world)
                      collect (land-at world (coords actor))))
-        (others (loop for actor being the hash-values of (actors world)
+        (others (loop for actor in (all-actors world)
                       collect (coords actor)))
         (best nil)
         (best-score nil))

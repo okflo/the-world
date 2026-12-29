@@ -112,7 +112,7 @@
            (moving-actors world) (remove object (moving-actors world)))
      (setf (get-actors world (coords object))
            (remove object (get-actors world (coords object))))
-     (remhash (id object) (actors world)))
+     (remove-actor world object))
     (building
      (setf (queue object) nil
            (buildings world) (remove object (buildings world))
@@ -121,7 +121,7 @@
 (defun defeated-p (world player)
   "Return true, if PLAYER has neither actors nor buildings left."
   (and (notany (lambda (building) (eq (owner building) player)) (buildings world))
-       (loop for actor being the hash-values of (actors world)
+       (loop for actor in (all-actors world)
              never (eq (owner actor) player))))
 
 ;;; Targets
@@ -234,8 +234,7 @@ Actors are more important than buildings."
                             best-distance its-distance)
                  finally
                     (return best))))
-    (or (closest (loop for other being the hash-values of (actors world)
-                       collect other))
+    (or (closest (all-actors world))
         (closest (buildings world)))))
 
 ;;; Hitting
@@ -306,8 +305,7 @@ Actors are more important than buildings."
                   (and (possible-target-p (owner attacker) object attack)
                        (< (distance (position-of object) (to shot))
                           (+ radius 0.5))))
-                (append (loop for actor being the hash-values of (actors world)
-                              collect actor)
+                (append (all-actors world)
                         (buildings world))))))))
 
 (defun land-shot (world shot)
@@ -376,8 +374,7 @@ Actors are more important than buildings."
                       (and (enemy-p (owner building) actor)
                            (attack-reaches-p attack (coords building)
                                              (coords actor))))
-                    (loop for actor being the hash-values of (actors world)
-                          collect actor)
+                    (all-actors world)
                     (coords building))))
         (when enemy
           (destructuring-bind (x y) (coords building)
@@ -456,7 +453,7 @@ Return the coords, if it needs a new way to it, or nil."
     (dolist (attack (attacks actor))
       (when (and (healing-p attack) (recharged-p actor attack))
         (let ((patient
-                (loop for other being the hash-values of (actors world)
+                (loop for other in (all-actors world)
                       when (and (eq (owner other) (owner actor))
                                 (< (life other) (* +spell-need+ (max-life other)))
                                 (attack-reaches-p attack (coords actor)
@@ -523,8 +520,7 @@ The same kind on the same tile shares a way. As this takes time, there are only
   (advance-shots world seconds)
   (advance-defences world seconds)
   (let ((chasing nil))
-    (dolist (actor (loop for actor being the hash-values of (actors world)
-                         collect actor))
+    (dolist (actor (all-actors world))
       ;; it may have died meanwhile
       (when (alive-p actor)
         (count-down actor seconds)

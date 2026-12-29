@@ -119,5 +119,5 @@
     (setf (faction (anna world)) :own
           (faction (bert world)) :own)
     (is string= "Bert (ally)" (player-list-text view (bert world)))
-    (remhash (id orc) (actors world))
+    (remove-actor world orc)
     (is string= "Bert (defeated)" (player-list-text view (bert world)))))

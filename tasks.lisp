@@ -90,7 +90,7 @@ searching or repairing it goes on with the own building there: finish it or harv
 
 (defun advance-tasks (world seconds)
   "Let all actors, that have arrived, work on their tasks for SECONDS."
-  (loop for actor being the hash-values of (actors world)
+  (loop for actor in (all-actors world)
         ;; who is attacked, has to defend itself first
         when (and (task actor) (not (way actor)) (not (target actor)))
           do
@@ -136,7 +136,7 @@ searching or repairing it goes on with the own building there: finish it or harv
   "Return the task for ACTOR to search the closest tile left in AREA or nil.
 Tiles, where another one of the same player is going to search, don't count."
   (let ((taken (append left-out
-                       (loop for other being the hash-values of (actors world)
+                       (loop for other in (all-actors world)
                              when (and (not (eq other actor))
                                        (eq (owner other) (owner actor))
                                        (eq (first (task other)) :search))

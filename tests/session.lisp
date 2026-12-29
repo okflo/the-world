@@ -91,6 +91,19 @@
           (true (same-copy-p world (world guest)))
           (false (different-p guest)))))))
 
+;; The sequence in a hash-table depends on what was removed before, so a copy may have another
+(define-test sequence-of-actors
+  :parent session
+  (let* ((world (draw-world "........")))
+    (dotimes (x 6)
+      (place-actor world (anna world) :farmer (list x 0)))
+    (dolist (id '(2 5))
+      (the-world::remove-dead world (find-actor world id)))
+    (let ((copy (copied-world world)))
+      (dolist (world (list world copy))
+        (place-actor world (anna world) :elf '(6 0))
+        (is equal '(1 3 4 6 7) (mapcar #'id (all-actors world)))))))
+
 (define-test order-of-a-guest
   :parent session
   (let* ((sent nil)

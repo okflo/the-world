@@ -33,8 +33,7 @@
 (define-test start
   :parent world
   (let* ((world (make-world '("Anna" "Bert" "Cleo") 2))
-         (actors (loop for actor being the hash-values of (actors world)
-                       collect actor)))
+         (actors (all-actors world)))
     (is equal '(:farmer :swordsman :farmer :swordsman :farmer :swordsman)
         (mapcar #'kind actors))
     (is = 3 (length (remove-duplicates (mapcar #'owner actors))))

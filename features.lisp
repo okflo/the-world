@@ -1,5 +1,9 @@
 (in-package :the-world)
 
+(defparameter +version+
+  (asdf:component-version (asdf:find-system :the-world))
+  "The version of the game, it is defined in the-world.asd.")
+
 ;;; Features, that can be switched on and off, also while the game is running:
 ;;; (setf (feature-p :fog-of-war) nil)
 

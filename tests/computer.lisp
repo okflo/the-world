@@ -138,7 +138,7 @@ Wood and gold are enough for a long game."
          (player (bert world))
          (farmer (place-actor world player :farmer '(0 0)))
          (computer (add-computer world player)))
-    (remhash (id farmer) (actors world))
+    (remove-actor world farmer)
     (is equal '() (think world computer))))
 
 (define-test on-a-generated-map

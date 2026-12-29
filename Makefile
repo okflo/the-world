@@ -40,7 +40,7 @@ LISP = $(SBCL) --noinform --non-interactive
 export CL_SOURCE_REGISTRY = $(CURDIR):$(CURDIR)/file-browser:
 
 # The libraries of the game and of the tests.
-LOAD = --eval "(ql:quickload '(:cl-raylib :cffi :parachute) :silent t)"
+LOAD = --eval "(ql:quickload '(:cl-raylib :cffi :usocket :bordeaux-threads :parachute) :silent t)"
 
 # None of the targets is a file. So they are always done, also if there is one of this name.
 .PHONY: help build check test run repl docs todo screenshots appimage window windows test-appimage \

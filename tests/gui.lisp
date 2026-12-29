@@ -74,7 +74,7 @@ She has already explored everything."
     (is equal '() (selected-actors view) "Outside of the map")
     (let ((+features+ (list :testing nil :fog-of-war nil)))
       (click-tile view (tile-at world 0 0) nil)
-      (remhash (id foreign) (actors world))
+      (remove-actor world foreign)
       (setf (get-actors world '(2 0)) nil)
       (click-tile view (tile-at world 2 0) nil)
       (is equal '() (selected-actors view) "An empty tile deselects everything")
@@ -497,7 +497,7 @@ She has already explored everything."
       (is eq orc (target swordsman))
       (is string= "Swordsman (attacking)"
           (progn (advance world 0.1) (actor-text world swordsman)))
-      (remhash (id orc) (actors world))
+      (remove-actor world orc)
       (setf (get-actors world '(8 0)) (list farmer))
       (is eq farmer (attack-target view tile))
       (setf (get-actors world '(8 0)) nil)
@@ -558,10 +558,10 @@ She has already explored everything."
   (multiple-value-bind (world orc farmer) (duel ".." :orc 0 :farmer 1)
     (let ((view (make-view world)))
       (is eq nil (result-text view))
-      (remhash (id farmer) (actors world))
+      (remove-actor world farmer)
       (is string= "You have won" (result-text view))
       (place-actor world (bert world) :farmer '(1 0))
-      (remhash (id orc) (actors world))
+      (remove-actor world orc)
       (is string= "You have lost" (result-text view)))))
 
 (define-test search-area-by-dragging

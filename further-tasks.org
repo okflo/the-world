@@ -297,7 +297,8 @@ CLOSED: [2026-12-29 Tue]
 -> identical: 6 games with 6 computer players each, 5 to 25 minutes, and
   one game on 5 linux systems and windows (wine). "make test-packages"
   compares it from now on.
-** TODO network 4: messages and connections
+** DONE network 4: messages and connections
+CLOSED: [2026-12-29 Tue]
 - messages are plain data. read them strictly: no *read-eval*, no new
   symbols, a limit for the size.
 - tcp with usocket, without blocking the window. try first, if this works
@@ -311,6 +312,11 @@ CLOSED: [2026-12-29 Tue]
 - the host waits for guests, who are too far behind.
 - test it with two programs on one computer.
 - add usocket and its license to the packages.
+-> see connection.lisp and network.lisp. a linux and a windows program
+  (wine) played together, each of them once as the host.
+-> already done for the next steps, but not to be seen in the window yet:
+  the lobby, searching games, pausing, returning after leaving, and
+  hosting a saved game. the world isn't compressed (2 MB).
 ** TODO network 5: host and join at the start screen
 - "host game": a lobby, everybody who joins appears there. the host
   chooses the computer players, factions and islands, and starts.

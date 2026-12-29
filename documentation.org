@@ -146,6 +146,8 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =computer.lisp=       | computer players                                              |
 | =computer-ships.lisp= | how they cross the sea                                        |
 | =game.lisp=           | who takes part in a game                                      |
+| =connection.lisp=     | sends and receives messages via TCP                           |
+| =network.lisp=        | host and guests, lobby, returning, searching for games        |
 | =session.lisp=        | one game on several computers, but without the network itself |
 | =saving.lisp=         | saving and loading the state of a game                        |
 | =gui.lisp=            | camera, input, menus and drawing                              |
@@ -237,24 +239,60 @@ same game. This only works, if two rules are followed:
 
 ** One game on several computers
 
-/This is in progress: there is no network yet, see further-tasks.org./
+/This is in progress: it can't be started in the window yet, see further-tasks.org./
 
 Each computer has a copy of the whole world, only what matters is sent. The host has the
 original: orders are performed there at once, and only its clock counts. It sends a stream of
 messages, the guests do the same in the same sequence (=session.lisp=):
 
-| Message               | Meaning                                     |
-|-----------------------+---------------------------------------------|
-| =(:order id order)=   | the player with this id has given the order |
-| =(:step number)=      | time goes on until this step                |
-| =(:check number sum)= | the checksum of the world after this step   |
+| Message               | Meaning                                           |
+|-----------------------+---------------------------------------------------|
+| =(:order id order)=   | the player with this id has given the order       |
+| =(:step number)=      | time goes on until this step                      |
+| =(:computer id on-p)= | a computer plays for this player, or no longer    |
+| =(:pause id)=         | this player has stopped the time, nil: it goes on |
+| =(:check number sum)= | the checksum of the world after this step         |
 
 Guests send =(:order order)= to the host. They are =+guest-delay+= behind it, so that they move
 smoothly, even if the messages arrive irregularly. With a checksum each =+check-seconds+=, a
 guest notices, if its copy isn't the same any more (=different-p=).
 
 So nothing in the model may depend on the computer: no clock, no =random=, nothing the GUI does,
-and not the sequence of the actors in the hash-table, if it makes a difference.
+and not the sequence of the actors in the hash-table: use =all-actors=. It isn't the same in a
+copy, after somebody has died.
+
+Orders of others are only performed, if they look as described in =+shared-orders+=. A new order
+has to be added there, a new variable of the model to =+rules+=, tests remind of both.
+
+** The network
+
+The files are =connection.lisp= (messages via TCP) and =network.lisp= (who says what). The
+libraries are =usocket= and =bordeaux-threads=.
+
+#+begin_src lisp
+(defvar *host* (open-party (default-participants 2)))   ; on one computer
+(defvar *visit* (join-party "10.0.0.5" "Eva"))          ; on another one
+(advance-party *host* 0.02)                             ; both, again and again
+(start-party *host*)
+#+end_src
+
+- Two threads for each connection send and receive, everything else is done by =advance-party=
+  or =attend=, that never wait. So the window never stands still because of the network.
+- A message is plain data as text with its length before it. Before it is read, =plain-text-p=
+  makes sure, that there is nothing but lists, numbers, strings and known keywords. Whoever
+  sends nonsense is thrown out.
+- Somebody can only join with the same version and the same rules (=rules-checksum=).
+- The host waits for a guest, who is more than =+host-patience+= behind, but only for
+  =+guest-timeout+=.
+- Whoever leaves or is lost is replaced by a computer, and can return with the same name.
+- If a copy is different, this is written to the log, and the host sends its world again.
+- =search-games= finds hosts in the local network: it calls via UDP to everybody, and they answer.
+- The world is sent as a saved game. It can also be saved by everybody, and continued by
+  =host-world=.
+- Nothing is encrypted, and guests have the whole world, also what is in the fog.
+- On Windows, connecting doesn't respect a timeout, so =connect= has its own.
+- The number of a closed socket may belong to another connection at once. That is why only
+  =forget-socket= closes it.
 
 ** Resources
 
@@ -651,11 +689,30 @@ In =the-world.lisp=:
 
 In =session.lisp=:
 
-| Variable           | Default |   | Effect                                         |
-|--------------------+---------+---+------------------------------------------------|
-| =+guest-delay+=    | =0.1=   |   | how many seconds guests are behind the host    |
-| =+guest-patience+= | =1.0=   |   | if it is more than that, they catch up at once |
-| =+check-seconds+=  | =2=     |   | how often checksums are compared               |
+| Variable           | Default |   | Effect                                                |
+|--------------------+---------+---+-------------------------------------------------------|
+| =+guest-delay+=    | =0.1=   |   | how many seconds guests are behind the host           |
+| =+guest-patience+= | =1.0=   |   | if it is more than that, they catch up at once        |
+| =+shared-orders+=  | list    |   | the orders, that others may give, and their arguments |
+| =+check-seconds+=  | =2=     |   | how often checksums are compared                      |
+
+*** The network
+
+In =connection.lisp= and =network.lisp=:
+
+| Variable               | Default    |   | Effect                                                   |
+|------------------------+------------+---+----------------------------------------------------------|
+| =+port+=               | =47110=    |   | port for TCP and UDP                                     |
+| =+connect-seconds+=    | =8=        |   | how long it is tried to reach the host                   |
+| =+message-limit+=      | =20000=    |   | most bytes of a message of a guest                       |
+| =+host-message-limit+= | =30000000= |   | most bytes of a message of the host                      |
+| =+waiting-limit+=      | =2000=     |   | most messages, that may wait to be read                  |
+| =+host-patience+=      | =3=        |   | the host waits, if a guest is more seconds behind        |
+| =+guest-timeout+=      | =30=       |   | after this time, a computer plays for the guest          |
+| =+silence-seconds+=    | =15=       |   | without any message for so long, the connection is lost  |
+| =+notice-seconds+=     | =8=        |   | how long notices are shown                               |
+| =+search-seconds+=     | =1.5=      |   | how often hosts are searched                             |
+| =+rules+=              | list       |   | all variables, that have to be the same on all computers |
 
 *** Participants
 
@@ -966,6 +1023,7 @@ something.
 | =+tile-height+=                     | its height                                                          |
 | =+unknown-tile+=                    | what =get-tile= returns outside of the map                          |
 | =+root+=                            | directory of the delivered game, nil in the REPL                    |
+| =+log-name+=                        | file for errors in the directory for data of the user               |
 | =+version+=                         | version of the game, from =the-world.asd=                           |
 | =file-browser::+windows-p+=         | true, if paths are the ones of Windows                              |
 | =+save-version+=                    | version of the format of saved games                                |

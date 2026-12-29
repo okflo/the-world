@@ -99,7 +99,7 @@ on the table of all actors: there, new ones take the places of those, who have g
          (mill (finished-building world (bert world) :farm 2 0)))
     (setf (target elf) orc
           (the-world::next-target elf) mill)
-    (remhash (id orc) (actors world))
+    (remove-actor world orc)
     (setf (the-world::get-actors world '(3 0)) nil
           (life orc) 0
           (buildings world) nil

@@ -80,14 +80,10 @@ The choices are (:number number), (:color index color), (:faction index), (:name
       (:islands (switch-islands participants))
       ((:name :start :load :leave) participants))))
 
-(defparameter +name-length+ 12
-  "The highest number of letters for the name of the player.")
-
 (defun type-letter (name code)
   "Return NAME with the letter with CODE at the end, if it is possible."
   (if (and (< (length name) +name-length+)
-           ;; the ones, the font contains
-           (or (<= 32 code 126) (<= 161 code 255)))
+           (letter-possible-p (code-char code)))
       (format nil "~A~C" name (code-char code))
       name))
 

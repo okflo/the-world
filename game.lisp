@@ -4,7 +4,8 @@
 ;;; participants are plain data, a list of plists like
 ;;; (:name "Computer 1" :color (210 40 40) :faction :other :computer t).
 ;;; The first one is the player in front of the screen. How to choose them is shown
-;;; in start-screen.lisp. If the first one has :ISLANDS t, everybody starts on another
+;;; in start-screen.lisp. In a network game, the other humans have a :GUEST, the number of
+;;; their connection. They come before the computer players. If the first one has :ISLANDS t, everybody starts on another
 ;;; island.
 
 (defparameter +factions+ '(:own :other)
@@ -14,9 +15,14 @@ in the same faction is allied, see ALLIED-P.")
 (defparameter +default-computers+ 1
   "The number of computer players, that is offered first.")
 
-(defun max-computers ()
-  "Return the highest number of computer players: everybody needs an own color."
-  (1- (length +player-colors+)))
+(defun humans (participants)
+  "Return the ones of PARTICIPANTS, who aren't computers."
+  (remove-if (lambda (participant) (getf participant :computer)) participants))
+
+(defun max-computers (&optional (humans 1))
+  "Return the highest number of computer players beside HUMANS: everybody needs an own
+color."
+  (- (length +player-colors+) humans))
 
 (defun free-color (participants)
   "Return the first color, that none of PARTICIPANTS has."
@@ -27,10 +33,12 @@ in the same faction is allied, see ALLIED-P.")
                +player-colors+))
 
 (defun change-number (participants number)
-  "Return PARTICIPANTS with NUMBER computer players. The first ones stay as they are."
-  (let* ((number (clamp number 1 (max-computers)))
-         (result (subseq participants 0 (min (length participants) (1+ number)))))
-    (loop for index from (length result) to number
+  "Return PARTICIPANTS with NUMBER computer players. The first ones stay as they are.
+Without guests, at least one is needed."
+  (let* ((humans (length (humans participants)))
+         (number (clamp number (if (> humans 1) 0 1) (max-computers humans)))
+         (result (subseq participants 0 (min (length participants) (+ humans number)))))
+    (loop for index from (1+ (- (length result) humans)) to number
           do
              (setf result
                    (append result
@@ -69,14 +77,53 @@ If somebody else has it already, they swap their colors."
     (change-participant participants index :color color)))
 
 (defun switch-faction (participants index)
-  "Return PARTICIPANTS, in which the computer player at INDEX is in the next faction."
+  "Return PARTICIPANTS, in which the computer player or guest at INDEX is in the next faction."
   (let* ((participant (nth index participants))
          (faction (getf participant :faction)))
-    (if (getf participant :computer)
+    (if (or (getf participant :computer) (getf participant :guest))
         (change-participant participants index :faction
                             (or (second (member faction +factions+))
                                 (first +factions+)))
         participants)))
+
+(defun unique-name (participants name)
+  "Return NAME, or one like it, that none of PARTICIPANTS has."
+  (loop for candidate = name then (format nil "~A ~D" name number)
+        for number from 2
+        while (find candidate participants :test #'string-equal
+                                           :key (lambda (participant)
+                                                  (getf participant :name)))
+        finally
+           (return candidate)))
+
+(defun add-guest (participants number name)
+  "Return PARTICIPANTS with the guest NUMBER, a human with NAME at another computer, or nil,
+if there is no place. If necessary, a computer player leaves."
+  (let ((humans (humans participants)))
+    (when (plusp (max-computers (length humans)))
+      (let* ((computers (nthcdr (length humans) participants))
+             (computers (if (>= (length participants) (length +player-colors+))
+                            (butlast computers)
+                            computers))
+             (others (append humans computers)))
+        (append humans
+                (list (list :name (unique-name others name)
+                            :color (free-color others)
+                            :faction :other
+                            :guest number))
+                computers)))))
+
+(defun guest-index (participants number)
+  "Return the index of the guest NUMBER in PARTICIPANTS or nil."
+  (position number participants
+            :key (lambda (participant) (getf participant :guest))))
+
+(defun remove-guest (participants number)
+  "Return PARTICIPANTS without the guest NUMBER."
+  (let ((rest (remove number participants
+                      :key (lambda (participant) (getf participant :guest)))))
+    ;; somebody has to be there to play against
+    (change-number rest (- (length rest) (length (humans rest))))))
 
 (defun islands-p (participants)
   "Return true, if everybody should start on another island."
@@ -93,6 +140,24 @@ the other way round."
           (not (eq (getf participant :faction)
                    (getf (first participants) :faction))))
         participants))
+
+(defparameter +name-length+ 12
+  "The highest number of letters for the name of the player.")
+
+(defun letter-possible-p (letter)
+  "Return true, if names may contain LETTER: the font has to know it."
+  (let ((code (char-code letter)))
+    (or (<= 32 code 126) (<= 161 code 255))))
+
+(defun let-computers-play (world player &optional ids)
+  "Let computers play for all humans in WORLD, except PLAYER and the ones with IDS."
+  (dolist (other (players world))
+    (when (and (human-p other)
+               (not (eq other player))
+               (not (member (id other) ids))
+               (not (find other (computers world) :key #'player)))
+      (add-computer world other)))
+  world)
 
 (defun start-game (participants &optional (seed (random-seed)))
   "Return a new world for PARTICIPANTS, the computer players are ready to think.

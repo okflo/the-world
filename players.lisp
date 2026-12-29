@@ -9,6 +9,9 @@
    (name :initarg :name :accessor name)
    (color :initarg :color :accessor color
           :documentation "List of red, green and blue from 0 to 255.")
+   (human-p :initform nil :initarg :human-p :accessor human-p
+            :documentation "True, if it is somebody in a network game, who can return, after
+a computer has taken over.")
    (faction :initform nil :initarg :faction :accessor faction
             :documentation "Name of the faction. Players with the same one are allied,
 without one, a player is on its own.")

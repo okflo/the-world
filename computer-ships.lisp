@@ -37,8 +37,7 @@
                         (let ((its-land (land-at world (coords object))))
                           (and its-land
                                (or (null land) (eql its-land land))))))
-                 (append (loop for actor being the hash-values of (actors world)
-                               collect actor)
+                 (append (all-actors world)
                          (buildings world))))
 
 (defun explored-part (world player land)

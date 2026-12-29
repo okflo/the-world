@@ -186,6 +186,25 @@ to fight or get another order."
   (setf (aref (arena (playfield world)) (first coords) (second coords))
         actors))
 
+(defun all-actors (world)
+  "Return a list of all actors of WORLD, in the order of their ids. Don't change it.
+The sequence in the table isn't the same in a copy of the world, so don't rely on it."
+  (or (actor-list world)
+      (setf (actor-list world)
+            (sort (loop for actor being the hash-values of (actors world)
+                        collect actor)
+                  #'< :key #'id))))
+
+(defun enter-actor (world actor)
+  "Let ACTOR be one of the actors of WORLD. Its tile has to be told separately."
+  (setf (actor-list world) nil
+        (gethash (id actor) (actors world)) actor))
+
+(defun remove-actor (world actor)
+  "Let ACTOR be no actor of WORLD any more. Its tile has to be told separately."
+  (setf (actor-list world) nil)
+  (remhash (id actor) (actors world)))
+
 (defun find-actor (world id)
   "Return the actor with ID or nil."
   (gethash id (actors world)))
@@ -197,7 +216,7 @@ to fight or get another order."
                                      :kind kind
                                      :coords coords
                                      :location (mapcar #'float coords))))
-    (setf (gethash (id actor) (actors world)) actor)
+    (enter-actor world actor)
     (push actor (get-actors world coords))
     actor))
 

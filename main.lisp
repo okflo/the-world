@@ -9,10 +9,6 @@
 ;;;   lib/          raylib and libffi, for Windows they are beside the program
 ;;;   software/     only for Windows: OpenGL without a graphics card, see below
 
-(defparameter +version+
-  (asdf:component-version (asdf:find-system :the-world))
-  "The version of the game, it is defined in the-world.asd.")
-
 (defparameter +log-size+ 200000
   "If the file with the errors has more bytes, a new one is started.")
 
@@ -107,9 +103,12 @@ With SOFTWARE-P, the processor draws instead of the graphics card."
 
 ;;; Errors
 
+(defparameter +log-name+ "the-world/the-world.log"
+  "The file for errors in the directory for data of the user.")
+
 (defun log-file ()
   "Return the file for errors, it is in the directory for data of the user."
-  (uiop:xdg-data-home "the-world/the-world.log"))
+  (uiop:xdg-data-home +log-name+))
 
 (defun log-error (condition file)
   "Add CONDITION and where it happened to FILE. Return the file."
@@ -129,6 +128,12 @@ With SOFTWARE-P, the processor draws instead of the graphics card."
       (sb-debug:print-backtrace :stream out :count 60)
       (format out "~2%")))
   file)
+
+(defun log-text (text)
+  "Add TEXT to the log, something unusual, that isn't the end of the game."
+  (ignore-errors
+   (log-error (make-condition 'simple-warning :format-control "~A" :format-arguments (list text))
+              (log-file))))
 
 (defun show-error (text)
   "Tell the player TEXT. Programs with a window have no other place for it on Windows."

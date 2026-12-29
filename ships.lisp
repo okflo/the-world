@@ -81,7 +81,7 @@ It is :impossible, if it is no water, or :coast, if it isn't beside suitable lan
                                                   (get-actors world (coords actor)))
         (carrier actor) ship
         (passengers ship) (append (passengers ship) (list actor)))
-  (remhash (id actor) (actors world)))
+  (remove-actor world actor))
 
 (defun find-landing-place (world actor ship)
   "Return the closest coords, where ACTOR can get on board of SHIP, or nil."
@@ -149,8 +149,8 @@ It is :impossible, if it is no water, or :coast, if it isn't beside suitable lan
               (coords actor) place
               (location actor) location
               (previous-location actor) location
-              (seen-from actor) nil
-              (gethash (id actor) (actors world)) actor))
+              (seen-from actor) nil))
+      (enter-actor world actor)
       (push actor (get-actors world place))
       t)))
 

@@ -86,7 +86,7 @@ more, the one of the building, see CURRENT-PRODUCT."
 (defun choose-product (world building resource)
   "Let everybody in BUILDING harvest RESOURCE, whatever they have chosen before."
   (setf (product building) resource)
-  (loop for actor being the hash-values of (actors world)
+  (loop for actor in (all-actors world)
         when (and (eq (owner actor) (owner building))
                   (eq (first (task actor)) :harvest)
                   (equal (second (task actor)) (coords building)))
@@ -181,7 +181,7 @@ Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet
 (defun feed-actors (world seconds)
   "Let the actors of all players eat grain of their stock for SECONDS."
   (loop for player in (players world)
-        for need = (loop for actor being the hash-values of (actors world)
+        for need = (loop for actor in (all-actors world)
                          when (eq (owner actor) player)
                            sum (per-minute (reduce #'+ (passengers actor)
                                                    :key #'appetite

@@ -604,7 +604,7 @@ Moving actors may reach into the window from the tiles around."
 
 (defun minimap-dots (view)
   "Return the positions on the minimap for all actors of the player."
-  (loop for actor being the hash-values of (actors (world view))
+  (loop for actor in (all-actors (world view))
         when (own-p view actor)
           collect (destructuring-bind (x y) (location actor)
                     (minimap-position view (+ x 0.5) (+ y 0.5)))))
