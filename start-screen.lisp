@@ -39,7 +39,7 @@
 (defun start-buttons (participants width height &key (role :alone) (index 0))
   "Return all buttons as list of lists: the choice and its x, y, width and height.
 The choices are (:number number), (:color index color), (:faction index), (:name),
-(:islands), (:start), (:load), (:host), (:join), (:leave) and (:back). ROLE is :ALONE at the
+(:islands), (:start), (:load), (:host), (:join), (:about), (:leave) and (:back). ROLE is :ALONE at the
 start screen, and :HOST or :GUEST in the lobby of a network game, see lobby.lisp. There, not
 everybody may choose everything. INDEX is the one of the player in front of the screen."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
@@ -80,7 +80,8 @@ everybody may choose everything. INDEX is the one of the player in front of the 
                        240 60)
                  (list (list :load) left-x (+ y panel-height -90) 190 60)))
          (if (eq role :alone)
-             (list (list (list :host) left-x (+ y panel-height -160) 190 50)
+             (list (list (list :about) (+ right-x 90) (+ y 30) 100 40)
+                   (list (list :host) left-x (+ y panel-height -160) 190 50)
                    (list (list :join) right-x (+ y panel-height -160) 190 50)
                    (list (list :leave) right-x (+ y panel-height -90) 190 60))
              (list (list (list :back) right-x (+ y panel-height -90) 190 60))))))))
@@ -93,7 +94,7 @@ everybody may choose everything. INDEX is the one of the player in front of the 
       (:color (change-color participants value color))
       (:faction (switch-faction participants value))
       (:islands (switch-islands participants))
-      ((:name :start :load :host :join :leave :back) participants))))
+      ((:name :start :load :about :host :join :leave :back) participants))))
 
 (defun type-letter (name code &optional (limit +name-length+))
   "Return NAME with the letter with CODE at the end, if it is possible and if it has less than
@@ -228,6 +229,7 @@ front of the screen, whose name can be changed and is drawn by DRAW-NAME-FIELD."
                       (:islands (islands-text participants))
                       (:start "Start")
                       (:load "Load game")
+                      (:about "About")
                       (:host "Host game")
                       (:join "Join game")
                       (:back "Back")
@@ -390,7 +392,7 @@ a network game, see network.lisp, or nil."
                (setf participants (choose participants choice)
                      warning nil))
              ;; at first a frame, so that the next screen doesn't get the same click
-             (when (member (first choice) '(:load :host :join))
+             (when (member (first choice) '(:load :host :join :about))
                (draw-start-screen participants))
              (case (first choice)
                (:start
@@ -399,6 +401,8 @@ a network game, see network.lisp, or nil."
                 (return participants))
                (:leave
                 (return nil))
+               (:about
+                (show-about #'draw-start-background))
                (:load
                 (let ((saved-game (choose-saved-game #'draw-start-background)))
                   (when saved-game

@@ -136,4 +136,5 @@ The [documentation](documentation.org) explains how the code works and lists all
 
 ## License
 
-The code and the images are under the [zlib license](LICENSE).
+The code and the images are under the [zlib license](LICENSE). "About" at the start screen shows
+everything else in the game, and who has made it. A big thank you to all of them!

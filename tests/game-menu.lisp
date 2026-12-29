@@ -14,6 +14,8 @@
     (false (game-menu-open-p view))
     (choose-in-game-menu view :save)
     (is eq :save (dialog view))
+    (choose-in-game-menu view :about)
+    (is eq :about (dialog view))
     (false (leaving-p view))
     (choose-in-game-menu view :surrender)
     (true (leaving-p view))))

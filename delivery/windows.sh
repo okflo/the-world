@@ -80,6 +80,8 @@ cp "$here/windows/mesa-license.txt" licenses/mesa.txt
 cp "$raylib/LICENSE" licenses/raylib.txt
 cp "$unpacked"/libffi/mingw64/share/licenses/libffi/LICENSE licenses/libffi.txt
 cp "$here/windows/sbcl-license.txt" licenses/sbcl.txt
+# SBCL, raylib and libffi were built with this compiler, parts of it are in them
+cp "$unpacked/gcc/w64devkit/COPYING.MinGW-w64-runtime.txt" licenses/mingw-w64.txt
 cd ..
 rm -f "$out/$name.zip"
 7z a -tzip -bso0 "$out/$name.zip" "$name"

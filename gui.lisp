@@ -136,8 +136,8 @@ or actors are selected, but not both.")
                      :documentation "True, if the menu for the game is unfolded, see
 game-menu.lisp.")
    (dialog :initform nil :accessor dialog
-           :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE
-or :LEAVE, or nil.")
+           :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE,
+:ABOUT or :LEAVE, or nil.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))

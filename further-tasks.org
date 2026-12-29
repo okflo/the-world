@@ -346,13 +346,17 @@ CLOSED: [2026-12-29 Tue]
 -> "load game" in the lobby. the others need the same names as in the
   saved game, until they are there, computers play for them.
 
-** TODO check licenses of libraries, etc
+** DONE check licenses of libraries, etc
+CLOSED: [2026-12-29 Tue]
 - check whether all the licences of libraries, dlls and other components fit together.
 - add an about button at startscreen and also the hamburger menue, that shows:
   - all used components: sbcl, rayblib, bordeaux-threads, usocket, etc and their license
   - add emacs and agent-shell as development tools.
   - Give all authors a big thank you for developing and maintaining!
 - show the version of the-world
+-> all licenses fit together with zlib. The packages of 0.1 lack some
+notices (parts of raylib, Mesa and the AppImage starter), they are in
+the packages from now on, so a new release would be good.
 
 ** TODO windows delivery findings
 - write a document windows-delivery-from-linux.org:

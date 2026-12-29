@@ -61,6 +61,8 @@ The button with three lines in the upper right corner unfolds it:
 - /Save/: choose a directory and a name, see [[*Saving and loading]]. Meanwhile the game
   waits. An existing file is only replaced, if the button says =Overwrite=.
 - /Options/: gray, there are none yet.
+- /About/: the version of the game, everything it contains and was made with, and the licenses. It is
+  also at the start screen.
 - /Surrender/: end the game at once and go back to the start screen.
 
 In a network game, a pause is one for everybody, but nobody waits for somebody who is saving.
@@ -179,6 +181,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =session.lisp=        | one game on several computers, but without the network itself |
 | =saving.lisp=         | saving and loading the state of a game                        |
 | =gui.lisp=            | camera, input, menus and drawing                              |
+| =about.lisp=          | the version, all components and their licenses (GUI)          |
 | =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
 | =file-browser/=       | a library of its own, see [[*The file browser]]                   |
 | =start-screen.lisp=   | the start screen and the main function =the-world=            |
@@ -604,6 +607,21 @@ change and sell them, but must not claim to have written the original, and has t
 versions. The packages contain it as =LICENSE.txt=, and the licenses of the libraries in
 =licenses/=.
 
+All libraries can be delivered together with the game:
+
+- Most of them are under the MIT, zlib or BSD license or in the public domain. They only ask, that
+  their notice is delivered as well.
+- raylib, Mesa, SBCL and the starter of the AppImage contain parts of others. Their notices are in
+  =raylib-parts.txt=, =mesa.txt=, =sbcl.txt=, =mingw-w64.txt= and =appimage-runtime.txt=.
+- LLVM, a part of Mesa in the package for Windows, is under the Apache License 2.0.
+- The starter of the AppImage contains libfuse under the LGPL 2.1. This is only allowed, if its text is
+  delivered, and if everybody can build the starter with another libfuse. Both is told in
+  =appimage-runtime.txt=. The game itself doesn't use it.
+- Emacs and agent-shell are under the GPL, but they are only tools, nothing of them is delivered.
+
+/About/ shows =+components+= and =+tools+= in =about.lisp=. A test finds Lisp libraries, that are missing
+there. Everything else has to be added by hand, also its notice in =delivery/=.
+
 * Delivering the game
 
 Players need neither SBCL nor any library. There is one program, containing SBCL, all Lisp
@@ -637,6 +655,7 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
 | =build.lisp=                       | loads them and writes the program                                         |
 | =linux/=                           | the container and what is done in it                                      |
 | =windows/=                         | the icon tool, the licenses of SBCL and Mesa                              |
+| =raylib-parts-license.txt=         | the notices of everything, that raylib contains                           |
 | =icon.png=, =icon.ico=             | the icon                                                                  |
 | =screenshots.lisp=                 | stages and makes the pictures for =README.md=, they are in =screenshots/= |
 | =README.txt=                       | for the players                                                           |
@@ -1047,6 +1066,17 @@ In =start-screen.lisp=:
 | =+start-tiles+=     | /list/  |   | kinds of tiles in the background         |
 | =+start-tile-size+= | =128=   |   | their size in pixels                     |
 | =+name-length+=     | =12=    |   | most letters of a name                   |
+
+*** About
+
+In =about.lisp=:
+
+| Variable          | Default        |   | Effect                                                        |
+|-------------------+----------------+---+---------------------------------------------------------------|
+| =+components+=    | /list/         |   | everything in the game and its packages, authors and licenses |
+| =+tools+=         | /list/         |   | what it was developed with                                    |
+| =+about-width+=   | =990=          |   | width of the box                                              |
+| =+about-columns+= | =(40 390 790)= |   | where names, authors and licenses start                       |
 
 *** Lobby
 

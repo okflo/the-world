@@ -5,7 +5,8 @@
 ;;; is gray and stands still, see WITH-FROZEN-GAME.
 
 (defparameter +game-menu+
-  '((:pause "Pause") (:save "Save") (:options "Options") (:surrender "Surrender"))
+  '((:pause "Pause") (:save "Save") (:options "Options") (:about "About")
+    (:surrender "Surrender"))
   "The entries of the menu for the game: their names and texts.")
 (defparameter +missing-entries+ '(:options)
   "The ones of them, that don't exist yet. They are gray.")
@@ -67,7 +68,7 @@ nothing."
       (:pause (if (party view)
                   (submit-pause (session (party view)) (player view) t)
                   (setf (dialog view) :pause)))
-      (:save (setf (dialog view) :save))
+      ((:save :about) (setf (dialog view) name))
       (:surrender (if (others-there-p view)
                       (setf (dialog view) :leave)
                       (setf (leaving-p view) t))))))
@@ -268,7 +269,7 @@ Return its text, or nil, if the window was closed."
                 background))
 
 (defun run-dialog (view)
-  "Do the dialog of VIEW: pause or save the game, or ask the host, before it leaves. Meanwhile, no
+  "Do the dialog of VIEW: pause or save the game, tell about it, or ask the host, before it leaves. Meanwhile, no
 time passes, except in a network game."
   (let ((dialog (dialog view)))
     (setf (dialog view) nil
@@ -284,4 +285,5 @@ time passes, except in a network game."
         (ecase dialog
           (:pause (pause-game #'background))
           (:save (browse-to-save view #'background))
+          (:about (show-about #'background))
           (:leave (leave-as-host view #'background)))))))

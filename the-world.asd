@@ -72,8 +72,9 @@
                              "movement" "buildings" "attacks" "tasks" "economy"
                              "orders" "computer" "game" "ships" "saving" "session"
                              "network"))
+               (:file "about" :depends-on ("packages" "features" "gui"))
                (:file "game-menu"
-                :depends-on ("packages" "load-assets" "saving" "gui"))
+                :depends-on ("packages" "load-assets" "saving" "gui" "about"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
                              "gui" "game-menu"))
@@ -118,6 +119,7 @@
                (:file "session")
                (:file "network")
                (:file "game-menu")
+               (:file "about")
                (:file "lobby")
                (:file "main")
                (:file "documentation")

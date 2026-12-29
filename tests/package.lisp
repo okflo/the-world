@@ -130,6 +130,8 @@
                 #:+game-menu+ #:+missing-entries+ #:game-menu-open-p #:dialog
                 #:leaving-p #:choose-in-game-menu #:hamburger-area #:game-menu-area
                 #:map-game-menu #:minimap-area
+                #:+components+ #:+tools+ #:about-rows #:about-area #:about-back-area
+                #:+about-width+ #:+about-columns+
                 ;; the delivered game
                 #:+root+ #:root-path #:assets-file #:library-files #:log-error
                 #:+log-size+ #:renew-chance #:run-program

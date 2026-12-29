@@ -28,7 +28,7 @@
         (dolist (choice '((:start) (:islands) (:load) (:back)))
           (true (member choice host :test #'equal) "~S is for the host" choice))
         (false (member '(:load) ben :test #'equal))
-        (dolist (choice '((:leave) (:host) (:join)))
+        (dolist (choice '((:leave) (:host) (:join) (:about)))
           (false (member choice host :test #'equal))
           (false (member choice ben :test #'equal)))
         (false (member '(:start) ben :test #'equal))
