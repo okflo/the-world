@@ -4,8 +4,8 @@
 who wants your land.**
 
 The World is a real-time strategy game for Linux and Windows. Clear the forests, dig for gold,
-raise a wizards' tower, and lead your army against up to five computer players, on land and
-across the sea.
+raise a wizards' tower, and lead your army on land and across the sea: alone against up to five
+computer players, or **with your friends via network**.
 
 **[Download it for Linux or Windows](https://github.com/okflo/the-world/releases/latest)**
 
@@ -24,6 +24,9 @@ across the sea.
   Or bring cannons.
 - **Opponents who play fair.** The computer players follow the same rules as you, and only
   know what they have seen themselves. Ally with some of them, or take on all five.
+- **Friends and rivals.** Up to six people play together via network, on Linux and Windows, with
+  and against each other. Computers fill the empty places. [This is how it
+  works.](#playing-with-others)
 - **Sheep.** And foxes, eagles, giants, and something in the sea. They are of no use at all, but
   nice to meet.
 
