@@ -636,7 +636,7 @@ All libraries can be delivered together with the game:
   =appimage-runtime.txt=. The game itself doesn't use it.
 - Emacs and agent-shell are under the GPL, but they are only tools, nothing of them is delivered.
 
-/About/ shows =+components+= and =+tools+= in =about.lisp=. A test finds Lisp libraries, that are missing
+/About/ shows =+confession+=, =+components+= and =+tools+= in =about.lisp=. A test finds Lisp libraries, that are missing
 there. Everything else has to be added by hand, also its notice in =delivery/=.
 
 * Delivering the game
@@ -1103,12 +1103,13 @@ In =start-screen.lisp=:
 
 In =about.lisp=:
 
-| Variable          | Default        |   | Effect                                                        |
-|-------------------+----------------+---+---------------------------------------------------------------|
-| =+components+=    | /list/         |   | everything in the game and its packages, authors and licenses |
-| =+tools+=         | /list/         |   | what it was developed with                                    |
-| =+about-width+=   | =990=          |   | width of the box                                              |
-| =+about-columns+= | =(40 390 790)= |   | where names, authors and licenses start                       |
+| Variable          | Default        |   | Effect                                                            |
+|-------------------+----------------+---+-------------------------------------------------------------------|
+| =+components+=    | /list/         |   | everything in the game and its packages, authors and licenses     |
+| =+tools+=         | /list/         |   | what it was developed with                                        |
+| =+confession+=    | /list/         |   | the lines about the part of an AI, the same text is in the README |
+| =+about-width+=   | =990=          |   | width of the box                                                  |
+| =+about-columns+= | =(40 390 790)= |   | where names, authors and licenses start                           |
 
 *** Lobby
 

@@ -11,6 +11,10 @@ computer players, or **with your friends via network**.
 
 ![Two armies clash between their castles, while wizards cast frost and ships fight at the coast](delivery/screenshots/battle.png)
 
+> [!IMPORTANT]
+> **I confess - I discussed concepts with Claude and parts of the code were written by Claude
+> under my direction.**
+
 ## What awaits you
 
 - **A new world each time.** Mountains, forests, swamps and islands are generated for every game.
@@ -29,8 +33,8 @@ computer players, or **with your friends via network**.
   works.](#playing-with-others)
 - **Sheep.** And foxes, eagles, giants, and something in the sea. They are of no use at all, but
   nice to meet.
-- **Bored warriors.** With nothing to do, wizards raise their hats and swordsmen wink. Better don't
-  stand behind the orcs.
+- **Bored people.** With nothing to do, wizards raise their hats, swordsmen wink and farmers yawn.
+  Better don't stand behind the orcs.
 
 ## Your people
 

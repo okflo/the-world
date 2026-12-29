@@ -49,14 +49,30 @@ own ones."
              (multiple-value-bind (button-x button-y button-width button-height)
                  (about-back-area width height)
                (true (and (<= x button-x) (<= (+ button-x button-width) (+ x box-width))
-                          (>= button-y (+ y 106 (* (length (about-rows)) 22)))
+                          (>= button-y (+ y 112 (* (length (about-rows)) 22)))
                           (<= (+ button-y button-height) (+ y box-height))))))))
 
 (define-test about-columns
   :parent about
   ;; without a window texts can't be measured, but a letter is on average narrower than 11 pixels
+  (dolist (line (append +confession+ (mapcar #'first (remove 1 (about-rows) :key #'length :test-not #'eql))))
+    (true (<= (+ 20 (* 11 (length line))) +about-width+) "~A is not too long" line)
+    (true (every #'the-world::letter-possible-p line)))
   (dolist (row (remove 1 (about-rows) :key #'length))
     (loop for text in row
           for (start end) on (append +about-columns+ (list +about-width+))
           do
              (true (<= (+ start (* 11 (length text))) end) "~A is not too long" text))))
+
+(define-test confession
+  :parent about
+  (flet ((words (text)
+           (remove "" (uiop:split-string (substitute-if #\Space (lambda (letter) (find letter "*>"))
+                                                          (substitute #\Space #\Newline text)))
+                   :test #'string=)))
+    (let ((readme (words (uiop:read-file-string
+                          (merge-pathnames "README.md"
+                                           (asdf:system-source-directory :the-world)))))
+          (confession (words (format nil "~{~A~^ ~}" +confession+))))
+      (true (> (length confession) 10))
+      (true (search confession readme :test #'string=) "It is the same in the README"))))

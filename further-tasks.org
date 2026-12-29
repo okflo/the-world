@@ -428,6 +428,19 @@ forever? This should change:
 -> see +chase-distance+. they also go back after winning, and from
   enemies, they can't reach, f.e. behind a river.
 
+** DONE adapt / improve eyecandy
+CLOSED: [2026-12-29 Tue]
+- elves draw their bow.
+- farmers yawn, lift their dung fork
+- dragons: flap their wings
+-> in addition to the other moves, see +glimpses+.
+
+** DONE Confession about AI
+CLOSED: [2026-12-29 Tue]
+Add sticking out: I confess - I discussed concepts with Claude and
+parts of the code were written by Claude under my direction.
+-> near the top of the readme and in "about", see +confession+.
+
 * bugs
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]

@@ -32,6 +32,11 @@ license.")
     (("parachute") "Yukari Hafner" "zlib"))
   "What the game was developed with, like +COMPONENTS+. Nothing of it is in the packages.")
 
+(defparameter +confession+
+  '("I confess - I discussed concepts with Claude and parts of the code"
+    "were written by Claude under my direction.")
+  "The lines about the part of an AI in this game.")
+
 (defparameter +about-width+ 990
   "The width of the box with the components.")
 
@@ -43,7 +48,7 @@ license.")
   (flet ((rows (components)
            (loop for (names authors license) in components
                  collect (list (format nil "~{~A~^, ~}" names) authors license))))
-    (append '(("The game contains"))
+    (append '(("The game contains - a big thank you to everybody, who develops and maintains all this"))
             (rows +components+)
             '(("It was developed with"))
             (rows +tools+))))
@@ -61,18 +66,19 @@ license.")
     (values (+ x (floor (- box-width 190) 2)) (+ y (- box-height 48)) 190 40)))
 
 (defun draw-about ()
-  "Draw the box with the version, the thanks and all components."
+  "Draw the box with the version, the confession, the thanks and all components."
   (let ((width (raylib:get-screen-width))
         (height (raylib:get-screen-height)))
     (multiple-value-bind (x y box-width box-height) (about-area width height)
       (draw-box x y box-width box-height)
-      (draw-centered-text (format nil "The World ~A" +version+) (+ y 12) 40 :black)
-      (draw-centered-text "(c) 2026 okflo, zlib license" (+ y 54) +menu-font-size+ :darkgray)
-      (draw-centered-text
-       "A big thank you to everybody, who develops and maintains all of this!"
-       (+ y 78) +menu-font-size+ :maroon)
+      (draw-centered-text (format nil "The World ~A" +version+) (+ y 8) 30 :black)
+      (draw-centered-text "(c) 2026 okflo, zlib license" (+ y 40) +menu-font-size+ :darkgray)
+      (loop for line in +confession+
+            for line-y from (+ y 64) by (menu-line-height)
+            do
+               (draw-centered-text line line-y +menu-font-size+ :maroon))
       (loop for (name . rest) in (about-rows)
-            for row-y from (+ y 106) by (menu-line-height)
+            for row-y from (+ y 112) by (menu-line-height)
             do
                (raylib:draw-text name (+ x (if rest (first +about-columns+) 20)) row-y +menu-font-size+
                                  (if rest :black :maroon))

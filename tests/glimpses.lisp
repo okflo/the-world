@@ -62,7 +62,9 @@
 
 (define-test when-actors-move
   :parent glimpses
-  (false (current-glimpse :farmer 1 5 0) "Farmers have no time for that")
+  (false (loop for time from 0 to 100
+               thereis (current-glimpse :goose 1 time -100))
+         "Geese aren't in the table")
   (loop with number = 0
         with motions = nil
         with before = nil
