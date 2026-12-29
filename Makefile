@@ -43,7 +43,7 @@ export CL_SOURCE_REGISTRY = $(CURDIR):$(CURDIR)/file-browser:
 LOAD = --eval "(ql:quickload '(:cl-raylib :cffi :parachute) :silent t)"
 
 # None of the targets is a file. So they are always done, also if there is one of this name.
-.PHONY: help build check test run repl docs todo appimage window windows test-appimage \
+.PHONY: help build check test run repl docs todo screenshots appimage window windows test-appimage \
         test-window test-packages release install clean distclean
 
 # The first target is the default one. It collects the texts after the two # below.
@@ -87,6 +87,11 @@ docs: ## make delivery/out/documentation.html
 
 todo: ## show the open tasks in further-tasks.org
 	@grep -nE '^\*+ (TODO|SUGGESTED) ' further-tasks.org || echo "Nothing to do"
+
+# The battle is staged in delivery/screenshots.lisp. With TRIES=1, it is taken several times.
+screenshots: ## make the pictures for README.md again (needs xvfb-run)
+	xvfb-run -a -s "-screen 0 1700x1100x24" \
+	    $(LISP) --load delivery/screenshots.lisp
 
 #### Delivering
 

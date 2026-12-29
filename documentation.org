@@ -53,6 +53,7 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 | =make repl=          | start Lisp with the game and its tests loaded                  |
 | =make docs=          | make =delivery/out/documentation.html= from this file          |
 | =make todo=          | show the open tasks                                            |
+| =make screenshots=   | make the pictures for =README.md= again                        |
 | =make appimage=      | build the packages for Linux, see [[*Delivering the game]]         |
 | =make window=        | build the package for Windows                                  |
 | =make test-appimage= | start the ones for Linux on other distributions                |
@@ -521,17 +522,18 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
   [[*Windows without OpenGL 3.3]]; it makes the zip 28 MB larger.
 - /AppImage/: if a system can't mount it, it starts with =--appimage-extract-and-run=.
 
-| File in =delivery/=                | Purpose                                                |
-|------------------------------------+--------------------------------------------------------|
-| =common.sh=                        | what both scripts need                                 |
-| =sources.lisp=                     | copies the game, the Lisp libraries and their licenses |
-| =check.lisp=                       | for =make check=                                       |
-| =test-linux.sh=, =test-windows.sh= | try the packages                                       |
-| =build.lisp=                       | loads them and writes the program                      |
-| =linux/=                           | the container and what is done in it                   |
-| =windows/=                         | the icon tool, the licenses of SBCL and Mesa           |
-| =icon.png=, =icon.ico=             | the icon                                               |
-| =README.txt=                       | for the players                                        |
+| File in =delivery/=                | Purpose                                                                   |
+|------------------------------------+---------------------------------------------------------------------------|
+| =common.sh=                        | what both scripts need                                                    |
+| =sources.lisp=                     | copies the game, the Lisp libraries and their licenses                    |
+| =check.lisp=                       | for =make check=                                                          |
+| =test-linux.sh=, =test-windows.sh= | try the packages                                                          |
+| =build.lisp=                       | loads them and writes the program                                         |
+| =linux/=                           | the container and what is done in it                                      |
+| =windows/=                         | the icon tool, the licenses of SBCL and Mesa                              |
+| =icon.png=, =icon.ico=             | the icon                                                                  |
+| =screenshots.lisp=                 | stages and makes the pictures for =README.md=, they are in =screenshots/= |
+| =README.txt=                       | for the players                                                           |
 
 ** What is different in a delivered game
 

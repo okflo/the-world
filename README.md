@@ -1,0 +1,108 @@
+# The World
+
+**A small kingdom, drawn in ink. A farmer, a swordsman, and somewhere out in the fog, somebody
+who wants your land.**
+
+The World is a real-time strategy game for Linux and Windows. Clear the forests, dig for gold,
+raise a wizards' tower, and lead your army against up to five computer players, on land and
+across the sea.
+
+![Two armies clash between their castles, while wizards cast frost and ships fight at the coast](delivery/screenshots/battle.png)
+
+## What awaits you
+
+- **A new world each time.** Mountains, forests, swamps and islands are generated for every game.
+  You only see what you have explored, the rest lies in the fog.
+- **An economy that matters.** Harvest wood, stone and grain, and search the hills for hidden
+  gold. Forests and mines run out, and hungry warriors walk slowly.
+- **Warriors with character.** Each of them fights differently, so the mixture decides.
+- **Magic.** Wizards throw fireballs and lightning, freeze whole groups, and heal their
+  companions.
+- **Ships.** Build a harbour, take your army on board, and land where nobody expects you.
+  Or bring cannons.
+- **Opponents who play fair.** The computer players follow the same rules as you, and only
+  know what they have seen themselves. Ally with some of them, or take on all five.
+- **Sheep.** And foxes, eagles, giants, and something in the sea. They are of no use at all, but
+  nice to meet.
+
+## Your people
+
+| | Good at |
+|---|---|
+| **Farmer** | builds, harvests, repairs and searches for gold; armed with a pitchfork, if need be |
+| **Swordsman** | a solid fighter for the first line |
+| **Orc** | slow to fall, hits hard with the axe, and crosses mountains |
+| **Elf** | fast, sees far, and shoots with the bow from a distance |
+| **Amazon** | fast, with a strong crossbow, and a dagger for those who come too close |
+| **Wizard** | fireball, lightning, frost and healing; fragile, so protect them |
+| **Paper ship** | cheap and quick to fold, carries one or two people |
+| **Ship** | carries a whole crew and has cannons |
+
+They are trained in farms, barracks, the wizards' tower and harbours. Sawmills and mines bring
+in what you need for them, and defence towers watch over it all.
+
+## Your first minutes
+
+![The start screen, with names, colours and factions of all players](delivery/screenshots/start-screen.png)
+
+Choose your colour and your opponents, and press **Start**. Then:
+
+1. Click your **farmer** and build a **sawmill** in a forest and a **farm** on a meadow. Farmers
+   start harvesting there by themselves.
+2. Click the farm and train more farmers.
+3. Build **barracks** and train your first warriors, before somebody else does.
+4. Send somebody to explore. Let a farmer search for **gold** in the hills and mountains, and
+   dig it up with a **mine**: elves, amazons and wizards want to be paid.
+5. Find your enemies, and leave them neither people nor buildings.
+
+You win some, you lose some: games can be saved at any time in the menu in the upper right
+corner.
+
+### Controls
+
+| | |
+|---|---|
+| **Left click** | select somebody or a building |
+| **Left drag** | select everybody in the frame |
+| **Right click** | go there, attack, work, or go on board |
+| **Middle drag**, or **Space** | move the map |
+| **Wheel** | zoom |
+| **Ctrl** and **1** to **9** | remember a group, the number alone selects it again |
+| **C** | back to your people |
+
+Everything else is in the menu on the left, when somebody is selected. All keys are listed in the
+[documentation](documentation.org).
+
+## Playing it
+
+There are no ready-made downloads yet, so you have to build the game. For Linux, install
+[SBCL](https://www.sbcl.org), [Quicklisp](https://www.quicklisp.org),
+[raylib](https://www.raylib.com) 6.2, libffi (with its headers), a C compiler, git and make. Then:
+
+```sh
+git clone https://github.com/longlene/cl-raylib.git ~/quicklisp/local-projects/cl-raylib
+git clone https://github.com/okflo/the-world.git
+cd the-world
+make run
+```
+
+To get a package that runs without any of this, also on other computers:
+
+| | Builds | Needs in addition |
+|---|---|---|
+| `make appimage` | an AppImage for Linux | Docker |
+| `make window` | a zip for Windows | Wine, 7z and curl |
+
+They are written to `delivery/out/`. The game needs OpenGL 3.3. On Windows, it also runs
+without a graphics card, but slower.
+
+## Looking inside
+
+The game is written in Common Lisp, and nearly everything can be adjusted, even while it is
+running: what an orc costs, how far a fireball flies, or how clever the computer is.
+The [documentation](documentation.org) explains how the code works and lists all values.
+A game via network is planned.
+
+## License
+
+The code and the images are under the [zlib license](LICENSE).
