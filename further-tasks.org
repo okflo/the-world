@@ -327,11 +327,14 @@ CLOSED: [2026-12-29 Tue]
   version, the game is full or has already started.
 -> see lobby.lisp and party-view.lisp. already done for "network 7": the
   pause with the name of who did it, waiting, notices, returning.
-** TODO network 6: find games in the local network
+** DONE network 6: find games in the local network
+CLOSED: [2026-12-29 Tue]
 - the host answers a broadcast (udp), "join game" lists the games found.
 - the address can always be entered, as some networks and firewalls block
   broadcasts.
 - describe in the README, what to allow in the windows firewall.
+-> each host is only listed once, also if it has several addresses.
+-> not tested yet: two real computers, and the firewall of windows.
 ** TODO network 7: pause, save, leave and return
 - everybody may pause and go on, everybody sees who did it.
 - while somebody's connection hangs, all wait and see for whom.

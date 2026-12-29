@@ -85,6 +85,24 @@ Everything else is in the menu on the left, when somebody is selected. All keys 
 
 The game needs OpenGL 3.3. On Windows, it also runs without a graphics card, but slower.
 
+### Playing with others
+
+Up to six people can play together, on Linux and Windows, all with the same version of the game.
+One clicks **Host game**, the others **Join game**. If you are in the same network, they see the
+game in a list. Otherwise, or if it isn't there, they enter the address, that the host sees.
+
+If nobody can reach the host, usually its firewall is the reason:
+
+- **Windows** asks at the first time, whether the game may use the network: allow it, at least for
+  private networks. If you have declined, change it in the settings: "Windows Security",
+  "Firewall & network protection", "Allow an app through firewall". Your own network should be set
+  to "private" there, not "public".
+- **Linux**: if there is a firewall, open the port 47110 for TCP and UDP,
+  f.e. with `sudo ufw allow 47110`.
+
+To play via the internet, the router of the host has to forward the port 47110 (TCP), or you use a
+VPN. The connection isn't encrypted, so only play with people you trust.
+
 ### Building it
 
 To run it from the sources on Linux, install
@@ -112,7 +130,6 @@ They are written to `delivery/out/`.
 The game is written in Common Lisp, and nearly everything can be adjusted, even while it is
 running: what an orc costs, how far a fireball flies, or how clever the computer is.
 The [documentation](documentation.org) explains how the code works and lists all values.
-A game via network is planned.
 
 ## License
 

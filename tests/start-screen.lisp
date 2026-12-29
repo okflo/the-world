@@ -25,7 +25,13 @@
            (test-buttons (start-buttons guests width height :role :host) width height)
            (test-buttons (start-buttons guests width height :role :guest :index 2)
                          width height)
-           (test-buttons (join-buttons width height) width height)))
+           (test-buttons (join-buttons width height) width height)
+           (let ((buttons (join-buttons width height
+                                        (loop for number from 1 to 30
+                                              collect (list (format nil "10.0.0.~D" number)
+                                                            "Eva" 1 nil "0.1")))))
+             (test-buttons buttons width height)
+             (true (>= (length buttons) 8) "There is space for five games"))))
 
 (define-test start-choices
   :parent start-screen

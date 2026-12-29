@@ -358,6 +358,27 @@ SECONDS."
       (until (host eva) (problem eva))
       (until (host) (> (step-number (session-world host)) 50)))))
 
+(define-test found-only-once
+  :parent network
+  (let ((search (make-instance 'the-world::game-search :port +port+)))
+    (flet ((note (address name id &optional (port +port+) &rest more)
+             (the-world::note-game search
+                                   (list* :the-world :game "0.1" name 1 nil port id more)
+                                   address))
+           (addresses () (mapcar #'first (found-games search))))
+      (note #(127 0 0 1) "Eva" 5)
+      (is equal '("127.0.0.1") (addresses) "Better than nothing")
+      (note #(192 168 1 7) "Eva" 5)
+      (is equal '("192.168.1.7") (addresses))
+      (note #(10 0 0 3) "Eva" 5)
+      (is = 1 (length (addresses)))
+      (note #(10 0 0 4) "Ben" 6 4000 :something "new")
+      (is = 2 (length (addresses)))
+      (true (member "10.0.0.4:4000" (addresses) :test #'string=))
+      (note #(10 0 0 9) "Bad" "id")
+      (note #(10 0 0 9) "" 7)
+      (is = 2 (length (addresses)) "Nonsense is ignored"))))
+
 (define-test finding-games
   :parent network
   (with-party (host address)

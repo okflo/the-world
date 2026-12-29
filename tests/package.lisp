@@ -98,7 +98,7 @@
                 #:start-buttons #:start-panel-area #:choose #:chosen-p #:faction-text
                 #:possible-numbers #:take-name
                 ;; lobby and the view of a network game
-                #:join-buttons #:choose-in-lobby #:host-note #:own-index #:rename-player
+                #:join-buttons #:game-texts #:choose-in-lobby #:host-note #:own-index #:rename-player
                 #:without-guests #:unique-name #:+name-length+ #:+port+
                 #:make-party-view #:current-view #:pause-text #:give-order #:party
                 ;; gui

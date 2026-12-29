@@ -131,6 +131,8 @@ it."))
 (defclass host (party)
   ((listener :initarg :listener :reader listener)
    (port :initarg :port :reader port)
+   (id :initform (random-seed) :reader id
+       :documentation "A number, by which searching guests know, that it is the same host.")
    (listening-p :initform t :accessor listening-p)
    (lock :initform (bt2:make-lock :name "host") :reader lock)
    (arrivals :initform nil :accessor arrivals
@@ -592,7 +594,8 @@ none within SECONDS or if it is nonsense."
                                            (getf (first (participants host)) :name)
                                            (length (humans (participants host)))
                                            (and (session host) t)
-                                           (port host))
+                                           (port host)
+                                           (id host))
                                      address port))))
       (usocket:socket-close socket))))
 
@@ -600,7 +603,7 @@ none within SECONDS or if it is nonsense."
   ((active-p :initform t :accessor active-p)
    (port :initarg :port :reader port)
    (found :initform nil :accessor found
-          :documentation "List of (address name humans running-p version time)."))
+          :documentation "List of (address name humans running-p version id time)."))
   (:documentation "A search for games in the local network."))
 
 (defun search-games (&optional (port +port+))
@@ -630,12 +633,14 @@ none within SECONDS or if it is nonsense."
 (defun note-game (search data address)
   "Remember the game described by DATA, that somebody at ADDRESS has sent."
   (ignore-errors
-   (destructuring-bind (world game version name humans running-p port) data
+   ;; other versions may tell more
+   (destructuring-bind (world game version name humans running-p port id &rest more) data
+     (declare (ignore more))
      (when (and (eq world :the-world) (eq game :game) (stringp version) (integerp humans)
-                (clean-name name) (typep port '(integer 1 65535)))
+                (clean-name name) (typep port '(integer 1 65535)) (integerp id))
        (let* ((host (usocket:host-to-hostname address))
               (address (if (= port +port+) host (format nil "~A:~D" host port)))
-              (entry (list address (clean-name name) humans (and running-p t) version
+              (entry (list address (clean-name name) humans (and running-p t) version id
                            (get-internal-real-time))))
          (setf (found search)
                (sort (cons entry (remove address (found search)
@@ -644,12 +649,20 @@ none within SECONDS or if it is nonsense."
 
 (defun found-games (search)
   "Return the games of SEARCH, that have answered recently, as list of (address name humans
-running-p version). The same one may be reached at several addresses."
-  (let ((now (get-internal-real-time)))
-    (loop for entry in (found search)
-          when (< (- now (sixth entry))
-                  (* 3 +search-seconds+ internal-time-units-per-second))
-            collect (butlast entry))))
+running-p version). A host at several addresses is only there once, with the one others can use as
+well."
+  (let ((now (get-internal-real-time))
+        (games nil))
+    (dolist (entry (found search))
+      (destructuring-bind (address name humans running-p version id time) entry
+        (when (< (- now time) (* 3 +search-seconds+ internal-time-units-per-second))
+          (let ((same (assoc id games)))
+            (cond
+              ((null same)
+               (push (list id address name humans running-p version) games))
+              ((eql 0 (search "127." (second same)))
+               (setf (second same) address)))))))
+    (mapcar #'rest (reverse games))))
 
 (defun stop-search (search)
   "End SEARCH."

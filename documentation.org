@@ -32,8 +32,10 @@ leave the game.
 - /Host game/ opens a lobby, where everybody appears, who joins. It shows the address the others
   have to enter. The host chooses the number of computer players, their colors, all factions and
   the islands, and starts the game.
-- /Join game/ asks for the address of the host, f.e. =10.0.0.5=, or =10.0.0.5:4000= for another
-  port than =+port+=.
+- /Join game/ lists all games found in the same network, a click joins one. One can also enter the
+  address of the host, f.e. =10.0.0.5=, or =10.0.0.5:4000= for another port than =+port+=. This is
+  necessary, if the host is somewhere else, or if the network or a firewall blocks the search.
+  Gray games have already started or have another version.
 - In the lobby, everybody can change the own name and color.
 - If it isn't possible to join, it is told why: nobody can be reached there, the versions or the
   rules are different, there is no place left, or the game has already started.
@@ -43,7 +45,7 @@ leave the game.
 - Nothing for testing is possible, f.e. placing actors for free.
 
 Both computers have to be in the same network, or the port of the host has to be reachable from
-outside (TCP).
+outside (TCP). A firewall on the computer of the host has to allow TCP, and UDP for the search.
 
 ** The menu of the game
 
@@ -308,6 +310,8 @@ libraries are =usocket= and =bordeaux-threads=.
 - Whoever leaves or is lost is replaced by a computer, and can return with the same name.
 - If a copy is different, this is written to the log, and the host sends its world again.
 - =search-games= finds hosts in the local network: it calls via UDP to everybody, and they answer.
+  A host may answer at several addresses, so it also sends a random number, by which
+  =found-games= lists it only once.
 - The world is sent as a saved game. It can also be saved by everybody, and continued by
   =host-world=.
 - Nothing is encrypted, and guests have the whole world, also what is in the fog.

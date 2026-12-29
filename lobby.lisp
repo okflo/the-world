@@ -1,7 +1,7 @@
 (in-package :the-world)
 
 ;;; Before a network game: the host waits in the lobby for others, until it starts the game.
-;;; Guests enter its address, then they are in the same lobby. It looks like the start screen,
+;;; Guests choose it in a list or enter its address, then they are in the same lobby. It looks like the start screen,
 ;;; and uses its functions. The network itself is in network.lisp.
 
 (defparameter +address-length+ 40
@@ -93,39 +93,85 @@ possible."
        (say-goodbye host)
        (values nil (without-guests (participants host)))))))
 
-;;; Entering the address
+;;; Choosing a host: one, that was found in the network, or by its address
 
-(defun join-buttons (width height)
-  "Return the buttons to enter the address of a host as list like START-BUTTONS, the choices are
-(:address), (:join) and (:back)."
+(defun join-buttons (width height &optional games)
+  "Return the buttons to choose a host as list like START-BUTTONS, the choices are (:address),
+(:join), (:back), and (:found address) for GAMES, see FOUND-GAMES, as many as there is space for."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
-    (let ((row-y (+ (start-rows-y y) 40)))
-      (list (list '(:address) (+ x +start-margin+) row-y 540 40)
-            (list '(:join) (+ x (- panel-width +start-margin+ 190)) row-y 190 40)
-            (list '(:back)
-                  (+ x (- panel-width +start-margin+ 190)) (+ y panel-height -90)
-                  190 60)))))
+    (let* ((rows-y (start-rows-y y))
+           (left-x (+ x +start-margin+))
+           (right-x (+ x (- panel-width +start-margin+ 190)))
+           (back-y (+ y panel-height -90)))
+      (append
+       (list (list '(:address) left-x (+ rows-y 40) 540 40)
+             (list '(:join) right-x (+ rows-y 40) 190 40)
+             (list '(:back) right-x back-y 190 60))
+       (loop for (address) in games
+             for row-y from (+ rows-y 170) by 44
+             while (<= (+ row-y 40) (- back-y 10))
+             collect (list (list :found address)
+                           left-x row-y (- panel-width (* 2 +start-margin+)) 40))))))
 
-(defun draw-join-screen (address typed &key connecting-p warning)
-  "Draw the screen to enter the ADDRESS of a host, TYPED is the text, while it is entered.
-CONNECTING-P is true, while waiting for the answer, WARNING is a text or nil."
+(defun game-texts (game)
+  "Return the texts for GAME in the list, see FOUND-GAMES: whose it is, where, and how it is going."
+  (destructuring-bind (address name humans running-p version) game
+    (list name
+          address
+          (cond
+            ((string/= version +version+) (format nil "Version ~A" version))
+            (running-p "Already started")
+            (t (format nil "~D player~:P waiting" humans))))))
+
+(defun draw-found-game (game x y width height)
+  "Draw the button for GAME. It is gray, if usually it isn't possible to join."
+  (destructuring-bind (running-p version) (nthcdr 3 game)
+    (let ((over-p (mouse-over-area-p x y width height)))
+      (raylib:draw-rectangle x y width height :lightgray)
+      (raylib:draw-rectangle-lines-ex
+       (raylib:make-rectangle :x x :y y :width width :height height)
+       (if over-p 4.0 1.0) (if over-p :black :darkgray))
+      (loop for text in (game-texts game)
+            for text-x in '(12 250 540)
+            do
+               (raylib:draw-text text (+ x text-x)
+                                 (+ y (floor (- height +menu-font-size+) 2))
+                                 +menu-font-size+
+                                 (if (or running-p (string/= version +version+))
+                                     :gray
+                                     :black))))))
+
+(defun draw-join-screen (address typed games &key connecting-p warning)
+  "Draw the screen to choose one of GAMES, see FOUND-GAMES, or to enter the ADDRESS of a host.
+TYPED is the text, while it is entered. CONNECTING-P is true, while waiting for the answer, WARNING
+is a text or nil."
   (with-start-panel (x y panel-width panel-height)
     (let ((rows-y (start-rows-y y)))
       (raylib:draw-text "Address of the host" (+ x +start-margin+) (+ rows-y 10)
                         +menu-font-size+ :black)
-      (dolist (button (join-buttons (raylib:get-screen-width) (raylib:get-screen-height)))
-        (if (equal (first button) '(:address))
-            (apply #'draw-name-field (or typed address) typed (rest button))
-            (draw-start-button nil button)))
       (cond
         (connecting-p
-         (draw-centered-text "Connecting ..." (+ rows-y 110) 30 :darkgray))
+         (draw-centered-text "Connecting ..." (+ rows-y 94) +menu-font-size+ :darkgray))
         (warning
-         (draw-centered-text warning (+ rows-y 110) +menu-font-size+ :maroon))))))
+         (draw-centered-text warning (+ rows-y 94) +menu-font-size+ :maroon)))
+      (raylib:draw-text (if games
+                            "Games in your network"
+                            "Searching for games in your network ...")
+                        (+ x +start-margin+) (+ rows-y 136) +menu-font-size+
+                        (if games :black :darkgray))
+      (dolist (button (join-buttons (raylib:get-screen-width) (raylib:get-screen-height)
+                                    games))
+        (destructuring-bind ((name &optional value) . area) button
+          (case name
+            (:address (apply #'draw-name-field (or typed address) typed area))
+            (:found (apply #'draw-found-game
+                           (assoc value games :test #'string=) area))
+            (t (draw-start-button nil button))))))))
 
-(defun join-game (name)
-  "Let the player with NAME enter an address, and show the lobby there. Return the party, when
-the game begins, or nil, if the player goes back or has closed the window."
+(defun choose-host (name search)
+  "Let the player with NAME choose one of the games of SEARCH or enter an address, and show the
+lobby there. Return the party, when the game begins, or nil, if the player goes back or has closed
+the window."
   (loop with visit = nil
         with typed = +last-address+
         with warning = nil
@@ -145,28 +191,40 @@ the game begins, or nil, if the player goes back or has closed the window."
                      typed +last-address+)
                ;; a frame, so that the click in the lobby doesn't count here as well
                (unless (raylib:window-should-close)
-                 (draw-join-screen +last-address+ typed :warning warning))))
+                 (draw-join-screen +last-address+ typed (found-games search)
+                                   :warning warning))))
            (unless (raylib:window-should-close)
-             (multiple-value-bind (choice still-typed address enter-p)
-                 (read-choice (join-buttons (raylib:get-screen-width)
-                                            (raylib:get-screen-height))
-                              typed +last-address+
-                              :field '(:address) :limit +address-length+)
-               (setf typed still-typed)
-               (when address
-                 (setf +last-address+ (string-trim " " address)))
-               (when (equal choice '(:back))
-                 (when visit
-                   (say-goodbye visit))
-                 (return nil))
-               (when (or enter-p (equal choice '(:join)))
-                 ;; maybe it is still trying to reach another one
-                 (when visit
-                   (say-goodbye visit))
-                 (setf warning nil
-                       visit (join-party +last-address+ name))))
-             (draw-join-screen +last-address+ typed :connecting-p visit :warning warning))
+             (let ((games (found-games search)))
+               (multiple-value-bind (choice still-typed address enter-p)
+                   (read-choice (join-buttons (raylib:get-screen-width)
+                                              (raylib:get-screen-height)
+                                              games)
+                                typed +last-address+
+                                :field '(:address) :limit +address-length+)
+                 (setf typed still-typed)
+                 (when address
+                   (setf +last-address+ (string-trim " " address)))
+                 (when (eq (first choice) :found)
+                   (setf +last-address+ (second choice)))
+                 (when (equal choice '(:back))
+                   (when visit
+                     (say-goodbye visit))
+                   (return nil))
+                 (when (or enter-p (member (first choice) '(:join :found)))
+                   ;; maybe it is still trying to reach another one
+                   (when visit
+                     (say-goodbye visit))
+                   (setf warning nil
+                         visit (join-party +last-address+ name))))
+               (draw-join-screen +last-address+ typed games
+                                 :connecting-p visit :warning warning)))
         finally
            (when visit
              (say-goodbye visit))
            (return nil)))
+
+(defun join-game (name)
+  "Let the player with NAME join a game, see CHOOSE-HOST. Meanwhile, others are searched."
+  (let ((search (search-games)))
+    (unwind-protect (choose-host name search)
+      (stop-search search))))

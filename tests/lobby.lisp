@@ -136,6 +136,15 @@
           "It doesn't take long, if the other computer refuses")
     (is string= "Nobody can be reached there" (problem visit))))
 
+(define-test texts-of-found-games
+  :parent lobby
+  (flet ((state (&rest rest) (third (game-texts (list* "10.0.0.5" "Eva" rest)))))
+    (is equal (list "Eva" "10.0.0.5" "1 player waiting")
+        (game-texts (list "10.0.0.5" "Eva" 1 nil +version+)))
+    (is string= "3 players waiting" (state 3 nil +version+))
+    (is string= "Already started" (state 3 t +version+))
+    (is string= "Version 9.9" (state 3 t "9.9"))))
+
 (define-test no-party
   :parent lobby
   (let ((view (make-view (draw-world "..."))))
