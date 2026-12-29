@@ -57,7 +57,8 @@ outside (TCP). A firewall on the computer of the host has to allow TCP, and UDP 
 
 The button with three lines in the upper right corner unfolds it:
 
-- /Pause/: everything stands still and becomes gray, until =Resume= is clicked.
+- /Pause/: everything stands still and becomes gray, until =Resume= is clicked. The key
+  Escape does both, too.
 - /Save/: choose a directory and a name, see [[*Saving and loading]]. Meanwhile the game
   waits. An existing file is only replaced, if the button says =Overwrite=.
 - /Options/: gray, there are none yet.
@@ -69,6 +70,8 @@ In a network game, a pause is one for everybody, but nobody waits for somebody w
 
 In the file browser, a click opens a directory or chooses a file, the name can also be
 typed. The wheel scrolls, Enter confirms, Escape cancels.
+
+Escape never closes the window. At the start screen and in the lobby it does nothing.
 
 ** From the command line
 
@@ -113,6 +116,7 @@ The keys for actions of the selected actors use the tile under the pointer.
 
 | Key             | Effect                                                                       |
 |-----------------+------------------------------------------------------------------------------|
+| Escape          | pause the game and let it go on; in dialogs: go back                         |
 | M               | send the selected actors, like the right mouse button                        |
 | A               | attack                                                                       |
 | G               | search for gold                                                              |

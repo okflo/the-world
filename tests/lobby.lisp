@@ -115,6 +115,13 @@
         (is eq :save (dialog view) "It is no dialog")
         (submit-pause (session host) (the-world::player host) nil)
         (until (host eva) (null (pause-text view)))
+        ;; the same with Escape
+        (toggle-pause view)
+        (until (host eva) (pause-text view))
+        (toggle-pause host-view)
+        (until (host eva) (null (pause-text view)))
+        (is eq nil (pause-text host-view) "Everybody may end it")
+        (is eq nil (dialog host-view))
         ;; the host sends the world again
         (let ((old-world (world view)))
           (setf (different-p (session eva)) t)

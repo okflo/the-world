@@ -123,10 +123,11 @@ window as values."
 
 (defun offer-saving (view background button text &optional other-button)
   "Show TEXT, a button to save the game of VIEW, BUTTON and maybe OTHER-BUTTON, until one of the
-last two is clicked. Return its text, or nil, if the window was closed."
+last two is clicked. Escape is like OTHER-BUTTON. Return its text, or nil, if the
+window was closed."
   (loop for clicked = (wait-for-click background
                                       (remove nil (list "Save" button other-button))
-                                      text)
+                                      :text text :escape other-button)
         while (equal clicked "Save")
         do
            (browse-to-save view background)

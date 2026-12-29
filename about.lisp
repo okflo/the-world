@@ -90,14 +90,16 @@ license.")
         (draw-centered-text "Back" (+ y 10) +menu-font-size+ :black)))))
 
 (defun show-about (background)
-  "Show the components in front of BACKGROUND, a function, until the player goes back."
+  "Show the components in front of BACKGROUND, a function, until the player goes back,
+also with Escape."
   (loop with closed-p = nil
         until (or closed-p (raylib:window-should-close))
         do
-           (setf closed-p (and (mouse-button-pressed-p :mouse-button-left)
-                               (multiple-value-call #'mouse-over-area-p
-                                 (about-back-area (raylib:get-screen-width)
-                                                  (raylib:get-screen-height)))))
+           (setf closed-p (or (eq (raylib:get-key-pressed) :key-escape)
+                              (and (mouse-button-pressed-p :mouse-button-left)
+                                   (multiple-value-call #'mouse-over-area-p
+                                     (about-back-area (raylib:get-screen-width)
+                                                      (raylib:get-screen-height))))))
            ;; also after the click, so that nothing else gets it as well
            (raylib:with-drawing
              (funcall background)

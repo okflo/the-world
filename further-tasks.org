@@ -367,9 +367,12 @@ CLOSED: [2026-12-29 Tue]
     you in another project, so that you don't have to research things
     again.
 -> with a small example, that was built and tested from the document alone.
-** TODO ESC shouldn't quit immediately
+** DONE ESC shouldn't quit immediately
+CLOSED: [2026-12-29 Tue]
 change raylib-default, that ESC quits the game. Instead ESC should
 pause the game.
+-> it pauses and lets the game go on, and goes back in dialogs. At the
+start screen and in the lobby it does nothing.
 
 * bugs
 ** DONE memory fault at the start on windows

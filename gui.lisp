@@ -1818,6 +1818,8 @@ ones do something."
                        :alt-p (or (raylib:is-key-down :key-left-alt)
                                   (raylib:is-key-down :key-right-alt)))))
     (case key
+      (:key-escape
+       (toggle-pause view))
       (:key-m
        (send-selected-actors view))
       (:key-g
@@ -3257,7 +3259,9 @@ to the start screen."
   (raylib:init-window width height "The World")
   ;; raylib itself only prints a warning, and crashes at the first image
   (unless (raylib:is-window-ready)
-    (error 'no-window)))
+    (error 'no-window))
+  ;; else Escape would close the window, here it pauses the game
+  (raylib:set-exit-key :key-null))
 
 (defmacro with-game-window ((width height) &body body)
   "Run BODY with an open window of WIDTH and HEIGHT and close it afterwards."

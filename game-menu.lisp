@@ -73,6 +73,13 @@ nothing."
                       (setf (dialog view) :leave)
                       (setf (leaving-p view) t))))))
 
+(defun toggle-pause (view)
+  "Pause the game of VIEW, or let a paused network game go on. Without a network, the dialog
+PAUSE-GAME waits for the end of the pause."
+  (if (and (party view) (paused-by (session (party view))))
+      (submit-pause (session (party view)) (player view) nil)
+      (choose-in-game-menu view :pause)))
+
 (defun click-game-menu (view)
   "Handle a click on the menu or on the button to unfold it."
   (let ((name (game-menu-entry-under-pointer view)))
@@ -140,6 +147,7 @@ nothing."
                            :type +save-type+
                            :directory +save-directory+
                            :background background
+                           :exit-key :key-null
                            :action action)
     (setf +save-directory+ directory)
     file))
@@ -230,9 +238,10 @@ x, y, width and height."
       (raylib:draw-text text (+ x (floor (- width (raylib:measure-text text 40)) 2))
                         (+ y 10) 40 :black))))
 
-(defun wait-for-click (background buttons &optional text)
+(defun wait-for-click (background buttons &key text escape)
   "Show nothing but BACKGROUND, TEXT and BUTTONS, a list of their texts, until one is clicked.
-Return its text, or nil, if the window was closed."
+The key Escape does the same as the button with the text ESCAPE, if there is one. Return the text
+of the button, or nil, if the window was closed."
   (loop with clicked = nil
         until (or clicked (raylib:window-should-close))
         do
@@ -242,6 +251,8 @@ Return its text, or nil, if the window was closed."
                                    for button in buttons
                                    when (apply #'mouse-over-area-p area)
                                      return button)))
+             (when (eq (raylib:get-key-pressed) :key-escape)
+               (setf clicked (or clicked escape)))
              ;; also after the click, so that the game doesn't get it as well
              (raylib:with-drawing
                (funcall background)
@@ -253,8 +264,9 @@ Return its text, or nil, if the window was closed."
            (return clicked)))
 
 (defun pause-game (background)
-  "Show nothing but BACKGROUND and the button to resume, until it is clicked."
-  (wait-for-click background (list "Resume")))
+  "Show nothing but BACKGROUND and the button to resume, until it is clicked or Escape is
+pressed."
+  (wait-for-click background (list "Resume") :escape "Resume"))
 
 (defun save-view (view file)
   "Save the game of VIEW to FILE."

@@ -20,6 +20,25 @@
     (choose-in-game-menu view :surrender)
     (true (leaving-p view))))
 
+(define-test escape-pauses
+  :parent game-menu
+  (let ((view (make-view (draw-world "..."))))
+    (setf (game-menu-open-p view) t)
+    (toggle-pause view)
+    (is eq :pause (dialog view))
+    (false (game-menu-open-p view))
+    (false (leaving-p view)))
+  ;; the file browser must not let Escape close the window afterwards
+  (let ((arguments nil))
+    (sb-int:encapsulate 'file-browser:browse 'test
+                        (lambda (function &rest rest)
+                          (declare (ignore function))
+                          (setf arguments rest)
+                          (values nil the-world::+save-directory+)))
+    (unwind-protect (browse-games :load (constantly nil) (constantly nil))
+      (sb-int:unencapsulate 'file-browser:browse 'test))
+    (is eq :key-null (getf (rest arguments) :exit-key))))
+
 (define-test game-menu-entries
   :parent game-menu
   (dolist (name +missing-entries+)

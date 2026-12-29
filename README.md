@@ -71,6 +71,7 @@ corner.
 | **Wheel** | zoom |
 | **Ctrl** and **1** to **9** | remember a group, the number alone selects it again |
 | **C** | back to your people |
+| **Escape** | pause, and go on |
 
 Everything else is in the menu on the left, when somebody is selected. All keys are listed in the
 [documentation](documentation.org).

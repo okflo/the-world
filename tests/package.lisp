@@ -128,7 +128,7 @@
                 #:view-state #:restore-view #:make-game-view
                 ;; the menu for the game
                 #:+game-menu+ #:+missing-entries+ #:game-menu-open-p #:dialog
-                #:leaving-p #:choose-in-game-menu #:hamburger-area #:game-menu-area
+                #:leaving-p #:choose-in-game-menu #:toggle-pause #:browse-games #:hamburger-area #:game-menu-area
                 #:map-game-menu #:minimap-area
                 #:+components+ #:+tools+ #:about-rows #:about-area #:about-back-area
                 #:+about-width+ #:+about-columns+
