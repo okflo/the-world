@@ -644,6 +644,8 @@ some minutes. All downloads have a fixed version and a checksum, change both tog
   its own Wine in =delivery/out/windows-tools/=. =windows/icon.c= puts the icon into SBCL,
   before the game is added. The package also contains the OpenGL of Mesa, see
   [[*Windows without OpenGL 3.3]]; it makes the zip 28 MB larger.
+  How this was found out, everything that went wrong, and a small example for other projects are in
+  =windows-delivery-from-linux.org=.
 - /AppImage/: if a system can't mount it, it starts with =--appimage-extract-and-run=.
 
 | File in =delivery/=                | Purpose                                                                   |

@@ -358,13 +358,15 @@ CLOSED: [2026-12-29 Tue]
 notices (parts of raylib, Mesa and the AppImage starter), they are in
 the packages from now on, so a new release would be good.
 
-** TODO windows delivery findings
+** DONE windows delivery findings
+CLOSED: [2026-12-29 Tue]
 - write a document windows-delivery-from-linux.org:
   - include all findings about building and testing on linux a
     windows-sbcl with wine
   - the file should be also a starting point for a new session with
     you in another project, so that you don't have to research things
     again.
+-> with a small example, that was built and tested from the document alone.
 ** TODO ESC shouldn't quit immediately
 change raylib-default, that ESC quits the game. Instead ESC should
 pause the game.

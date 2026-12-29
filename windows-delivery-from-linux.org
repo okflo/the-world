@@ -1,0 +1,705 @@
+#+title: Delivering a Windows program with SBCL from Linux
+#+startup: showall
+#+property: header-args :mkdirp yes
+
+How to build and test a Windows program, written in Common Lisp, on Linux with Wine. All of it was
+found out for the game "The World" in December 2026, see [[*Where this comes from]]. The document
+stands for itself, so it can be copied into another project.
+
+* For a new session with Claude
+
+Copy this file into the project and start with:
+
+#+begin_example
+Read windows-delivery-from-linux.org. Build a Windows package of this project in the same way.
+#+end_example
+
+Then the steps are:
+
+1. Find out, what the project needs, see [[*What is needed when]]. Without raylib and structures
+   passed to C, most of the tools aren't necessary.
+2. Write the files of [[*The example]] with the command there, and let it run unchanged. If it works,
+   the computer is fine.
+3. Replace =hello= by the project. Look into [[*What goes wrong]] for everything, the project does
+   with files, libraries, windows and the network.
+4. Add a self-test to the program, and run the tests of the project with SBCL for Windows.
+5. Ask the user to try it on a real Windows, see [[*What Wine doesn't show]].
+
+What is already decided and tested, and needs no new research:
+
+- Wine is good enough to build. Neither a virtual machine nor a computer with Windows is needed.
+- The versions and checksums in =windows.sh= belong together and work.
+- Everything was tried with SBCL 2.7.0 and Wine 11.23. With other versions, look again at the points
+  in [[*Names with umlauts]].
+
+* The short version
+
+- SBCL can't build programs for other systems. But SBCL for Windows runs in Wine, loads the project
+  there, and =save-lisp-and-die= writes a real =.exe=.
+- The program contains SBCL, all Lisp libraries and the code. Only C libraries (=.dll=) and the
+  files of the project are beside it.
+- Building takes about half a minute, when the tools are there. They are downloaded once, 140 MB,
+  and need 1.4 GB on the disk.
+- The program has about 50 MB, 14 to 17 MB as zip. Drawing without a graphics card adds 28 MB to the
+  zip.
+- Wine finds most of the mistakes. The first try on a real Windows still found one: there was no
+  OpenGL 3.3.
+
+* What is needed when
+
+On the computer: Wine (64 bit), =7z=, =curl=, =tar= with zstd, =xvfb-run=, and SBCL with Quicklisp.
+On Arch these are the packages =wine=, =7zip=, =curl=, =zstd=, =xorg-server-xvfb= and =sbcl=. To test
+with clicks: =xdotool= and =imagemagick=.
+
+| Tool for Windows    | Version | Needed for                                                        |
+|---------------------+---------+-------------------------------------------------------------------|
+| SBCL                |   2.7.0 | always                                                            |
+| gcc, from w64devkit |  2.12.1 | cffi-grovel and cffi-libffi, the icon                             |
+| libffi, from MSYS2  |   3.8.3 | cffi-libffi: structures passed to C by value, f.e. with cl-raylib |
+| raylib              |     6.2 | cl-raylib; the same version, as the bindings are used with        |
+| Mesa, by pal1000    |  26.3.3 | OpenGL without the driver of a graphics card                      |
+
+- Pure Lisp, or cffi with only numbers, strings and pointers: SBCL is enough, and gcc for an icon.
+- w64devkit is one file to unpack, nothing has to be installed. MSYS2 itself isn't needed, only this
+  single package of it.
+- Before using another library, look at what it needs itself:
+  =objdump -p some.dll | grep "DLL Name"=. Fine are =KERNEL32=, =USER32=, =GDI32=, =SHELL32=,
+  =WINMM=, =ADVAPI32=, =WS2_32=, =msvcrt= and =api-ms-win-*=, they are parts of Windows 10 and later.
+  Everything else has to be delivered.
+
+* The example
+
+A complete small project: a window with a circle and a text, drawn with cl-raylib. It has everything
+from [[*What goes wrong]], that a program with a window needs. This writes all its files:
+
+#+begin_src sh :tangle no
+mkdir hello && cp windows-delivery-from-linux.org hello/ && cd hello
+emacs -Q --batch -l ob-tangle --eval '(org-babel-tangle-file "windows-delivery-from-linux.org")'
+sh delivery/windows.sh          # downloads the tools at the first time
+sh delivery/test-windows.sh
+#+end_src
+
+If the tools are already there, f.e. from another project, set the variable =WINDOWS_TOOLS= to their
+directory. Two builds at the same time mustn't share them.
+
+| File                       | Purpose                                                  |
+|----------------------------+----------------------------------------------------------|
+| =hello.asd=, =hello.lisp=  | the program                                              |
+| =delivery/wine.sh=         | the variables for Wine, and a function to run SBCL in it |
+| =delivery/windows.sh=      | downloads the tools, builds the program and the zip      |
+| =delivery/sources.lisp=    | collects the sources of all Lisp libraries               |
+| =delivery/build.lisp=      | runs in SBCL for Windows and writes the program          |
+| =delivery/icon.c=          | puts the icon into SBCL                                  |
+| =delivery/test-windows.sh= | tries the zip in another Wine                            |
+
+** The program
+
+#+begin_src lisp :tangle hello.asd
+(asdf:defsystem :hello
+  :version "0.1"
+  :depends-on (:cl-raylib :cffi)
+  :components ((:file "hello")))
+#+end_src
+
+#+begin_src lisp :tangle hello.lisp
+(defpackage :hello
+  (:use :cl)
+  (:export #:save-program))
+(in-package :hello)
+
+;;; Where the program is
+
+(defun program-file ()
+  "Return the file of the running program. SB-EXT:*RUNTIME-PATHNAME* is nil on Windows, if there
+is an umlaut in the path."
+  #+win32
+  (cffi:with-foreign-object (name :uint16 1000)
+    (cffi:foreign-funcall "GetModuleFileNameW" :pointer (cffi:null-pointer)
+                                               :pointer name :uint32 1000 :uint32)
+    (sb-ext:parse-native-namestring
+     (cffi:foreign-string-to-lisp name :encoding :utf-16le)))
+  #-win32
+  (truename "/proc/self/exe"))
+
+(defun program-directory ()
+  "Return the directory, the running program is in."
+  (uiop:pathname-directory-pathname (program-file)))
+
+(defun enter-directory (directory)
+  "Let the program run in DIRECTORY, so that C libraries find their files with relative names."
+  #+win32
+  (cffi:with-foreign-string (name (sb-ext:native-namestring directory) :encoding :utf-16le)
+    (cffi:foreign-funcall "SetCurrentDirectoryW" :pointer name :int))
+  directory)
+
+(defun open-libraries ()
+  "Load the C libraries. Windows looks for them beside the program, so only give their names."
+  #+win32
+  (dolist (file '("libffi-8.dll" "raylib.dll"))
+    (sb-alien:load-shared-object file :dont-save t)))
+
+;;; Drawing without a graphics card
+
+(define-condition no-window (error)
+  ()
+  (:report "The window can't be opened. Please install the driver of the graphics card."))
+
+(defun software-drawing-file (directory)
+  "Return the OpenGL of Mesa in DIRECTORY or nil."
+  (probe-file (merge-pathnames "software/opengl32.dll" directory)))
+
+(defun open-software-drawing (directory)
+  "Load the OpenGL of Mesa in DIRECTORY, before raylib looks for the one of Windows."
+  #-win32 directory
+  #+win32
+  (cffi:with-foreign-strings ((place (sb-ext:native-namestring
+                                      (merge-pathnames "software/" directory))
+                                     :encoding :utf-16le)
+                              (name "opengl32.dll" :encoding :utf-16le))
+    (cffi:foreign-funcall "SetDllDirectoryW" :pointer place :int)
+    (when (cffi:null-pointer-p (cffi:foreign-funcall "LoadLibraryW" :pointer name :pointer))
+      (error "The library to draw by software can't be loaded."))))
+
+(defun restart-with-software (arguments)
+  "Run the program again with ARGUMENTS, but without the graphics card. Return its exit code."
+  (sb-ext:process-exit-code
+   (sb-ext:run-program (sb-ext:native-namestring (program-file)) (cons "--software" arguments)
+                       :environment (cons "GALLIUM_DRIVER=llvmpipe" (sb-ext:posix-environ))
+                       ;; a program with a window may have nowhere to print to
+                       :output (and arguments t))))
+
+;;; Errors
+
+(defun log-error (condition)
+  "Write CONDITION and where it happened to the log. Return its file."
+  ;; %LOCALAPPDATA%\hello\hello.log, on Linux ~/.local/share/hello/hello.log
+  (let ((file (uiop:xdg-data-home "hello/hello.log")))
+    (ensure-directories-exist file)
+    (with-open-file (out file :direction :output :external-format :utf-8
+                              :if-exists :append :if-does-not-exist :create)
+      (format out "~&~A ~A, ~A: ~A~%" (software-type) (software-version)
+              (type-of condition) condition)
+      (sb-debug:print-backtrace :stream out :count 60))
+    file))
+
+(defun show-error (text)
+  "Show TEXT in a window, as there is no terminal."
+  #+win32
+  (cffi:with-foreign-strings ((text text :encoding :utf-16le)
+                              (title "Hello" :encoding :utf-16le))
+    (cffi:foreign-funcall "MessageBoxW" :pointer (cffi:null-pointer) :pointer text
+                                        :pointer title :uint #x10 :int))
+  #-win32
+  (format *error-output* "~&~A~%" text))
+
+(defun report-error (condition window-p)
+  "Log CONDITION and show it, with WINDOW-P in a window. Never fail."
+  (let ((file (ignore-errors (log-error condition))))
+    (ignore-errors
+     (let ((text (format nil "~A~@[~%~%Details are in ~A~]" condition
+                         (and file (sb-ext:native-namestring file)))))
+       (if window-p
+           (show-error text)
+           (format t "~&~A~%" text))))))
+
+;;; The program itself
+
+(defun hello (&key frames picture)
+  "Show the window until it is closed, or for FRAMES. Save it as the file PICTURE."
+  (raylib:init-window 640 480 "Hello")
+  ;; raylib only prints a warning, and crashes later
+  (unless (raylib:is-window-ready)
+    (error 'no-window))
+  (raylib:set-target-fps 50)
+  (loop for frame from 1
+        until (or (raylib:window-should-close) (and frames (> frame frames)))
+        do
+           (raylib:with-drawing
+             (raylib:clear-background :raywhite)
+             ;; the vector is a structure, passed by value: this needs libffi
+             (raylib:draw-circle-v (3d-vectors:vec 320.0 200.0) 80.0 :maroon)
+             (raylib:draw-text "Hello from Lisp" 200 320 30 :black)))
+  (when picture
+    (raylib:take-screenshot picture))
+  (raylib:close-window))
+
+(defun run (arguments)
+  "Do, what ARGUMENTS of the command line tell. Return the exit code."
+  (let ((software-p (equal (first arguments) "--software"))
+        (directory (program-directory)))
+    (when software-p
+      (pop arguments)
+      (open-software-drawing directory))
+    (enter-directory directory)
+    (open-libraries)
+    (handler-case
+        (cond ((equal (first arguments) "--self-test")
+               (hello :frames 20 :picture (second arguments))
+               (format t "Hello works~:[~;, drawn by software~].~%" software-p))
+              (t
+               (hello)))
+      (no-window (condition)
+        (if (or software-p (not (software-drawing-file directory)))
+            (error condition)
+            (return-from run (restart-with-software arguments)))))
+    0))
+
+(defun main ()
+  "Run the program and leave Lisp."
+  (let ((code 1))
+    (handler-bind ((serious-condition
+                     (lambda (condition)
+                       ;; nobody can close a window during a self-test
+                       (report-error condition (not (member "--self-test" sb-ext:*posix-argv*
+                                                            :test #'equal)))
+                       (sb-ext:exit :code 1 :abort t))))
+      ;; graphics drivers calculate with infinite numbers
+      (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :inexact)
+        (setf code (run (rest sb-ext:*posix-argv*)))))
+    ;; there may be no terminal
+    (ignore-errors (finish-output))
+    (sb-ext:exit :code code :abort t)))
+
+(defun save-program (file)
+  "Write the running Lisp to the program FILE and leave Lisp."
+  ;; else SBCL opens them before MAIN, and a missing one can't be reported
+  (dolist (library (cffi:list-foreign-libraries))
+    (cffi:close-foreign-library library))
+  (sb-ext:save-lisp-and-die file :executable t :toplevel #'main
+                                 ;; else SBCL reads the command line itself
+                                 :save-runtime-options t
+                                 ;; no terminal beside the window
+                                 #+win32 :application-type #+win32 :gui))
+#+end_src
+
+** Wine
+
+It has its own directory (=WINEPREFIX=), so =~/.wine= stays as it is.
+
+#+begin_src sh :tangle delivery/wine.sh
+# Used by the other scripts. Sets: here, out, tools, unpacked, lisp, and the variables for Wine.
+here=$(cd "$(dirname "$0")" && pwd)
+out=$here/out
+tools=${WINDOWS_TOOLS:-$out/windows-tools}
+unpacked=$tools/unpacked
+lisp="$unpacked/sbcl/PFiles/Steel Bank Common Lisp"
+
+export WINEPREFIX=$tools/wine WINEDEBUG=-all
+# no questions about .NET and HTML, no entries in the menu of the desktop
+export WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe="
+
+windows_path() { # file or directory, with its whole name
+    printf 'Z:%s' "$1" | tr / '\\'
+}
+
+windows_sbcl() { # directory with the DLLs, arguments for SBCL ...
+    dlls=$1; shift
+    WINEPATH="$(windows_path "$unpacked/gcc/w64devkit/bin");$(windows_path "$dlls")" \
+    SBCL_HOME="$(windows_path "$lisp")" CC=gcc \
+    C_INCLUDE_PATH="$(windows_path "$unpacked/libffi/mingw64/include")" \
+        wine "$lisp/sbcl.exe" --noinform --non-interactive --no-sysinit --no-userinit "$@"
+}
+#+end_src
+
+** Building
+
+An icon in =delivery/icon.ico= is optional. It is made from a picture with
+=magick icon.png -define icon:auto-resize=256,64,48,32,16 icon.ico=. After changing it, delete the
+file =ready= of the tools.
+
+#+begin_src sh :tangle delivery/windows.sh
+#!/bin/sh
+# Builds delivery/out/hello-windows-x86_64.zip.
+set -eu
+. "$(dirname "$0")/wine.sh"
+work=$out/windows
+name=hello-windows-x86_64
+
+fetch() { # file, checksum, address
+    [ -f "$tools/$1" ] || curl -fL --progress-bar -o "$tools/$1.part" "$3"
+    [ -f "$tools/$1" ] || mv "$tools/$1.part" "$tools/$1"
+    echo "$2  $tools/$1" | sha256sum -c --quiet
+}
+
+echo "Preparing the tools ..."
+mkdir -p "$tools"
+fetch sbcl.msi 061fc142bc8babb6c2b3e04982f803aa8a6f33a69216132b986c058745a9a5cd \
+    https://downloads.sourceforge.net/project/sbcl/sbcl/2.7.0/sbcl-2.7.0-x86-64-windows-binary.msi
+fetch gcc.exe 4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a \
+    https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe
+fetch libffi.tar.zst 760633a988e63c378ca854e3d3fa474d4506efd6fca3c5f820128d8d83d965bf \
+    https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libffi-3.8.3-1-any.pkg.tar.zst
+fetch raylib.zip 48ba378d100fe7e13fc2c35d708764b855b815596f3b0a31746e37259283961f \
+    https://github.com/raysan5/raylib/releases/download/6.2/raylib-6.2_win64_mingw-w64.zip
+fetch mesa.7z fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e \
+    https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-mingw.7z
+
+if [ ! -f "$tools/ready" ]; then
+    rm -rf "${tools:?}/unpacked"
+    mkdir -p "$unpacked/gcc" "$unpacked/raylib" "$unpacked/libffi" "$unpacked/mesa"
+    7z x -y -bso0 -o"$unpacked/gcc" "$tools/gcc.exe"
+    7z x -y -bso0 -o"$unpacked/raylib" "$tools/raylib.zip"
+    7z x -y -bso0 -o"$unpacked/mesa" "$tools/mesa.7z" x64/opengl32.dll x64/libgallium_wgl.dll
+    tar xf "$tools/libffi.tar.zst" -C "$unpacked/libffi"
+    xvfb-run -a wineboot -i > /dev/null 2>&1
+    # only unpacks it, nothing is installed
+    wine msiexec /a "$(windows_path "$tools/sbcl.msi")" /qn \
+        TARGETDIR="$(windows_path "$unpacked/sbcl")"
+    if [ -f "$here/icon.ico" ]; then
+        # the runtime of SBCL becomes the program, so it gets the icon
+        bin=$unpacked/gcc/w64devkit/bin
+        wine "$bin/gcc.exe" -O2 -o "$(windows_path "$unpacked/icon.exe")" \
+            "$(windows_path "$here/icon.c")"
+        wine "$bin/strip.exe" "$(windows_path "$lisp/sbcl.exe")"
+        wine "$unpacked/icon.exe" "$(windows_path "$lisp/sbcl.exe")" \
+            "$(windows_path "$here/icon.ico")"
+    fi
+    touch "$tools/ready"
+fi
+
+echo "Collecting the sources ..."
+rm -rf "${out:?}/windows"
+mkdir -p "$work/$name/licenses" "$work/$name/software"
+SOURCES=$work/sources LICENSES=$work/$name/licenses \
+    sbcl --non-interactive --load "$here/sources.lisp" > "$work/sources.log" 2>&1 \
+    || { tail -40 "$work/sources.log"; exit 1; }
+
+echo "Building ..."
+cp "$unpacked"/raylib/*/lib/raylib.dll "$unpacked/libffi/mingw64/bin/libffi-8.dll" "$work/$name/"
+cd "$work/$name"
+SOURCES="Z:$work/sources" PROGRAM="Z:$work/$name/hello.exe" \
+    windows_sbcl "$work/$name" --load "Z:$here/build.lisp" > "$work/build.log" 2>&1 \
+    || { tail -40 "$work/build.log"; exit 1; }
+
+cp "$unpacked"/mesa/x64/*.dll software/
+# the ones of SBCL, Mesa and the parts of raylib are still missing, see "Licenses"
+cp "$unpacked"/raylib/*/LICENSE licenses/raylib.txt
+cp "$unpacked/libffi/mingw64/share/licenses/libffi/LICENSE" licenses/libffi.txt
+cp "$unpacked/gcc/w64devkit/COPYING.MinGW-w64-runtime.txt" licenses/mingw-w64.txt
+cd ..
+rm -f "${out:?}/${name:?}.zip"
+7z a -tzip -bso0 "$out/$name.zip" "$name"
+ls -l "$out/$name.zip"
+#+end_src
+
+Quicklisp stays on Linux: this script loads the program there, looks which libraries were loaded, and
+copies their directories. The Lisp in Wine only sees these copies and needs no internet. A library
+only used on Windows (=(:feature :win32 ...)= in a system) isn't found this way, and has to be added
+by hand.
+
+#+begin_src lisp :tangle delivery/sources.lisp
+;;; Copies the project and all Lisp libraries, it needs, to the directory SOURCES, and their
+;;; licenses to LICENSES. Both are variables of the environment.
+
+(defvar *here* (uiop:pathname-parent-directory-pathname
+                (uiop:pathname-directory-pathname *load-truename*)))
+(defvar *before* (asdf:already-loaded-systems))
+(asdf:load-asd (merge-pathnames "hello.asd" *here*))
+(ql:quickload :hello :silent t)
+
+(defun copy (from to)
+  "Copy the file or directory FROM to TO."
+  (uiop:run-program (list "cp" "-rL" (string-right-trim "/" (sb-ext:native-namestring from))
+                          (sb-ext:native-namestring to))
+                    :error-output t))
+
+(defun license-file (directory)
+  "Return a file with the license in DIRECTORY or nil. Some only tell it in the README."
+  (flet ((file (&rest words)
+           (find-if (lambda (file)
+                      (some (lambda (word)
+                              (search word (file-namestring file) :test #'char-equal))
+                            words))
+                    (uiop:directory-files directory))))
+    (or (file "licen" "copying" "copyright") (file "readme") (file ".asd"))))
+
+(let ((sources (uiop:ensure-directory-pathname (uiop:getenvp "SOURCES")))
+      (licenses (uiop:ensure-directory-pathname (uiop:getenvp "LICENSES")))
+      (lisp (truename (sb-int:sbcl-homedir-pathname))))
+  (ensure-directories-exist (merge-pathnames "project/" sources))
+  (dolist (directory (remove-duplicates
+                      (loop for name in (set-difference (asdf:already-loaded-systems) *before*
+                                                        :test #'string=)
+                            for directory = (asdf:system-source-directory name)
+                            when (and directory
+                                      (not (uiop:subpathp directory *here*))
+                                      (not (uiop:subpathp directory lisp)))
+                              collect directory)
+                      :test #'equal))
+    (let ((name (first (last (pathname-directory directory))))
+          (license (license-file directory)))
+      (copy directory sources)
+      (if license
+          (copy license (merge-pathnames (format nil "~A.txt" name) licenses))
+          (format t "~&NO LICENSE: ~A~%" name))))
+  (dolist (file (append (uiop:directory-files *here* "*.lisp")
+                        (uiop:directory-files *here* "*.asd")))
+    (copy file (merge-pathnames "project/" sources))))
+#+end_src
+
+#+begin_src lisp :tangle delivery/build.lisp
+;;; Runs in SBCL for Windows. PROGRAM and SOURCES are variables of the environment, as SBCL
+;;; would read arguments itself.
+
+(require :asdf)
+(asdf:initialize-source-registry
+ `(:source-registry
+   (:tree ,(uiop:ensure-directory-pathname (uiop:getenvp "SOURCES")))
+   :ignore-inherited-configuration))
+(asdf:load-system :hello)
+(uiop:symbol-call :hello :save-program
+                  (sb-ext:parse-native-namestring (uiop:getenvp "PROGRAM")))
+#+end_src
+
+#+begin_src c :tangle delivery/icon.c
+/* Puts an icon into a Windows program: icon.exe PROGRAM ICON.ico
+   Used for the runtime of SBCL, before Lisp is added to it. */
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(int argc, char **argv)
+{
+    static unsigned char ico[1 << 20], group[6 + 14 * 32];
+    FILE *file;
+    HANDLE update;
+    size_t size;
+    int number, i;
+
+    if (argc != 3 || !(file = fopen(argv[2], "rb")))
+        return fprintf(stderr, "Usage: icon PROGRAM ICON\n"), 1;
+    size = fread(ico, 1, sizeof ico, file);
+    fclose(file);
+    number = ico[4] | ico[5] << 8;
+    if (size < 6 || number < 1 || number > 32)
+        return fprintf(stderr, "No icon\n"), 1;
+
+    if (!(update = BeginUpdateResourceA(argv[1], FALSE)))
+        return fprintf(stderr, "Can't open the program\n"), 1;
+    memcpy(group, ico, 6);
+    for (i = 0; i < number; i++) {
+        /* an entry is the same in both, but its end: position -> number */
+        unsigned char *entry = ico + 6 + 16 * i;
+        DWORD length, position;
+        memcpy(&length, entry + 8, 4);
+        memcpy(&position, entry + 12, 4);
+        if ((size_t)position + length > size)
+            return fprintf(stderr, "Damaged icon\n"), 1;
+        memcpy(group + 6 + 14 * i, entry, 12);
+        group[6 + 14 * i + 12] = i + 1;
+        if (!UpdateResourceA(update, (LPCSTR)RT_ICON, MAKEINTRESOURCEA(i + 1), 1033,
+                             ico + position, length))
+            return fprintf(stderr, "Can't add an image\n"), 1;
+    }
+    if (!UpdateResourceA(update, (LPCSTR)RT_GROUP_ICON, MAKEINTRESOURCEA(1), 1033,
+                         group, 6 + 14 * number)
+        || !EndUpdateResourceA(update, FALSE))
+        return fprintf(stderr, "Can't write the program\n"), 1;
+    return 0;
+}
+#+end_src
+
+** Testing
+
+#+begin_src sh :tangle delivery/test-windows.sh
+#!/bin/sh
+# Unpacks the zip into a directory with an umlaut and a space, and lets the program test itself
+# in a new Wine, that knows nothing about gcc and SBCL. The second test has no OpenGL.
+set -eu
+. "$(dirname "$0")/wine.sh"
+name=hello-windows-x86_64
+place=$out/test/"Jörg Test"
+mkdir -p "$place"
+7z x -y -bso0 -o"$place" "$out/$name.zip"
+export WINEPREFIX=$out/test/wine
+overrides=$WINEDLLOVERRIDES
+# not from the directory of the program, it has to find its files by itself
+cd /
+result=0
+try() { # name, overrides, expected text
+    log=$out/test/$1.log
+    if WINEDLLOVERRIDES=$2 xvfb-run -a sh -c \
+           'wineboot -i; timeout 60 wine "$1" --self-test "$2"' sh \
+           "$place/$name/hello.exe" "$1.png" > "$log" 2>&1 && grep -q "$3" "$log"
+    then echo "fine    $1, see $place/$name/$1.png"
+    else echo "FAILED  $1, see $log"; tail -5 "$log"; result=1
+    fi
+}
+try normal "$overrides" "works\."
+try software "$overrides;opengl32=n" "drawn by software"
+exit $result
+#+end_src
+
+*** The tests of the project
+
+Let them run in the SBCL, that builds the program. In the game, this found mistakes with paths. Write
+a =delivery/test.lisp=, that starts like =build.lisp= and then calls =asdf:test-system=, copy the
+library for the tests to the other sources, and run it with a script in =delivery/=:
+
+#+begin_src sh :tangle no
+. "$(dirname "$0")/wine.sh"
+cd "$out/windows/hello-windows-x86_64"
+SOURCES="Z:$out/windows/sources" windows_sbcl "$PWD" --load "Z:$here/test.lisp"
+#+end_src
+
+*** With real clicks
+
+Start the program in =xvfb-run=, wait for the window with =xdotool search --name "^Hello$"=, then move,
+press and release the mouse with short breaks, and look at it with =import -window root picture.png=.
+
+- Give each program its own screen (=xvfb-run -n 141=), two on the same one disturb each other.
+- The screen has to be larger than the window, else the pointer doesn't reach everything, f.e.
+  =-s "-screen 0 1280x1100x24"=.
+- Ask for the size of the window: in Wine it was 1024 x 1002 instead of 1024 x 1024.
+- =wineserver -k= ends all programs of the current =WINEPREFIX=. Check this variable before, else it
+  ends the ones of the user.
+
+*** Without OpenGL 3.3
+
+- =WINEDLLOVERRIDES="opengl32=n"=: Wine doesn't use its own OpenGL any more, only the one of Mesa can
+  work.
+- =MESA_GL_VERSION_OVERRIDE=2.1=: there is one, but it is too old. This also works on Linux.
+- =GALLIUM_HUD=simple,fps= shows the frames per second, if Mesa draws.
+
+* What goes wrong
+
+** Building
+
+| Seen                                              | Cause and solution                                                                |
+|---------------------------------------------------+-----------------------------------------------------------------------------------|
+| Wine asks for Mono and Gecko                      | =WINEDLLOVERRIDES=, see =wine.sh=                                                 |
+| SBCL is unpacked with strange names of files      | =7z= can open the =.msi=, but loses the directories; use =msiexec /a=             |
+| gcc or =ffi.h= isn't found                        | =WINEPATH= for programs and DLLs, =C_INCLUDE_PATH= for headers, =CC=gcc=          |
+| =could not find package 'libffi'=                 | harmless, cffi goes on and finds the header with =C_INCLUDE_PATH=                 |
+| arguments for the script don't arrive             | SBCL reads them itself; use variables of the environment                          |
+| the program stops before =main=, a DLL is missing | SBCL opens the libraries again at the start; close them before saving             |
+| SBCL reads the command line of the program        | =:save-runtime-options t=                                                         |
+| a terminal beside the window                      | =:application-type :gui=                                                          |
+| the program is only SBCL, without the project     | the icon or =strip= came too late: they cut off the Lisp at the end of the =.exe= |
+
+The last one was tried: icon and =strip= are fine for =sbcl.exe= before saving. Afterwards, the program
+still starts, but greets with "This is SBCL 2.7.0". =strip= isn't necessary, it saves 2 MB.
+
+The compiled files are in =AppData/Local/cache/common-lisp= inside of =WINEPREFIX=, they never mix with
+the ones of Linux.
+
+** Names with umlauts
+
+SBCL for Windows gives C functions their strings in UTF-8, but these functions expect the characters,
+Windows is set to. So names with other letters than the ones of ASCII go wrong, and =C:\Users\Jörg\=
+is a normal place. This was tried:
+
+| In a directory with an umlaut                        | Result             |
+|------------------------------------------------------+--------------------|
+| =open= in Lisp                                       | fine               |
+| =sb-ext:*runtime-pathname*= in a saved program       | =nil=              |
+| =sb-alien:load-shared-object= with the whole path    | "Module not found" |
+| raylib with the whole path of a file                 | doesn't find it    |
+| raylib with a path relative to the current directory | fine               |
+
+The solution, as in the example:
+
+- Ask Windows for the program with =GetModuleFileNameW=.
+- Go to its directory with =SetCurrentDirectoryW=, and give C libraries only relative names in ASCII.
+- Load DLLs only by their name, Windows looks beside the program first.
+- For own calls, use the functions of Windows with =W= at the end and =:encoding :utf-16le=.
+- Read and write files chosen by the user in Lisp, not in C.
+
+Spaces and brackets were no problem for the program itself. But =[= and =*= are special in paths of Lisp,
+so use =sb-ext:parse-native-namestring= and =sb-ext:native-namestring=.
+
+** Files
+
+- =sb-ext:native-namestring= returns backslashes. SBCL reads both kinds.
+- There is no single root, but drives. =GetLogicalDrives= returns them as bits, the lowest is =A:=.
+- Forbidden in names: =< > : " | ? *= and both slashes. This also concerns tests, that create files.
+- =uiop:xdg-data-home= is =%LOCALAPPDATA%=, the right place for logs and settings.
+
+** Running
+
+- /Floating point/: drivers of graphics cards divide by zero. Run everything in
+  =sb-int:with-float-traps-masked=.
+- /Errors/: without a terminal, nobody sees them. Write a log with a backtrace, and show a window with
+  =MessageBoxW=. The log from a real Windows was, what explained the crash there.
+- /Printing/ may fail without a terminal, so protect it at the end with =ignore-errors=.
+- /Random numbers/: =*random-state*= is saved with the program, so it is the same at each start. Use
+  =(make-random-state t)=.
+
+** OpenGL
+
+raylib needs OpenGL 3.3. Windows itself only has 1.1, everything newer comes with the driver of the
+graphics card. It is missing in many virtual machines, in some remote desktops, and with the
+"Microsoft Basic Display Adapter". raylib then only prints a warning and goes on, and the program
+crashes at the first image with a =MEMORY-FAULT-ERROR=.
+
+- Check =raylib:is-window-ready= after =raylib:init-window=.
+- Deliver =opengl32.dll= and =libgallium_wgl.dll= of Mesa in an own directory. Beside the program they
+  would always be used, also with a good graphics card.
+- If there is no window, start the program again and load them before raylib. In the same process it is
+  too late, the library of the system is already loaded.
+- =GALLIUM_DRIVER=llvmpipe= chooses the fast way to draw with the processor. The game reached its 50
+  frames per second with it, on a computer with 16 cores.
+
+** Network
+
+- usocket and bordeaux-threads work. But with usocket 0.9.0, the =:timeout= of =socket-connect= does
+  nothing on Windows. Use an own thread, that gives up after some time.
+- A program in Wine and one on Linux can talk to each other on the same computer. This is a good test,
+  if both have to calculate the same.
+
+* Licenses
+
+The package contains parts of others, so their notices have to be in it. This isn't legal advice.
+
+| Part                      | License            | Where the text is                                                           |
+|---------------------------+--------------------+-----------------------------------------------------------------------------|
+| SBCL                      | public domain, BSD | =COPYING= in its sources                                                    |
+| MinGW-w64 runtime         | several free ones  | =COPYING.MinGW-w64-runtime.txt= in w64devkit; it is in SBCL, raylib, libffi |
+| libffi                    | MIT                | in the package of MSYS2                                                     |
+| raylib                    | zlib               | =LICENSE= in the zip                                                        |
+| GLFW and others in raylib | zlib, MIT          | in the sources of raylib, =src/external/=                                   |
+| Mesa                      | MIT                | =licenses/MIT= in its sources                                               |
+| LLVM, in Mesa             | Apache 2.0         | =llvm/LICENSE.TXT= in its sources                                           |
+| zstd, zlib, xxHash        | BSD, zlib          | in their sources; they are in Mesa                                          |
+| Lisp libraries            | mostly MIT, zlib   | =sources.lisp= copies them; look for "NO LICENSE" in =sources.log=          |
+
+The finished texts for SBCL, Mesa with its parts, and the parts of raylib are in the repository of the
+game, in =delivery/windows/= and =delivery/raylib-parts-license.txt=.
+
+* What Wine doesn't show
+
+Try this on a real Windows:
+
+- the driver of the graphics card, or that there is none, and the speed
+- the warning about an unknown publisher, as the program isn't signed ("More info", "Run anyway"), and
+  virus scanners
+- the scaling of the screen with 125 or 150 %
+- the firewall, if the program uses the network
+- starting the program inside of the zip: it finds neither its libraries nor its files. Tell the
+  users to unpack all of it.
+
+If it fails, ask for the log.
+
+* Other ways
+
+| Way                          | Why not                                                           |
+|------------------------------+-------------------------------------------------------------------|
+| virtual machine with Windows | large, needs a license, hard to use from a script; good to test   |
+| GitHub Actions               | a real Windows, but the code has to be there, and it takes longer |
+| the Linux program in WSL2    | too much to ask of the users                                      |
+
+* Where this comes from
+
+The game "The World" uses the same way, with more of everything: https://github.com/okflo/the-world
+
+| File in the game                       | What is more in it                                        |
+|----------------------------------------+-----------------------------------------------------------|
+| =delivery/windows.sh=                  | the same as here, for the game                            |
+| =delivery/test-windows.sh=             | the same as here                                          |
+| =main.lisp=                            | a log with a limit for its size, a larger self-test       |
+| =file-browser/=                        | drives, names of files and directories on Windows         |
+| =connection.lisp=                      | the network with threads and a time limit                 |
+| =delivery/linux.sh=, =delivery/linux/= | for Linux: a container with an old glibc, and an AppImage |
+
+The game engine Trial builds for Windows with Wine, too, and recommends it in its documentation.
