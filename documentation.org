@@ -167,6 +167,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =players.lisp=        | players and factions                                          |
 | =actors.lisp=         | kinds of actors, terrain and pace                             |
 | =sights.lisp=         | animals to look at, not part of the world                     |
+| =glimpses.lisp=       | short moves of idle actors, not part of the world             |
 | =load-assets.lisp=    | textures and shaders (GUI)                                    |
 | =the-world.lisp=      | the class =world=, starting places, the steps of time         |
 | =movement.lisp=       | finding and following ways                                    |
@@ -608,6 +609,10 @@ game.
 Animals (/sights/) are only decoration: where they are follows from the coords and the time
 alone, nothing of it is stored.
 
+The short moves of idle actors (/glimpses/) are decoration, too. There are no further images for
+them: =glimpse-parts= cuts the image of the actor into pieces, f.e. the hat, moves them and adds
+some lines and circles.
+
 * License
 
 The code and everything in =assets/= are under the zlib license, see =LICENSE=. Everybody may use,
@@ -916,6 +921,17 @@ In =sights.lisp=:
 | =+sight-zoom+=   | =0.2=   |   | if the map is smaller than this, no animals are drawn            |
 | =+peek-depth+=   | =30=    |   | how much is drawn of an animal below the top of what is in front |
 
+*** Short moves of actors
+
+In =glimpses.lisp=:
+
+| Variable          | Default    |   | Effect                                                          |
+|-------------------+------------+---+-----------------------------------------------------------------|
+| =+glimpses+=      | /list/     |   | which actors make which moves, and how long they take           |
+| =+glimpse-pause+= | =25=       |   | each idle actor makes one of its moves during that many seconds |
+| =+glimpse-zoom+=  | =0.2=      |   | if the map is smaller than this, nobody makes them              |
+| =+feet+=          | =(80 150)= | W | the point between the feet in the images of actors              |
+
 *** Images, water and fog
 
 In =load-assets.lisp=:
@@ -1216,6 +1232,13 @@ themselves. Ships have the task =:anchor=, so they are none and need an order.
    of =actors_sheet.png=.
 3. Add it to =:trains= of a building in =+overlays+=.
 4. Perhaps give it an own height of its jumps in =+jump-heights+=.
+5. Perhaps let it make short moves, while it is idle, see below.
+
+** A new short move of an actor
+
+1. Add its name and the seconds it takes to the kind of actor in =+glimpses+=.
+2. Write a method of =glimpse-parts= for the name. It returns the pieces of the image, for the time
+   passed from 0 to 1. At 0 and 1 they have to look like the unchanged image.
 
 ** A new building
 

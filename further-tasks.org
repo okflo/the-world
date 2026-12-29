@@ -406,6 +406,17 @@ CLOSED: [2026-12-29 Tue]
   or rather the oldest still standing building.
 -> without a building, it is the first actor. harvesting has the key V now.
 
+** DONE Add Eyecandy
+CLOSED: [2026-12-29 Tue]
+Actors make short moves or glimpses randomly:
+- swordsman: wink or salutate
+- orcs: fart or shrug
+- amazons: salute with their spear or wave their spear for victory
+- elves: cower or jump shortly away.
+- wizards: raise their hat to the player
+-> glimpses.lisp: each idle actor does it about every 25 seconds, see
+  +glimpses+ and +glimpse-pause+.
+
 * bugs
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]

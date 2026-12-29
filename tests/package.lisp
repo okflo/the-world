@@ -90,6 +90,8 @@
                 #:islands-p #:switch-islands
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
+                #:+glimpses+ #:+glimpse-pause+ #:current-glimpse #:glimpse-parts
+                #:shown-glimpse #:turned #:span
                 #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; game
                 #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers

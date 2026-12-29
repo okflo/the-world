@@ -138,6 +138,8 @@ game-menu.lisp.")
    (dialog :initform nil :accessor dialog
            :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE,
 :ABOUT or :LEAVE, or nil.")
+   (resting :initform (make-hash-table :test 'eq) :accessor resting
+            :documentation "Actor -> time, since when it is idle, see SHOWN-GLIMPSE.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
           :documentation "Actor -> (dx dy scale), how it is currently drawn
 relative to its location."))
@@ -1342,7 +1344,8 @@ that were selected with the rubber band, as long as they are there."
         unless (alive-p actor)
           do
              ;; removing the current key is allowed
-             (remhash actor (poses view))))
+             (remhash actor (poses view))
+             (remhash actor (resting view))))
 
 (defun close-popup (view)
   "Close the popup and forget, what it has listed."
@@ -2070,6 +2073,74 @@ So nothing jumps, if actors come to a tile or leave it."
                                (player-color (owner actor)))
         (raylib:draw-text text (+ x (* 2 border)) (+ y border) font-size :white)))))
 
+;;; Short moves of idle actors, see glimpses.lisp
+
+(defun shown-glimpse (view actor time)
+  "Return the values of CURRENT-GLIMPSE for ACTOR at TIME, nil, if it is busy."
+  (cond
+    ((or (not (eq (status actor) :idle)) (way actor) (plusp (busy-seconds actor)))
+     (remhash actor (resting view))
+     nil)
+    (t
+     (let ((since (or (gethash actor (resting view))
+                      (setf (gethash actor (resting view)) time))))
+       (when (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+         (current-glimpse (kind actor) (id actor) time since))))))
+
+(defgeneric draw-part (kind texture left top scale tint &rest properties)
+  (:documentation "Draw a part of GLIMPSE-PARTS with PROPERTIES. The image TEXTURE of the
+actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TINT."))
+
+(defmethod draw-part ((kind (eql :piece)) texture left top scale tint &rest properties)
+  (destructuring-bind ((x y width height)
+                       &key (dx 0) (dy 0) (angle 0) (pivot '(0 0)) (stretch '(1 1)))
+      properties
+    (destructuring-bind (pivot-x pivot-y) pivot
+      (destructuring-bind (x-scale y-scale) (mapcar (lambda (n) (* n scale)) stretch)
+        (raylib:draw-texture-pro
+         texture
+         (raylib:make-rectangle :x x :y y :width width :height height)
+         (raylib:make-rectangle :x (+ left (* scale (+ pivot-x dx)))
+                                :y (+ top (* scale (+ pivot-y dy)))
+                                :width (* width x-scale) :height (* height y-scale))
+         (vec (* x-scale (- pivot-x x)) (* y-scale (- pivot-y y)))
+         (float angle 1.0)
+         tint)))))
+
+(defun part-color (color)
+  "Return COLOR, a list of three or four numbers, as raylib needs it."
+  (destructuring-bind (red green blue &optional (opacity 255)) color
+    (raylib:make-rgba red green blue opacity)))
+
+(defmethod draw-part ((kind (eql :line)) texture left top scale tint &rest properties)
+  (declare (ignore texture tint))
+  (destructuring-bind (x1 y1 x2 y2 width color) properties
+    (raylib:draw-line-ex (vec (+ left (* scale x1)) (+ top (* scale y1)))
+                         (vec (+ left (* scale x2)) (+ top (* scale y2)))
+                         (float (* scale width) 1.0)
+                         (part-color color))))
+
+(defmethod draw-part ((kind (eql :circle)) texture left top scale tint &rest properties)
+  (declare (ignore texture tint))
+  (destructuring-bind (x y radius color) properties
+    (raylib:draw-circle-v (vec (+ left (* scale x)) (+ top (* scale y)))
+                          (float (* scale radius) 1.0)
+                          (part-color color))))
+
+(defun draw-actor-image (view actor left top scale)
+  "Draw the image of ACTOR with its upper left corner at LEFT, TOP."
+  (let ((texture (texture-of actor))
+        ;; bluish, if it is slowed down
+        (tint (if (> (slowness actor) 1)
+                  (raylib:make-rgba 150 200 255 255)
+                  :white)))
+    (multiple-value-bind (motion passed) (shown-glimpse view actor (raylib:get-time))
+      (if motion
+          (loop for (kind . properties) in (glimpse-parts motion passed)
+                do
+                   (apply #'draw-part kind texture left top scale tint properties))
+          (raylib:draw-texture-ex texture (vec left top) 0.0 (float scale 1.0) tint)))))
+
 (defun draw-actor (view actor selected-p)
   "Draw ACTOR in its pose and return x and y of its upper left corner as values."
   (multiple-value-bind (center-x center-y height) (actor-center view actor)
@@ -2086,12 +2157,7 @@ So nothing jumps, if actors come to a tile or leave it."
       (when (plusp height)
         (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
                              (raylib:make-rgba 0 0 0 90)))
-      (raylib:draw-texture-ex (texture-of actor) (vec left top)
-                              0.0 (float scale 1.0)
-                              ;; bluish, if it is slowed down
-                              (if (> (slowness actor) 1)
-                                  (raylib:make-rgba 150 200 255 255)
-                                  :white))
+      (draw-actor-image view actor left top scale)
       (draw-group-numbers view actor left (- feet-y (* 0.5 half)) half)
       (draw-life actor (+ left (* 0.5 half)) (- top (* 0.1 half)) half)
       (values left top))))

@@ -1,0 +1,123 @@
+(in-package :the-world-tests)
+
+(define-test glimpses)
+
+(defun covered-part (parts)
+  "Return, how much of the image of an actor is covered by the pieces in PARTS."
+  (let ((covered (make-array '(160 160) :initial-element nil)))
+    (loop for (kind area) in parts
+          when (eq kind :piece)
+            do
+               (destructuring-bind (left top width height) area
+                 (loop for x from left below (+ left width)
+                       do
+                          (loop for y from top below (+ top height)
+                                do
+                                   (setf (aref covered x y) t)))))
+    (/ (loop for i from 0 below (array-total-size covered)
+             count (row-major-aref covered i))
+       (array-total-size covered))))
+
+(defun moved-p (part)
+  "Return true, if PART is a piece, that isn't at its place in the image."
+  (destructuring-bind (kind area &rest properties) part
+    (declare (ignore area))
+    (when (eq kind :piece)
+      (destructuring-bind (&key (dx 0) (dy 0) (angle 0) pivot (stretch '(1 1)))
+          properties
+        (declare (ignore pivot))
+        (notevery (lambda (number) (< (abs number) 1/1000))
+                  (list dx dy angle (1- (first stretch)) (1- (second stretch))))))))
+
+(define-test glimpse-table
+  :parent glimpses
+  (loop for (kind . motions) in +glimpses+
+        do
+           (true (assoc kind +actors+))
+           (loop for (motion seconds) in motions
+                 do
+                    (true (< 0 seconds +glimpse-pause+))
+                    ;; it begins and ends with the unchanged image
+                    (loop for passed in '(0 1)
+                          for parts = (glimpse-parts motion passed)
+                          do
+                             (false (some #'moved-p parts) "~A at ~A" motion passed)
+                             (true (> (covered-part parts) 0.97)
+                                   "~A at ~A is complete" motion passed))
+                    ;; in between, something happens, all with possible colors
+                    (loop for step from 1 below 40
+                          for parts = (glimpse-parts motion (/ step 40))
+                          count (some #'moved-p parts) into moved
+                          do
+                             (loop for part in parts
+                                   for color = (first (last part))
+                                   unless (eq (first part) :piece)
+                                     do
+                                        (unless (every (lambda (n)
+                                                         (typep n '(integer 0 255)))
+                                                       color)
+                                          (true nil "~A has the color ~A" motion color)))
+                          finally
+                             (true (> moved 10) "~A moves" motion)))))
+
+(define-test when-actors-move
+  :parent glimpses
+  (false (current-glimpse :farmer 1 5 0) "Farmers have no time for that")
+  (loop with number = 0
+        with motions = nil
+        with before = nil
+        for time from 0 below (* 40 +glimpse-pause+) by 1/10
+        for (motion passed) = (multiple-value-list (current-glimpse :orc 7 time -100))
+        do
+           (when motion
+             (unless (<= 0 passed 1)
+               (true nil "Passed ~A" passed))
+             (pushnew motion motions))
+           (when (and motion (not before))
+             (incf number))
+           (setf before motion)
+        finally
+           (true (<= 39 number 41) "Once in each pause")
+           (is = 2 (length motions) "Not always the same"))
+  ;; not all at once
+  (true (< (loop for id from 0 below 100
+                 count (current-glimpse :wizard id 1000 0))
+           30))
+  ;; nobody starts in the middle
+  (let ((time (loop for time from 0 by 1/10
+                    when (> (or (nth-value 1 (current-glimpse :elf 3 time -100)) 0) 1/2)
+                      return time)))
+    (true (current-glimpse :elf 3 time (- time 20)))
+    (false (current-glimpse :elf 3 time (- time 1/10)))))
+
+(define-test only-idle-actors-move
+  :parent glimpses
+  (let* ((world (draw-world "....." "....."))
+         (wizard (place-actor world (anna world) :wizard '(1 1)))
+         (view (make-instance 'view :world world :player (anna world)))
+         (moving (loop for time from 0 to 1000 by 1/2
+                       when (shown-glimpse view wizard time)
+                         collect time)))
+    (true (> (length moving) 100))
+    (flet ((moves-p ()
+             (loop for time in moving thereis (shown-glimpse view wizard time))))
+      (true (moves-p))
+      (dolist (status '(:moving :working :fighting))
+        (setf (status wizard) status)
+        (false (moves-p) "~A" status))
+      (setf (status wizard) :idle
+            (the-world::busy-seconds wizard) 1)
+      (false (moves-p) "It attacks")
+      (setf (the-world::busy-seconds wizard) 0
+            (raylib:camera2d-zoom (the-world::camera view)) 0.1)
+      (false (moves-p) "The map is too small"))))
+
+(define-test turning
+  :parent glimpses
+  (loop for value in (turned '(2 1) '(1 1) 90)
+        for right in '(1 2)
+        do
+           (true (< (abs (- value right)) 1/1000) "Clockwise on the screen"))
+  (is = 0 (span 0.1 0.2 0.4))
+  (is = 1/2 (span 3/10 2/10 4/10))
+  (is = 1 (span 0.9 0.2 0.4)))

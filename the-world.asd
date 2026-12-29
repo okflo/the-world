@@ -19,6 +19,7 @@
                (:file "players" :depends-on ("packages" "resources"))
                (:file "actors" :depends-on ("packages" "map" "players"))
                (:file "sights" :depends-on ("packages"))
+               (:file "glimpses" :depends-on ("packages" "sights"))
                (:file "load-assets"
                 :depends-on ("packages" "map" "players" "actors" "sights"))
                (:file "the-world" :depends-on ("packages" "chance" "map" "actors"))
@@ -68,7 +69,7 @@
                 :depends-on ("packages" "features" "players" "actors" "computer"
                              "computer-ships" "game" "session" "saving" "connection"))
                (:file "gui"
-                :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
+                :depends-on ("packages" "features" "exploring" "sights" "glimpses" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
                              "orders" "computer" "game" "ships" "saving" "session"
                              "network"))
@@ -111,6 +112,7 @@
                (:file "computer")
                (:file "exploring" :depends-on ("package" "helpers"))
                (:file "sights" :depends-on ("package" "helpers"))
+               (:file "glimpses" :depends-on ("package" "helpers"))
                (:file "gui")
                (:file "game")
                (:file "start-screen")

@@ -1,0 +1,194 @@
+(in-package :the-world)
+
+;;; Glimpses: actors, that have nothing to do, make short moves now and then: they wink,
+;;; shrug or raise their hat. Like the animals in sights.lisp, they are only something to
+;;; look at and no part of the world. When they happen follows from the id of the actor and
+;;; the time alone. How they are drawn is part of gui.lisp.
+
+(defparameter +glimpses+
+  '((:swordsman (:wink 1.6) (:salute 2.6))
+    (:orc       (:fart 2.4) (:shrug 1.8))
+    (:amazon    (:raise-spear 2.4) (:wave-spear 3.0))
+    (:elf       (:cower 2.2) (:jump-aside 2.2))
+    (:wizard    (:raise-hat 2.8)))
+  "Kind of actor -> list of its short moves and how many seconds they take. Without any
+entry, it always stands still.")
+
+(defparameter +glimpse-pause+ 25
+  "Each idle actor makes one of its moves during that many seconds.")
+
+(defparameter +glimpse-zoom+ 0.2
+  "If the map is smaller than this, nobody makes such moves.")
+
+(defun current-glimpse (kind id time since)
+  "Return the move of +GLIMPSES+, that the actor of KIND with ID makes at TIME, or nil.
+The second value is, how much of it has passed from 0 to 1. The actor is idle SINCE that
+time: it doesn't start in the middle of a move."
+  (let ((glimpses (rest (assoc kind +glimpses+))))
+    (when glimpses
+      ;; the actors don't move all at once
+      (multiple-value-bind (turn seconds)
+          (floor (+ time (* +glimpse-pause+ (chance-number 1 id))) +glimpse-pause+)
+        (destructuring-bind (motion duration)
+            (elt glimpses (floor (* (length glimpses) (chance-number 2 id turn))))
+          (let ((passed (- seconds
+                           (* (chance-number 3 id turn) (- +glimpse-pause+ duration)))))
+            (when (and (<= 0 passed duration)
+                       (<= since (- time passed)))
+              (values motion (/ passed duration)))))))))
+
+;;; An image is cut into pieces, that are moved, and some lines and circles are added. All
+;;; numbers are pixels of the image of the actor in actors_sheet.png, 160 wide and high.
+
+(defgeneric glimpse-parts (motion passed)
+  (:documentation "Return a list of what to draw for an actor, the first one first, if
+PASSED (from 0 to 1) of MOTION is over. Each is one of:
+(:piece (x y width height) &key dx dy angle pivot stretch)
+   This piece of the image, moved by DX, DY, turned by ANGLE (in degrees, clockwise) around
+   the point PIVOT and stretched from there by the two factors STRETCH.
+(:line x1 y1 x2 y2 width color)
+(:circle x y radius color)
+   COLOR is a list of red, green, blue and optionally the opacity from 0 to 255."))
+
+(defparameter +feet+ '(80 150)
+  "The point between the feet in the images of actors.")
+
+(defun pieces (&rest areas)
+  "Return parts, that show these AREAS of the image, where they are."
+  (mapcar (lambda (area) (list :piece area)) areas))
+
+(defun between (from to part)
+  "Return the point, that is PART (from 0 to 1) of the way FROM one point TO another."
+  (mapcar (lambda (a b) (+ a (* part (- b a)))) from to))
+
+(defun turned (point pivot angle)
+  "Return POINT turned by ANGLE (in degrees, clockwise) around PIVOT."
+  (destructuring-bind (dx dy) (mapcar #'- point pivot)
+    (let* ((radians (* angle (/ pi 180)))
+           (sine (sin radians))
+           (cosine (cos radians)))
+      (mapcar #'+ pivot (list (- (* cosine dx) (* sine dy))
+                              (+ (* sine dx) (* cosine dy)))))))
+
+(defun span (passed start end)
+  "Return, how much of the time from START to END is over, from 0 to 1."
+  (max 0 (min 1 (/ (- passed start) (- end start)))))
+
+(defun arm (shoulder hand)
+  "Return parts for a white arm with a black border from SHOULDER to HAND."
+  (loop for (width color) in '((10 (0 0 0)) (6 (255 255 255)))
+        append (list (list* :circle (append shoulder (list (/ width 2) color)))
+                     (list* :line (append shoulder hand (list width color))))
+        collect (list* :circle (append hand (list (1+ (/ width 2)) color)))))
+
+(defmethod glimpse-parts ((motion (eql :wink)) passed)
+  (let* ((neck '(80 69))
+         (angle (* 8 (fading passed 0.25)))
+         (spark (* 6 (sin (* pi (span passed 0.3 0.6))))))
+    (flet ((line (from to)
+             (append '(:line) (turned from neck angle) (turned to neck angle)
+                     '(2 (0 0 0)))))
+      (append (pieces '(0 70 160 90))
+              (list (list :piece '(0 0 160 70) :angle angle :pivot neck))
+              (when (< 0.25 passed 0.7)
+                (list (append '(:circle) (turned '(76 57) neck angle)
+                              '(4 (255 255 255)))
+                      (line '(72 57) '(76 59))
+                      (line '(76 59) '(80 57))))
+              (when (plusp spark)
+                (list (line (list (- 60 spark) 48) (list (+ 60 spark) 48))
+                      (line (list 60 (- 48 spark)) (list 60 (+ 48 spark)))))))))
+
+(defmethod glimpse-parts ((motion (eql :salute)) passed)
+  ;; the sword swings from the ground to the front of the face
+  (let* ((part (fading passed 0.3))
+         (hand (between '(108 95) '(104 74) part)))
+    (append (pieces '(0 0 96 160) '(96 0 64 69) '(119 69 41 78) '(96 147 64 13))
+            (arm '(95 76) hand)
+            ;; the pommel is beside the old arm
+            (loop for area in '((105 82 14 14) (99 96 20 51))
+                  collect (list :piece area
+                                :dx (- (first hand) 108) :dy (- (second hand) 95)
+                                :pivot '(108 95) :angle (* -180 part))))))
+
+(defmethod glimpse-parts ((motion (eql :fart)) passed)
+  (append (pieces '(0 148 160 12))
+          (list (list :piece '(0 0 160 148)
+                      :pivot +feet+ :angle (* 7 (fading passed 0.2))))
+          (loop for number from 0 below 5
+                for way = (span passed (+ 0.15 (* 0.09 number)) (+ 0.6 (* 0.09 number)))
+                when (< 0 way 1)
+                  collect (list :circle
+                                (- 58 (* 52 way))
+                                (- 122 (* (- (* 14 number) 16) way))
+                                (+ 4 (* 11 way))
+                                (list 140 165 50 (round (* 210 (- 1 way))))))))
+
+(defmethod glimpse-parts ((motion (eql :shrug)) passed)
+  (let* ((part (fading passed 0.3))
+         (up (* -9 part)))
+    (append (pieces '(60 66 42 94) '(0 120 60 40) '(102 134 58 26) '(0 0 60 56)
+                    '(102 0 58 36))
+            ;; the shoulders rise and the hands turn outwards
+            (list (list :piece '(0 56 60 64)
+                        :dy up :pivot '(57 72) :angle (* 14 part))
+                  (list :piece '(60 66 7 14) :dy up)
+                  (list :piece '(93 66 9 14) :dy up)
+                  (list :piece '(102 36 58 98)
+                        :dy up :pivot '(103 72) :angle (* -10 part))
+                  (list :piece '(60 0 42 66) :dy (* 3 part))))))
+
+(defun spear-parts (up angle)
+  "Return the parts of an amazon, who holds the spear UP and turned by ANGLE."
+  (let ((hand (list 102 (- 96 up))))
+    (append (pieces '(0 0 98 160) '(98 45 3 45) '(98 98 2 50) '(98 148 62 12))
+            ;; hair, where the arm was
+            (when (plusp up)
+              '((:line 94 78 99 90 9 (0 0 0))))
+            (loop for area in '((98 0 62 45) (101 45 59 45) (100 98 60 50) (98 90 62 8))
+                  collect (list :piece area :dy (- up) :pivot '(102 96) :angle angle))
+            (when (plusp up)
+              (arm '(92 76) hand)))))
+
+(defmethod glimpse-parts ((motion (eql :raise-spear)) passed)
+  ;; up twice
+  (spear-parts (* 30 (max (fading (span passed 0 0.45) 0.4)
+                          (fading (span passed 0.45 1) 0.3)))
+               0))
+
+(defmethod glimpse-parts ((motion (eql :wave-spear)) passed)
+  (let ((part (fading passed 0.2)))
+    (spear-parts (* 34 part) (* 20 part (sin (* 6 pi passed))))))
+
+(defmethod glimpse-parts ((motion (eql :cower)) passed)
+  (let ((part (fading passed 0.2)))
+    (list (list :piece '(0 0 160 160)
+                :pivot +feet+
+                :stretch (list (+ 1 (* 0.12 part)) (- 1 (* 0.38 part)))
+                ;; it trembles
+                :dx (* 1.5 part (sin (* 40 pi passed)))))))
+
+(defmethod glimpse-parts ((motion (eql :jump-aside)) passed)
+  ;; away with one jump and back with another
+  (let ((away (span passed 0.1 0.3))
+        (back (span passed 0.7 0.9)))
+    (list (list :piece '(0 0 160 160)
+                :dx (* -50 (- away back))
+                :dy (* -28 (+ (sin (* pi away)) (sin (* pi back))))))))
+
+(defmethod glimpse-parts ((motion (eql :raise-hat)) passed)
+  (let ((reach (fading passed 0.25))
+        (lift (* 26 (fading (span passed 0.22 0.78) 0.3))))
+    (append (when (plusp lift)
+              ;; nobody has seen the top of this head before
+              '((:circle 80 56 12 (0 0 0)) (:circle 80 56 10 (255 255 255))))
+            (pieces '(0 0 63 48) '(0 48 54 7) '(0 55 160 105))
+            ;; the robe, where the arm was
+            (when (plusp reach)
+              (list (list :piece '(91 112 10 36) :dy -38)))
+            (list (list :piece '(63 0 97 48) :dy (- lift))
+                  (list :piece '(54 48 106 7) :dy (- lift))
+                  ;; the arm with its hand reaches for the brim and follows the hat
+                  (list :piece '(86 76 16 36)
+                        :pivot '(94 78) :angle (* -168 reach)
+                        :stretch (list 1 (+ 1 (/ lift 32))))))))
