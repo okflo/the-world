@@ -151,9 +151,20 @@ SECONDS."
   "Test, that FORM becomes true, while time passes for PARTIES."
   `(true (wait-until (lambda () ,form) (list ,@parties)) "~S" ',form))
 
-(defmacro with-party ((host address &key (computers 1)) &body body)
+(defun quiet-port ()
+  "Return a port, that is free for TCP and UDP. With 0 for any port, it may be used for UDP. It is one
+of those, that systems don't give to programs by themselves."
+  (loop for port = (+ 20000 (random 10000 (make-random-state t)))
+        until (ignore-errors
+               (usocket:socket-close (usocket:socket-listen "0.0.0.0" port))
+               (usocket:socket-close (the-world::open-datagrams port))
+               t)
+        finally
+           (return port)))
+
+(defmacro with-party ((host address &key (computers 1) (port 0)) &body body)
   "Evaluate BODY, while HOST is an open party at ADDRESS."
-  `(let* ((,host (open-party (default-participants ,computers) 0))
+  `(let* ((,host (open-party (default-participants ,computers) ,port))
           (,address (format nil "127.0.0.1:~D" (the-world::port ,host))))
      (declare (ignorable ,address))
      (unwind-protect (progn ,@body)
@@ -381,7 +392,7 @@ SECONDS."
 
 (define-test finding-games
   :parent network
-  (with-party (host address)
+  (with-party (host address :port (quiet-port))
     (let ((search (search-games (the-world::port host))))
       (unwind-protect
            (progn
