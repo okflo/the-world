@@ -10,33 +10,35 @@
 
 ;; The order has to be the same as in the sheet of the actors.
 (defparameter +actors+
-  '((:wizard     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 50
+  '((:wizard     :weight 8 :seconds-per-tile 2.5 :terrain (:land :mountain) :life 50
                  :attacks (:lightning :frost :fireball :heal :staff)
                  :cost (:grain 40 :gold 30) :training-seconds 30 :eats 2)
-    (:elf        :seconds-per-tile 1.5 :sight 6 :terrain (:land) :life 60
+    (:elf        :weight 7 :seconds-per-tile 1.5 :sight 6 :terrain (:land) :life 60
                  :attacks (:bow :dagger)
                  :cost (:grain 40 :gold 20) :training-seconds 25 :eats 2)
-    (:orc        :seconds-per-tile 2.0 :terrain (:land :mountain) :life 140
+    (:orc        :weight 14 :seconds-per-tile 2.0 :terrain (:land :mountain) :life 140
                  :attacks (:axe)
                  :cost (:grain 50) :training-seconds 20 :eats 2)
-    (:swordsman  :seconds-per-tile 2.0 :terrain (:land) :life 100
+    (:swordsman  :weight 10 :seconds-per-tile 2.0 :terrain (:land) :life 100
                  :attacks (:sword)
                  :cost (:grain 40) :training-seconds 15 :eats 2)
-    (:farmer     :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
+    (:farmer     :weight 8 :seconds-per-tile 2.5 :terrain (:land :mountain) :life 40
                  :attacks (:pitchfork)
                  :tasks (:search :build :harvest :repair :clear)
                  :cost (:grain 50) :training-seconds 20)
-    (:paper-ship :seconds-per-tile 2.0 :terrain (:sea)
+    (:paper-ship :weight 5 :capacity 15 :tasks (:anchor)
+                 :seconds-per-tile 2.0 :terrain (:sea)
                  :cost (:wood 20) :training-seconds 8)
-    (:swan       :seconds-per-tile 1.5 :sight 7 :terrain (:sea :meadow))
-    (:goose      :seconds-per-tile 0.8 :sight 8 :terrain :any)
-    (:colibri    :seconds-per-tile 0.6 :sight 7 :terrain :any)
-    (:dragon     :seconds-per-tile 0.5 :sight 8 :terrain :any :life 400
+    (:swan       :weight 2 :seconds-per-tile 1.5 :sight 7 :terrain (:sea :meadow))
+    (:goose      :weight 1 :seconds-per-tile 0.8 :sight 8 :terrain :any)
+    (:colibri    :weight 1 :seconds-per-tile 0.6 :sight 7 :terrain :any)
+    (:dragon     :weight 500 :seconds-per-tile 0.5 :sight 8 :terrain :any :life 400
                  :attacks (:fire-breath :claws))
-    (:amazon     :seconds-per-tile 1.5 :terrain (:land) :life 70
+    (:amazon     :weight 7 :seconds-per-tile 1.5 :terrain (:land) :life 70
                  :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
-    (:ship       :seconds-per-tile 1.0 :sight 7 :terrain (:sea) :life 250
+    (:ship       :weight 2000 :capacity 100 :tasks (:anchor)
+                 :seconds-per-tile 1.0 :sight 7 :terrain (:sea) :life 250
                  :attacks (:cannon)
                  :cost (:wood 150 :stone 50) :training-seconds 30))
   "All kinds of actors with their properties:
@@ -46,6 +48,8 @@
                    enter every tile and aren't slowed down by its :COST.
 :TASKS             list of names of +TASKS+, the actor is able to do.
 :SIGHT             how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
+:WEIGHT            how heavy it is. Without, it can't be carried by ships.
+:CAPACITY          the weight, it can carry. Only ships have it, see ships.lisp.
 :COST              resources needed to train the actor in a building.
 :TRAINING-SECONDS  time needed for it.
 :EATS              grain needed per minute. Without, the actor needs none.
@@ -65,6 +69,13 @@
                       :documentation "LOCATION one step of time before.")
    (way :initform nil :accessor way
         :documentation "List of the coords, the actor still has to pass.")
+   ;; ships, see ships.lisp
+   (passengers :initform nil :accessor passengers
+               :documentation "The actors on board. They aren't in the world.")
+   (anchored-p :initform nil :accessor anchored-p
+               :documentation "True, if the ship can be entered and left.")
+   (carrier :initform nil :accessor carrier
+            :documentation "The ship, the actor is on board of, or nil.")
    (group-pace :initform nil :accessor group-pace
                :documentation "While it is on the way together with others: list of the
 seconds per tile and true, if flying ones are slowed down by the ground like the

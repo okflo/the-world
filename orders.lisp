@@ -77,6 +77,25 @@ COORDS: RESOURCE or, without it, what is chosen for the building."
   (destructuring-bind (ids coords) arguments
     (order-task world player ids :clear coords)))
 
+(defmethod perform-order (world player (name (eql :anchor)) &rest arguments)
+  "(:anchor ids coords) Let the own ships with IDS anchor at COORDS."
+  (destructuring-bind (ids coords) arguments
+    (order-task world player ids :anchor coords)))
+
+(defmethod perform-order (world player (name (eql :board)) &rest arguments)
+  "(:board ids ship-id) Let the own actors with IDS get on board of an anchored ship.
+Only as many go there as there is space for."
+  (destructuring-bind (ids ship-id) arguments
+    (let ((ship (first (own-actors world player (list ship-id)))))
+      (when (and ship (capacity ship) (anchored-p ship))
+        (send-aboard world (own-actors world player ids) ship)))))
+
+(defmethod perform-order (world player (name (eql :unload)) &rest arguments)
+  "(:unload ids &optional kind) Let everybody on board of the own anchored ships with
+IDS go ashore, or only one actor of KIND."
+  (destructuring-bind (ids &optional kind) arguments
+    (unload world (own-actors world player ids) kind)))
+
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
   "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
   (destructuring-bind (ids kind coords) arguments

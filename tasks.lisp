@@ -7,14 +7,19 @@
     (:build)
     (:harvest)
     (:repair)
-    (:clear))
+    (:clear)
+    (:anchor)
+    (:board))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
-Which actors are able to do them is defined by :TASKS in +ACTORS+.")
+Which actors are able to do them is defined by :TASKS in +ACTORS+, only :BOARD is for
+all, that ships can carry.")
 
 (defun able-p (actor name)
   "Return true, if ACTOR is able to do the task NAME."
-  (member name (kind-property +actors+ (kind actor) :tasks)))
+  (if (eq name :board)
+      (boardable-p actor)
+      (member name (kind-property +actors+ (kind actor) :tasks))))
 
 ;; Both have to be defined for each task. ARGUMENTS are those of GIVE-TASK.
 (defgeneric task-possible-p (world player name coords &rest arguments)

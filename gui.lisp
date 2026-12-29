@@ -759,6 +759,41 @@ For :ATTACK they need to have any attack or the given one."
   (destructuring-bind (name &optional kind) action
     (able-actors view name (when (eq name :attack) kind))))
 
+(defun selected-ships (view)
+  "Return the selected actors, that can carry others."
+  (remove-if-not #'capacity (selected-actors view)))
+
+(defun load-text (ships)
+  "Return, how much is used of the capacity of SHIPS, f.e. \"Load 30 / 100\"."
+  (format nil "Load ~D / ~D"
+          (reduce #'+ ships :key #'carried-weight)
+          (reduce #'+ ships :key #'capacity)))
+
+(defun ship-actions (view)
+  "Return the actions for the selected ships: the line with the load is no button."
+  (let ((ships (selected-ships view)))
+    (when ships
+      (append '((:load) (:anchor) (:unload))
+              ;; one for each kind of the passengers
+              (loop for kind in (remove-duplicates
+                                 (loop for ship in ships
+                                       append (mapcar #'kind (passengers ship)))
+                                 :from-end t)
+                    collect (list :leave kind))))))
+
+(defun anchored-ships (view)
+  "Return all own ships, that are anchored."
+  (remove-if-not (lambda (actor) (and (capacity actor) (anchored-p actor)))
+                 (player-actors (world view) (player view))))
+
+(defun ship-at (view tile)
+  "Return the own ship on TILE to get on board of: the one with the most space."
+  (first (sort (remove-if-not (lambda (actor)
+                                (and (own-p view actor) (capacity actor)))
+                              (shown-actors view tile))
+               #'> :key (lambda (ship)
+                          (if (anchored-p ship) (free-capacity ship) -1)))))
+
 (defun choosable-attacks (view)
   "Return the attacks of the selected actors, that have more than one."
   (remove-duplicates (loop for actor in (selected-actors view)
@@ -805,6 +840,9 @@ An action is a list of its name and arguments."
             (list '(:repair)))
           (when (able-actors view :clear)
             (list '(:clear)))
+          (when (and (able-actors view :board) (anchored-ships view))
+            (list '(:board)))
+          (ship-actions view)
           (when (able-actors view :build)
             (list '(:build-menu)))))
 
@@ -817,19 +855,22 @@ An action is a list of its name and arguments."
 
 (defun button-height (action)
   (ecase (first action)
-    ((:search :harvest :attack :produce :repair :clear :build-menu) 30)
+    ((:search :harvest :attack :produce :repair :clear :build-menu :board :load :anchor
+      :unload :leave)
+     30)
     ;; with an image and the cost
     ((:build :train) 52)))
 
 (defun button-rows (actions)
   "Return ACTIONS as list of rows. What to harvest is beside each other, and so are
-repairing and clearing up."
+repairing and clearing up, or anchoring and unloading."
   (loop with rows = nil
         for action in actions
         do
            (if (and rows
                     (member (list (first (first (first rows))) (first action))
-                            '((:harvest :harvest) (:repair :clear))
+                            '((:harvest :harvest) (:repair :clear)
+                              (:anchor :unload))
                             :test #'equal))
                (push action (first rows))
                (push (list action) rows))
@@ -1129,7 +1170,8 @@ These are its standing actors, the oldest first, and an own building. The first 
   (when (group view number)
     (close-popup view)
     (setf (selected-building view) nil
-          (selected-actors view) (copy-list (group view number)))))
+          ;; the ones on board of a ship can't do anything
+          (selected-actors view) (remove-if #'carrier (group view number)))))
 
 (defun group-numbers (view actor)
   "Return the sorted numbers of all groups, ACTOR belongs to."
@@ -1158,9 +1200,11 @@ These are its standing actors, the oldest first, and an own building. The first 
                 for alive = (remove-if-not #'alive-p actors)
                 when alive
                   collect (cons number alive))))
-  (when (notevery #'alive-p (selected-actors view))
-    (setf (selected-actors view)
-          (remove-if-not #'alive-p (selected-actors view))))
+  (flet ((gone-p (actor)
+           (or (not (alive-p actor)) (carrier actor))))
+    (when (some #'gone-p (selected-actors view))
+      (setf (selected-actors view)
+            (remove-if #'gone-p (selected-actors view)))))
   (when (and (selected-building view)
              (not (alive-p (selected-building view))))
     (setf (selected-building view) nil))
@@ -1318,10 +1362,20 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
              (if (typep object 'actor) (id object) (coords object))
              (when attack (list attack))))))
 
+(defun order-boarding (view tile)
+  "Let the selected actors get on board of the ship on TILE. Return true, if they do."
+  (let ((ship (ship-at view tile))
+        (actors (able-actors view :board)))
+    (when (and ship actors)
+      (give-order view :board (mapcar #'id actors) (id ship)))))
+
 (defun send-to-tile (view tile)
-  "Send the selected actors to TILE or let them attack, if an enemy is there."
+  "Send the selected actors to TILE or let them attack, if an enemy is there. If it is
+an own anchored ship, they get on board, unless ships are selected as well."
   (setf (chosen-action view) nil)
   (or (order-attack view tile)
+      (and (null (selected-ships view))
+           (order-boarding view tile))
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile))))
 
 (defun send-selected-actors (view)
@@ -1363,14 +1417,13 @@ Return nil and do nothing, if this isn't possible for all of them."
 (defun order-action (view action tile)
   "Let the selected actors, that are able to, do ACTION at TILE."
   (destructuring-bind (name &rest arguments) action
-    (if (eq name :attack)
-        (order-attack view tile (first arguments))
-        (if (eq name :harvest)
-            (apply #'give-order view :harvest
-                   (mapcar #'id (able-for-action view action))
-                   (coords tile) arguments)
-        (apply #'give-order view name (mapcar #'id (able-for-action view action))
-               (append arguments (list (coords tile))))))))
+    (let ((ids (mapcar #'id (able-for-action view action))))
+      (case name
+        (:attack (order-attack view tile (first arguments)))
+        (:board (order-boarding view tile))
+        (:harvest (apply #'give-order view :harvest ids (coords tile) arguments))
+        (t (apply #'give-order view name ids
+                  (append arguments (list (coords tile)))))))))
 
 (defun action-at-pointer (view action)
   "Let the selected actors do ACTION at the tile under the mouse-pointer."
@@ -1400,6 +1453,10 @@ immediately. Farmers, that are already harvesting, only change the resource."
      (give-order view :produce (coords (selected-building view)) (second action)))
     ((eq (first action) :train)
      (give-order view :train (coords (selected-building view)) (second action)))
+    ((eq (first action) :load) nil)
+    ((member (first action) '(:unload :leave))
+     (apply #'give-order view :unload (mapcar #'id (selected-ships view))
+            (rest action)))
     ((eq (first action) :build-menu)
      (close-popup view)
      (setf (build-menu-open-p view) (not (build-menu-open-p view))
@@ -1409,6 +1466,17 @@ immediately. Farmers, that are already harvesting, only change the resource."
      (setf (build-menu-open-p view) nil)
      (setf (chosen-action view)
            (if (equal action (current-action view)) nil action)))))
+
+(defun boarding-problem (view tile)
+  "Return, why the selected actors can't get on board of a ship on TILE, or nil."
+  (let ((ship (ship-at view tile))
+        (weights (mapcar #'weight (able-actors view :board))))
+    (cond
+      ((null ship) "No own ship")
+      ((not (anchored-p ship)) "It isn't anchored")
+      ((every (lambda (weight) (> weight (capacity ship))) weights) "Too heavy")
+      ((every (lambda (weight) (> weight (free-capacity ship))) weights)
+       "No space left"))))
 
 (defun action-problem (view action tile)
   "Return, why the selected actors can't do ACTION on TILE, as text or nil."
@@ -1423,8 +1491,15 @@ immediately. Farmers, that are already harvesting, only change the resource."
          ((attack-target view tile kind) nil)
          ((and kind (healing-p kind)) "Nobody is hurt")
          (t "Nobody to attack")))
+      ((eq name :board)
+       (boarding-problem view tile))
       ((notany (lambda (actor) (can-enter-p actor tile)) (able-actors view name))
        "Can't go there")
+      ((eq name :anchor)
+       (ecase (anchor-problem (world view) (player view) (coords tile))
+         ((nil) nil)
+         (:impossible "Can't go there")
+         (:coast "Only where harbours are possible")))
       ((eq name :build)
        (ecase (build-problem (world view) (player view) kind (coords tile))
          ((nil) nil)
@@ -1468,6 +1543,10 @@ immediately. Farmers, that are already harvesting, only change the resource."
     (ecase name
       (:search "Search for gold")
       (:repair "Repair")
+      (:anchor "Anchor")
+      (:board (let ((ship (ship-at view tile)))
+                (format nil "Go on board~@[  ~A~]"
+                        (when ship (load-text (list ship))))))
       (:clear (format nil "Clear up~@[  ~A~]"
                       ;; the first one pays
                       (when (and (garbage-p (overlay tile))
@@ -1593,6 +1672,13 @@ ones do something."
        (action-at-pointer view '(:repair)))
       (:key-x
        (action-at-pointer view '(:clear)))
+      (:key-e
+       (action-at-pointer view '(:board)))
+      (:key-k
+       (action-at-pointer view '(:anchor)))
+      (:key-u
+       (when (selected-ships view)
+         (click-action view '(:unload))))
       (:key-a
        (action-at-pointer view '(:attack)))
       (:key-c
@@ -1941,6 +2027,15 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.16 (-0.2 -0.7) (0.2 -0.7))
      (0.3 (-0.2 0.2) (0.2 0.2) (0.2 0.45) (0.0 0.65) (-0.2 0.45) (-0.2 0.2)
       (0.0 0.4)))
+    (:anchor
+     (0.14 (0.0 -0.35) (0.0 0.62))
+     (0.14 (0.0 -0.35) (0.15 -0.5) (0.0 -0.65) (-0.15 -0.5) (0.0 -0.35))
+     (0.14 (-0.32 -0.12) (0.32 -0.12))
+     (0.15 (-0.58 0.12) (-0.45 0.45) (0.0 0.65) (0.45 0.45) (0.58 0.12)))
+    (:board
+     (0.16 (-0.6 0.15) (-0.35 0.6) (0.35 0.6) (0.6 0.15) (-0.6 0.15))
+     (0.16 (0.0 -0.65) (0.0 -0.1))
+     (0.16 (-0.25 -0.35) (0.0 -0.1) (0.25 -0.35)))
     (:harvest
      (0.18 (0.0 0.75) (0.0 -0.7))
      (0.16 (-0.42 -0.65) (-0.42 -0.1) (0.42 -0.1) (0.42 -0.65)))
@@ -1970,8 +2065,8 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.17 (0.0 -0.5) (0.35 -0.35) (0.5 0.0) (0.35 0.35) (0.0 0.5)
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
-  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel and
-pitchfork, and
+  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel,
+anchor, an arrow into a boat and pitchfork, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
@@ -2034,7 +2129,8 @@ is training or exhausted."
     (loop for actor in (shown-actors view tile)
           for name = (case (status actor)
                        (:working (task-symbol view actor))
-                       (:fighting :fight))
+                       (:fighting :fight)
+                       (t (when (anchored-p actor) :anchor)))
           for symbol = (find-if (lambda (symbol)
                                   (and (eq (first symbol) name)
                                        (eq (second symbol) (owner actor))))
@@ -2359,7 +2455,8 @@ A building to build is already shown palely."
 
 (defparameter +activities+
   '((:search . "searching") (:build . "building") (:harvest . "harvesting")
-    (:repair . "repairing") (:clear . "clearing up"))
+    (:repair . "repairing") (:clear . "clearing up")
+    (:anchor . "anchoring") (:board . "boarding"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
@@ -2380,6 +2477,7 @@ A building to build is already shown palely."
      (format nil "~A~[~:; ~:*~D s~]"
              (cdr (assoc (first (task actor)) +activities+))
              (ceiling (task-seconds actor))))
+    ((anchored-p actor) "anchored")
     (t "idle")))
 
 (defun actor-text (world actor)
@@ -2613,13 +2711,36 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                 (format nil "Harvest ~(~A~)" (kind-name resource)))
             problem)))
 
+(defun can-unload-p (view)
+  "Return true, if somebody can leave one of the selected ships."
+  (some (lambda (ship) (and (anchored-p ship) (passengers ship)))
+        (selected-ships view)))
+
+(defun leave-text (view kind)
+  "Return the text for the button to let one of KIND go ashore, f.e. \"Elf: 2\"."
+  (format nil "~A: ~D" (kind-name kind)
+          (loop for ship in (selected-ships view)
+                sum (count kind (passengers ship) :key #'kind))))
+
+(defun draw-weight (actor right y)
+  "Draw a small weight and how heavy ACTOR is in its row at Y, up to RIGHT."
+  (when (weight actor)
+    (let* ((text (format nil "~D" (weight actor)))
+           (x (- right (raylib:measure-text text +menu-font-size+)))
+           (left (- x 20)))
+      (raylib:draw-circle-lines (+ left 8) (+ y 12) 4.0 :darkgray)
+      (raylib:draw-rectangle (+ left 3) (+ y 16) 11 4 :darkgray)
+      (raylib:draw-rectangle (+ left 1) (+ y 20) 15 7 :darkgray)
+      (raylib:draw-text text x (+ y 8) +menu-font-size+ :darkgray))))
+
 (defun draw-button (view action x y width height)
-  "Draw the button for ACTION. It is yellow, if it is active."
-  (raylib:draw-rectangle x y width height
-                         (if (active-action-p view action)
-                             (raylib:make-rgba 255 190 0 200)
-                             :lightgray))
-  (raylib:draw-rectangle-lines x y width height :darkgray)
+  "Draw the button for ACTION. It is yellow, if it is active. :LOAD is only a text."
+  (unless (eq (first action) :load)
+    (raylib:draw-rectangle x y width height
+                           (if (active-action-p view action)
+                               (raylib:make-rgba 255 190 0 200)
+                               :lightgray))
+    (raylib:draw-rectangle-lines x y width height :darkgray))
   (destructuring-bind (name &optional kind) action
     (ecase name
       ((:search :harvest :repair :clear :build-menu)
@@ -2632,6 +2753,20 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                            (kind (kind-name kind))
                            (t "Harvest"))
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
+      (:load
+       (raylib:draw-text (load-text (selected-ships view)) x (+ y 5)
+                         +menu-font-size+ :black))
+      ((:anchor :board)
+       (raylib:draw-text (if (eq name :anchor) "Anchor" "Go on board")
+                         (+ x 8) (+ y 5) +menu-font-size+ :black))
+      (:unload
+       (raylib:draw-text "Unload" (+ x 8) (+ y 5) +menu-font-size+
+                         (if (can-unload-p view) :black :gray)))
+      (:leave
+       (raylib:draw-texture-ex (actor-texture kind (player view)) (vec (+ x 4) y) 0.0
+                               (/ height +actor-size+ 1.0) :white)
+       (raylib:draw-text (leave-text view kind) (+ x 42) (+ y 5) +menu-font-size+
+                         (if (can-unload-p view) :black :gray)))
       (:produce
        (multiple-value-bind (text problem) (product-text view kind)
          (raylib:draw-text text (+ x 8) (+ y 5) +menu-font-size+
@@ -2718,9 +2853,10 @@ if there is a problem, f.e. \"Gold: not found yet\"."
               do
                  (draw-row (texture-of actor) +actor-size+
                            (fitting-actor-text (world view) actor
-                                               (- width +actor-row-height+ 10
+                                               (- width +actor-row-height+ 10 70
                                                   (* 2 +menu-padding+)))
                            inner-x row-y)
+                 (draw-weight actor (- (+ x width) +menu-padding+) row-y)
                  (draw-life actor inner-x row-y +actor-row-height+))
         (draw-hidden-number actors hidden inner-x inner-y)
         (when (selected-building view)

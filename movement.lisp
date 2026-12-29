@@ -126,6 +126,9 @@ can't get any closer. (This is the A*-algorithm.)"
 
 (defun follow-way (world actor way)
   "Let ACTOR move along WAY, a list of coords starting beside its tile."
+  (when way
+    ;; ships raise their anchor
+    (setf (anchored-p actor) nil))
   ;; if it is already moving, it may have to return to the center first
   (unless (and way (on-the-way-p actor (first way)))
     (push (coords actor) way))

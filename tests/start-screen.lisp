@@ -37,3 +37,33 @@
       (is eq two (choose two '(:start))))
     (let ((color (third +player-colors+)))
       (true (chosen-p (choose two (list :color 1 color)) (list :color 1 color))))))
+
+(define-test numbers-below-players
+  :parent start-screen
+  (loop with buttons = (start-buttons (default-participants 5) 1024 1024)
+        for ((name) nil y) in buttons
+        when (member name '(:color :faction :name))
+          maximize y into players-y
+        when (eq name :number)
+          minimize y into numbers-y
+        finally
+           (true (> numbers-y players-y))))
+
+(define-test own-name
+  :parent start-screen
+  (let ((two (default-participants 1)))
+    (is string= "Ada" (type-letter "Ad" (char-code #\a)))
+    (is string= "Jö" (type-letter "J" 246) "Umlauts are possible")
+    (is string= "Ad" (type-letter "Ad" 0))
+    (is string= "123456789012" (type-letter "123456789012" 65) "It is long enough")
+    (is string= "A" (delete-letter "Ad"))
+    (is string= "" (delete-letter ""))
+    (flet ((name (participants) (getf (first participants) :name)))
+      (is string= "Ada" (name (change-name two "Ada")))
+      (is string= "Ada" (name (change-number (change-name two "Ada") 3)))
+      (is string= "Ada" (name (complete-name (change-name two " Ada "))))
+      (is string= "Player" (name (complete-name (change-name two "  ")))))
+    (is equal '(:number 3) (key-choice :key-three))
+    (is equal '(:start) (key-choice :key-enter))
+    (is eq nil (key-choice :key-nine))
+    (is eq nil (key-choice :key-zero))))

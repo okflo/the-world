@@ -97,7 +97,11 @@
   "Remove the actor or building OBJECT from WORLD."
   (etypecase object
     (actor
-     (setf (way object) nil
+     ;; everybody on board is lost, too
+     (dolist (passenger (passengers object))
+       (setf (life passenger) 0))
+     (setf (passengers object) nil
+           (way object) nil
            (task object) nil
            (target object) nil
            (moving-actors world) (remove object (moving-actors world)))
@@ -127,6 +131,7 @@
 (defun possible-target-p (player object attack)
   "Return true, if PLAYER may use ATTACK (nil for any one) for OBJECT."
   (and (alive-p object)
+       (not (and (typep object 'actor) (carrier object)))
        (if (and attack (healing-p attack))
            (and (typep object 'actor)
                 (eq (owner object) player)
@@ -400,6 +405,7 @@ If it can't get any closer, it gives up."
   "Return true, if ACTOR may follow OBJECT. Without an order it stays near."
   (or (ordered-p actor)
       (and (warrior-p actor)
+           (not (anchored-p actor))
            (<= (distance (coords actor) (coords object))
                (+ +alert-distance+ 1)))))
 

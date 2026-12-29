@@ -111,6 +111,27 @@ create an according image.  farmers get a new action, they can put
 such a pile of garbage right, so that it is again a tile with random
 new ressources.  this is expensive and takes very long.
 
+** DONE make startscreen better
+CLOSED: [2026-12-29 Tue]
+improve the startscreen:
+- put number of computer players below area of players.
+- offer the player to enter his own Name
+
+** DONE ships can carry actors.
+CLOSED: [2026-12-29 Tue]
+Ships should be able to carry actors.
+- Give each kind of actor a
+weight. Ships are limited to carry a weight. Selecting the Ship shows
+their capacity / used capacity, in the left menue.
+- All actors, if selected show their weight.
+- dragons are to heavy to be carried by any ship.
+- paper ships have much less capacity.
+- make all this values be customizable in the alist of actor- kinds.
+- actors can enter and leave ships, if they are anchored at the coast
+- ships get an action, to anchor - only possible at the coast, where
+  the land-tile is of the same kind, where harbours are buildable.
+
+
 * bugs
 ** DONE farmer at plain tile
 CLOSED: [2026-12-28 Mon]
@@ -225,3 +246,8 @@ a menu with "continue", "new game" and "quit".
 a mine only becomes garbage, if there is nothing left at all. if it
 stays "exhausted", there has to be gold, nobody has found yet. idea:
 keep it as a hint, or let every exhausted mine become garbage.
+** SUGGESTED the computer player doesn't use ships
+it never builds a harbour, so it stays on the land, where it has
+started. all players start on the same land, so ships are only useful
+to come from another side. idea: let it cross the sea, too, and maybe
+offer to start on different islands.

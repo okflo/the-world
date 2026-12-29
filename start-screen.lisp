@@ -27,17 +27,19 @@
 
 (defun start-rows-y (y)
   "Return the y of the first participant in a panel at Y."
-  (+ y 200))
+  (+ y 130))
 
 (defun start-buttons (participants width height)
   "Return all buttons as list of lists: the choice and its x, y, width and height.
-The choices are (:number number), (:color index color), (:faction index), (:start)."
+The choices are (:number number), (:color index color), (:faction index), (:name) and
+(:start)."
   (multiple-value-bind (x y panel-width panel-height) (start-panel-area width height)
     (let ((row-height (start-row-height height)))
       (append
        (loop for number from 1 to (max-computers)
              collect (list (list :number number)
-                           (+ x 310 (* 54 (1- number))) (+ y 130) 44 40))
+                           (+ x 310 (* 54 (1- number)))
+                           (+ y panel-height -185) 44 40))
        (loop for participant in participants
              for index from 0
              for row-y = (+ (start-rows-y y) (* index row-height))
@@ -52,6 +54,10 @@ The choices are (:number number), (:color index color), (:faction index), (:star
                              (+ x (- panel-width +start-margin+ 190))
                              (+ row-y (floor (- row-height 40) 2))
                              190 40))
+       ;; the name of the player
+       (list (list (list :name)
+                   (+ x 162) (+ (start-rows-y y) (floor (- row-height 36) 2))
+                   140 36))
        (list (list (list :start)
                    (+ x (floor (- panel-width 240) 2)) (+ y panel-height -90)
                    240 60))))))
@@ -63,7 +69,34 @@ The choices are (:number number), (:color index color), (:faction index), (:star
       (:number (change-number participants value))
       (:color (change-color participants value color))
       (:faction (switch-faction participants value))
-      (:start participants))))
+      ((:name :start) participants))))
+
+(defparameter +name-length+ 12
+  "The highest number of letters for the name of the player.")
+
+(defun type-letter (name code)
+  "Return NAME with the letter with CODE at the end, if it is possible."
+  (if (and (< (length name) +name-length+)
+           ;; the ones, the font contains
+           (or (<= 32 code 126) (<= 161 code 255)))
+      (format nil "~A~C" name (code-char code))
+      name))
+
+(defun delete-letter (name)
+  (subseq name 0 (max 0 (1- (length name)))))
+
+(defun change-name (participants name)
+  "Return PARTICIPANTS, in which the player in front of the screen has NAME."
+  (change-participant participants 0 :name name))
+
+(defun complete-name (participants)
+  "Return PARTICIPANTS with a usable name of the player: neither empty nor with spaces
+around."
+  (let ((name (string-trim " " (getf (first participants) :name))))
+    (change-name participants
+                 (if (string= name "")
+                     (getf (first (default-participants)) :name)
+                     name))))
 
 (defun chosen-p (participants choice)
   "Return true, if CHOICE is the current one."
@@ -105,7 +138,8 @@ The choices are (:number number), (:color index color), (:faction index), (:star
                          (raylib:make-rgba 255 255 255 120)))
 
 (defun draw-participant (participant x y height)
-  "Draw the start actors in the color of PARTICIPANT and the name."
+  "Draw the start actors in the color of PARTICIPANT and the name of a computer player.
+The one of the player is drawn by DRAW-NAME-FIELD."
   (loop for kind in +start-actors+
         for number from 0
         do
@@ -113,10 +147,28 @@ The choices are (:number number), (:color index color), (:faction index), (:star
             (find-texture (list kind (getf participant :color)) +actor-textures+)
             (vec (+ x (* number (- height 20))) (+ y 2))
             0.0 (/ (- height 4) (float +actor-size+ 1.0)) :white))
-  (raylib:draw-text (getf participant :name)
-                    (+ x (* (length +start-actors+) (- height 20)) 4)
-                    (+ y (floor (- height +menu-font-size+) 2))
-                    +menu-font-size+ :black))
+  (when (getf participant :computer)
+    (raylib:draw-text (getf participant :name)
+                      (+ x (* (length +start-actors+) (- height 20)) 4)
+                      (+ y (floor (- height +menu-font-size+) 2))
+                      +menu-font-size+ :black)))
+
+(defun draw-name-field (name typing-p x y width height)
+  "Draw the field with the NAME of the player, with a cursor, if TYPING-P."
+  (let ((text-y (+ y (floor (- height +menu-font-size+) 2)))
+        (over-p (mouse-over-area-p x y width height)))
+    (raylib:draw-rectangle x y width height
+                           (if typing-p
+                               (raylib:make-rgba 255 245 205 255)
+                               :white))
+    (raylib:draw-rectangle-lines-ex
+     (raylib:make-rectangle :x x :y y :width width :height height)
+     (if (or over-p typing-p) 3.0 1.0)
+     (if (or over-p typing-p) :black :darkgray))
+    (raylib:draw-text name (+ x 6) text-y +menu-font-size+ :black)
+    (when (and typing-p (evenp (floor (raylib:get-time) 0.5)))
+      (raylib:draw-rectangle (+ x 8 (raylib:measure-text name +menu-font-size+))
+                             text-y 2 +menu-font-size+ :black))))
 
 (defun draw-start-button (participants button)
   (destructuring-bind (choice x y width height) button
@@ -149,8 +201,9 @@ The choices are (:number number), (:color index color), (:faction index), (:star
                               (+ y (floor (- height size) 2))
                               size :black)))))))
 
-(defun draw-start-screen (participants &optional message)
-  "Draw everything to choose for PARTICIPANTS, or only MESSAGE."
+(defun draw-start-screen (participants &key message typing-p)
+  "Draw everything to choose for PARTICIPANTS, or only MESSAGE.
+TYPING-P is true, while the player enters the name."
   (raylib:with-drawing
     (raylib:clear-background :white)
     (draw-start-background)
@@ -164,7 +217,8 @@ The choices are (:number number), (:color index color), (:faction index), (:star
           (message
            (draw-centered-text message (+ y (floor panel-height 2)) 30 :darkgray))
           (t
-           (raylib:draw-text "Computer players" (+ x +start-margin+) (+ y 140)
+           (raylib:draw-text "Computer players" (+ x +start-margin+)
+                             (+ y panel-height -175)
                              +menu-font-size+ :black)
            (loop with row-height = (start-row-height height)
                  for participant in participants
@@ -182,38 +236,64 @@ The choices are (:number number), (:color index color), (:faction index), (:star
                                         +menu-font-size+ :darkgray))
            (unless (opponents-p participants)
              (draw-centered-text "Without opponents there is nothing to win"
-                                 (+ y panel-height -122) +menu-font-size+ :maroon))
+                                 (+ y panel-height -126) +menu-font-size+ :maroon))
            (dolist (button (start-buttons participants width height))
-             (draw-start-button participants button))))))))
+             (if (equal (first button) '(:name))
+                 (apply #'draw-name-field (getf (first participants) :name) typing-p
+                        (rest button))
+                 (draw-start-button participants button)))))))))
 
 ;;; Choosing
 
-(defun start-choice (participants)
-  "Return, what the player chooses in this frame, or nil."
-  (case (raylib:get-key-pressed)
-    ((:key-enter :key-kp-enter) (list :start))
-    (:key-one (list :number 1))
-    (:key-two (list :number 2))
-    (:key-three (list :number 3))
-    (:key-four (list :number 4))
-    (:key-five (list :number 5))
-    (t
-     (when (mouse-button-pressed-p :mouse-button-left)
-       (first (find-if (lambda (button)
-                         (apply #'mouse-over-area-p (rest button)))
-                       (start-buttons participants (raylib:get-screen-width)
-                                      (raylib:get-screen-height))))))))
+(defun clicked-choice (participants)
+  "Return the choice of the button, that is clicked in this frame, or nil."
+  (when (mouse-button-pressed-p :mouse-button-left)
+    (first (find-if (lambda (button)
+                      (apply #'mouse-over-area-p (rest button)))
+                    (start-buttons participants (raylib:get-screen-width)
+                                   (raylib:get-screen-height))))))
+
+(defun key-choice (key)
+  "Return the choice for KEY or nil."
+  (let ((number (position key +number-keys+)))
+    (cond
+      ((member key '(:key-enter :key-kp-enter)) (list :start))
+      ((and number (<= 1 number (max-computers))) (list :number number)))))
+
+(defun typed-name (name key)
+  "Return NAME after everything typed in this frame. KEY is the pressed one."
+  (loop for code = (raylib:get-char-pressed)
+        while (plusp code)
+        do
+           (setf name (type-letter name code)))
+  (if (eq key :key-backspace)
+      (delete-letter name)
+      name))
 
 (defun choose-participants (&optional (participants (default-participants)))
   "Show the start screen with PARTICIPANTS, until the player starts the game.
-Return the participants, or nil, if the window was closed."
-  (loop until (raylib:window-should-close)
+Return the participants, or nil, if the window was closed. A click at the name lets
+the player type a new one, until Enter is pressed or something else is clicked."
+  (loop with typing-p = nil
+        until (raylib:window-should-close)
         do
-           (let ((choice (start-choice participants)))
+           (let* ((key (raylib:get-key-pressed))
+                  (click (clicked-choice participants))
+                  (choice (or click
+                              (unless typing-p
+                                (key-choice key)))))
+             ;; also without typing, to forget the letters pressed before
+             (let ((name (typed-name (getf (first participants) :name) key)))
+               (when typing-p
+                 (setf participants (change-name participants name))))
+             (when (or (mouse-button-pressed-p :mouse-button-left)
+                       (and typing-p (member key '(:key-enter :key-kp-enter))))
+               (setf participants (complete-name participants)
+                     typing-p (equal click '(:name))))
              (when choice
                (setf participants (choose participants choice)))
              (when (equal choice '(:start))
                ;; it takes some seconds to create the world
-               (draw-start-screen participants "Creating the world ...")
+               (draw-start-screen participants :message "Creating the world ...")
                (return participants))
-             (draw-start-screen participants))))
+             (draw-start-screen participants :typing-p typing-p))))

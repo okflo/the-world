@@ -183,7 +183,10 @@ Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet
   (loop for player in (players world)
         for need = (loop for actor being the hash-values of (actors world)
                          when (eq (owner actor) player)
-                           sum (per-minute (appetite actor) seconds))
+                           sum (per-minute (reduce #'+ (passengers actor)
+                                                   :key #'appetite
+                                                   :initial-value (appetite actor))
+                                           seconds))
         for hungry-p = (> need (resource player :grain))
         do
            (decf (resource player :grain) (min need (resource player :grain)))

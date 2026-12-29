@@ -42,6 +42,11 @@
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
                 #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
+                #:weight #:capacity #:carried-weight #:free-capacity #:boardable-p
+                #:passengers #:carrier #:anchored-p #:anchor-problem #:board
+                #:landing-places #:load-text #:leave-text #:can-unload-p
+                #:type-letter #:delete-letter #:change-name #:complete-name
+                #:key-choice
                 #:garbage-p #:clearing-problem #:leave-garbage #:think-of-clearing
                 #:seen-by #:find-site
                 #:+repair-rate+ #:known-resource

@@ -30,12 +30,16 @@
                (:file "tasks"
                 :depends-on ("packages" "map" "players" "actors" "movement"
                              "buildings" "attacks"))
+               (:file "ships"
+                :depends-on ("packages" "map" "players" "actors" "the-world"
+                             "movement" "tasks" "attacks"))
                (:file "economy"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "buildings" "tasks"))
                (:file "orders"
                 :depends-on ("packages" "features" "map" "players" "actors"
-                             "the-world" "movement" "buildings" "attacks" "tasks"))
+                             "the-world" "movement" "buildings" "attacks" "tasks"
+                             "ships"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "movement" "exploring" "buildings"
@@ -45,7 +49,7 @@
                (:file "gui"
                 :depends-on ("packages" "features" "exploring" "sights" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
-                             "orders" "computer" "game"))
+                             "orders" "computer" "game" "ships"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
                              "gui"))))
@@ -64,6 +68,7 @@
                (:file "orders")
                (:file "tasks")
                (:file "buildings")
+               (:file "ships" :depends-on ("package" "helpers"))
                (:file "economy")
                (:file "attacks")
                (:file "world")
