@@ -159,7 +159,7 @@
                                       (:mine 1 0)
                                       (:sawmill 2 0 :barracks)
                                       (:barracks 3 0 :wizards-tower :defence-tower)
-                                      (:wizards-tower 4 0 :eyrie)
+                                      (:wizards-tower 4 0 :eyrie :honey-tree)
                                       (:eyrie 0 1))
             for before = (possible)
             initially

@@ -74,7 +74,12 @@ at COORDS or in the whole area between COORDS and the opposite CORNER."
   "(:harvest ids coords &optional resource) Let the own actors with IDS harvest at
 COORDS: RESOURCE or, without it, what is chosen for the building."
   (destructuring-bind (ids coords &optional resource) arguments
-    (let ((tile (get-tile (playfield world) coords)))
+    (let* ((tile (get-tile (playfield world) coords))
+           ;; dwarfs only dig
+           (ids (when tile
+                  (loop for actor in (own-actors world player ids)
+                        when (useful-in-p actor (overlay tile))
+                          collect (id actor)))))
       (cond
         ((null resource)
          (order-task world player ids :harvest coords))
@@ -115,10 +120,30 @@ IDS go ashore, or only one actor of KIND."
   (destructuring-bind (ids &optional kind) arguments
     (unload world (own-actors world player ids) kind)))
 
+(defmethod perform-order (world player (name (eql :mount)) &rest arguments)
+  "(:mount ids mount-ids) Let the own actors with IDS ride: the closest ones of the own mounts with
+MOUNT-IDS come and pick them up."
+  (destructuring-bind (ids mount-ids) arguments
+    (send-mounts world (own-actors world player mount-ids)
+                 (remove-if-not (lambda (actor) (able-p actor :mount))
+                                (own-actors world player ids)))))
+
+(defmethod perform-order (world player (name (eql :dismount)) &rest arguments)
+  "(:dismount ids) Let the riders of the own mounts with IDS get off."
+  (destructuring-bind (ids) arguments
+    ;; all of them, not only the first one
+    (some #'identity (mapcar (lambda (mount) (dismount world mount))
+                             (own-actors world player ids)))))
+
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
-  "(:build ids kind coords) Let the own actors with IDS build a building of KIND."
+  "(:build ids kind coords) Let the own actors with IDS, that are able to, build a building of KIND."
   (destructuring-bind (ids kind coords) arguments
-    (order-task world player ids :build coords kind)))
+    (order-task world player
+                ;; dwarfs only build mines
+                (loop for actor in (own-actors world player ids)
+                      when (can-build-p actor kind)
+                        collect (id actor))
+                :build coords kind)))
 
 (defmethod perform-order (world player (name (eql :attack)) &rest arguments)
   "(:attack ids target &optional attack) Let the own actors with IDS attack TARGET.

@@ -10,7 +10,8 @@
 
 (defparameter +computer-plan+
   '((:farm :grain) (:sawmill :wood) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain) (:wizards-tower) (:defence-tower) (:eyrie))
+    (:farm :grain) (:wizards-tower) (:defence-tower) (:honey-tree)
+    (:eyrie))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
 nothing left of the resource, the building has to be replaced by a new one. If there are more
@@ -20,6 +21,11 @@ actors, more farms are built, see WANTED-BUILDINGS.")
   "How many farms a computer player wants to have at most, see +ACTORS-PER-FARM+.")
 (defparameter +computer-dragons+ 2
   "For how many dragons a computer player saves gold, as soon as it has an eyrie.")
+
+(defparameter +computer-limits+ '(:dwarf 5 :colibri 3)
+  "Kinds of actors and how many of them a computer player trains at most.")
+(defparameter +computer-miners+ 3
+  "How many dwarfs dig in one mine, the others fight.")
 
 (defparameter +computer-stock+ '(:wood 200 :stone 150 :grain 100 :gold 60)
   "The amounts of resources, a computer player wants to have in stock.")
@@ -281,22 +287,38 @@ building, or nil."
           (list :gather (list (id (closest-farmer candidates (coords tile))))
                 resource (coords tile)))))))
 
-(defun think-of-building (world computer farmers free)
-  "Return an order for one of the FREE farmers to build something or nil."
+(defun farmer-p (actor)
+  "Return true, if ACTOR does all the work: it is able to build and no warrior."
+  (and (able-p actor :build) (not (warrior-p actor))))
+
+(defun miner-p (actor)
+  "Return true, if ACTOR is a warrior, that can dig in mines."
+  (and (able-p actor :harvest) (warrior-p actor)))
+
+(defun think-of-building (world computer free)
+  "Return an order for one of the FREE farmers to build something or nil. Dwarfs without anything to
+do build mines, too."
   (let* ((player (player computer))
+         (dwarfs (remove-if-not (lambda (actor)
+                                  (and (miner-p actor) (idle-p actor)))
+                                (player-actors world player)))
+         (builders (farmers-with-task (player-actors world player) :build))
          (abandoned (find-if (lambda (building)
                                (and (not (finished-p building))
                                     (null (farmers-with-task
-                                           farmers :build (coords building)))))
+                                           builders :build (coords building)))))
                              (player-buildings world player))))
     (flet ((order (kind coords)
-             (list :build (list (id (closest-farmer free coords)))
-                   kind coords)))
+             (let ((able (remove-if-not (lambda (actor) (can-build-p actor kind))
+                                        (append dwarfs free))))
+               (when able
+                 (list :build (list (id (closest-farmer able coords)))
+                       kind coords)))))
       (cond
-        ((null free) nil)
+        ((and (null free) (null dwarfs)) nil)
         (abandoned
          (order (kind abandoned) (coords abandoned)))
-        ((farmers-with-task farmers :build) nil)
+        (builders nil)
         (t
          (loop for (kind resource) in (missing-buildings world player)
                for site = (unless (missing-needs world player kind)
@@ -401,9 +423,10 @@ enough for SAVINGS, a plist of what it saves for."
     (when resource
       (list resource))))
 
-(defun find-harvest (world computer farmers resource from)
+(defun find-harvest (world computer farmers resource from &optional (limit +computer-workers+))
   "Return the tile of the building closest to the coords FROM to harvest RESOURCE.
-There has to be space for one more of FARMERS, otherwise return nil."
+There has to be space for one more of FARMERS, otherwise return nil. LIMIT is, how many of them
+harvest together."
   (let ((building
           (closest-object
            (remove-if-not
@@ -414,7 +437,7 @@ There has to be space for one more of FARMERS, otherwise return nil."
                    (useful-p world building resource)
                    (< (length (farmers-with-task farmers :harvest
                                                  (coords building)))
-                      (if (grows-p building resource) 1 +computer-workers+))))
+                      (if (grows-p building resource) 1 limit))))
             (player-buildings world (player computer)))
            from)))
     (when building
@@ -456,15 +479,41 @@ farmers are busy, one changes from something, there is plenty of."
                 when tile
                   return (list :harvest (list (id farmer)) (coords tile))))))))
 
+;;; Dwarfs and riders
+
+(defun think-of-mining (world computer actors)
+  "Return an order for one of the dwarfs in ACTORS without anything to do to dig in a mine or nil."
+  (let* ((dwarfs (remove-if-not #'miner-p actors))
+         (dwarf (find-if #'idle-p dwarfs)))
+    (when dwarf
+      (loop for (resource) on (kind-property +actors+ (kind dwarf) :harvests) by #'cddr
+            for tile = (find-harvest world computer dwarfs resource (coords dwarf)
+                                    +computer-miners+)
+            when tile
+              return (list :harvest (list (id dwarf)) (coords tile))))))
+
+(defun think-of-riding (actors busy)
+  "Return an order for one of ACTORS to ride on another one, if both have nothing to do, or nil.
+BUSY are the ids of the ones, who have just got an order."
+  (let ((free (remove-if-not (lambda (actor)
+                               (and (idle-p actor) (not (member (id actor) busy))))
+                             actors)))
+    (loop for mount in (remove-if-not #'mount-p free)
+          for rider = (closest-object-if (lambda (actor) (mountable-p mount actor))
+                                         free (coords mount))
+          when rider
+            return (list :mount (list (id rider)) (list (id mount))))))
+
 ;;; Training
 
 (defun saved-for-building (world computer)
-  "Return the cost of the next building, COMPUTER needs and may build, as plist. An eyrie only
-counts, if there is a place for it."
+  "Return the cost of the next building, COMPUTER needs and may build, as plist. Eyries and honey
+trees only count, if there is a place for them."
   (loop with player = (player computer)
         for (kind resource) in (missing-buildings world player)
         unless (or (missing-needs world player kind)
-                   (and (eq kind :eyrie) (not (find-site computer kind resource))))
+                   (and (member kind '(:eyrie :honey-tree))
+                        (not (find-site computer kind resource))))
           return (kind-property +overlays+ kind :cost)))
 
 (defun saved-for-dragons (world player actors)
@@ -506,21 +555,23 @@ It is only one, as each of them has to be paid."
                         append (queue building)))
          (more-farmers-p (< (+ (length farmers) (count :farmer waiting))
                             +computer-farmers+)))
-    (flet ((number (kind)
-             (+ (count kind actors :key #'kind) (count kind waiting)))
-           (wanted-p (kind)
-             (let ((appetite (kind-property +actors+ kind :eats)))
-               (if appetite
-                   (>= (resource player :grain)
-                       (+ (getf (kind-property +actors+ kind :cost) :grain 0)
-                          (* +computer-reserve+
-                             (+ appetite (reduce #'+ actors :key #'appetite)))
-                          ;; farmers are more important
-                          (if more-farmers-p
-                              (getf (kind-property +actors+ :farmer :cost)
-                                    :grain 0)
-                              0)))
-                   more-farmers-p))))
+    (labels ((number (kind)
+               (+ (count kind actors :key #'kind) (count kind waiting)))
+             (wanted-p (kind)
+               (let ((appetite (kind-property +actors+ kind :eats))
+                     (limit (getf +computer-limits+ kind)))
+                 (if appetite
+                     (and (or (null limit) (< (number kind) limit))
+                          (>= (resource player :grain)
+                              (+ (getf (kind-property +actors+ kind :cost) :grain 0)
+                                 (* +computer-reserve+
+                                    (+ appetite (reduce #'+ actors :key #'appetite)))
+                                 ;; farmers are more important
+                                 (if more-farmers-p
+                                     (getf (kind-property +actors+ :farmer :cost)
+                                           :grain 0)
+                                     0))))
+                     more-farmers-p))))
       (loop for building in buildings
             for kinds = (unless (queue building)
                           (remove-if-not
@@ -542,12 +593,13 @@ It is only one, as each of them has to be paid."
 ;;; Exploring
 
 (defun scouts (computer actors)
-  "Return the ones of ACTORS, who explore the land: the warriors, who are there for
-the longest time."
+  "Return the ones of ACTORS, who explore the land: the warriors without any task, who are
+there for the longest time."
   (let ((warriors (sort (copy-list
                          (remove-if-not
                           (lambda (actor)
-                            (gethash (coords actor) (warrior-steps computer)))
+                            (and (null (task actor))
+                                 (gethash (coords actor) (warrior-steps computer))))
                           (warriors actors)))
                         #'< :key #'id)))
     (subseq warriors 0 (min (length warriors) +computer-scouts+))))
@@ -686,7 +738,7 @@ ones, that are already out, go on to the next enemy."
 It doesn't change anything. There is only one new order of each sort for the
 farmers, the next one follows, when it thinks again."
   (let* ((actors (player-actors world (player computer)))
-         (farmers (remove-if-not (lambda (actor) (able-p actor :harvest)) actors))
+         (farmers (remove-if-not #'farmer-p actors))
          (free (remove-if (lambda (farmer)
                             (member (first (task farmer)) '(:build :search :repair :clear)))
                           farmers))
@@ -698,7 +750,7 @@ farmers, the next one follows, when it thinks again."
                                        (member (id farmer) (second order)))
                                      free)))))
       (add (think-of-repairing world computer farmers free))
-      (add (think-of-building world computer farmers free))
+      (add (think-of-building world computer free))
       (add (think-of-harbour world computer actors farmers free))
       (add (think-of-clearing world computer farmers free))
       (add (think-of-searching world computer farmers free))
@@ -706,12 +758,18 @@ farmers, the next one follows, when it thinks again."
       (add (think-of-gathering world computer farmers free)))
     (let* ((attack (think-of-attacking world computer actors))
            (busy (append (second attack) (reduce #'append orders :key #'second)))
-           (exploring (think-of-exploring world computer actors farmers)))
+           (exploring (think-of-exploring world computer actors farmers))
+           (mining (think-of-mining world computer actors)))
+      (when (intersection busy (second mining))
+        (setf mining nil))
+      (setf busy (append (second mining) busy))
       (append (reverse orders)
               (think-of-producing world computer)
               (remove nil (list attack
                                 (unless (intersection busy (second exploring))
                                   exploring)
+                                mining
+                                (think-of-riding actors (append (second exploring) busy))
                                 (think-of-sailing world computer actors)
                                 (think-of-expedition world computer actors)
                                 (think-of-ship world computer actors)

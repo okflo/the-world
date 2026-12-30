@@ -59,7 +59,7 @@
                 #:find-crew
                 #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
                 #:weight #:capacity #:carried-weight #:free-capacity #:boardable-p
-                #:passengers #:carrier #:anchored-p #:anchor-problem #:board
+                #:passengers #:carrier #:rider #:useful-in-p #:can-build-p #:with-mounts #:mounts-at #:+seats+ #:+constant-motions+ #:constant-motion #:anchored-p #:anchor-problem #:board
                 #:landing-places #:load-text #:leave-text #:can-unload-p
                 #:type-letter #:delete-letter #:change-name #:complete-name
                 #:key-choice

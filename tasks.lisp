@@ -10,17 +10,21 @@
     (:repair)
     (:clear)
     (:anchor)
-    (:board))
+    (:board)
+    (:mount)
+    (:pick-up))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
 Which actors are able to do them is defined by :TASKS in +ACTORS+, only :BOARD is for
-all, that ships can carry.")
+all, that ships can carry, :MOUNT for the ones, that can ride, and :PICK-UP for their mounts.")
 
 (defun able-p (actor name)
   "Return true, if ACTOR is able to do the task NAME."
-  (if (eq name :board)
-      (boardable-p actor)
-      (member name (kind-property +actors+ (kind actor) :tasks))))
+  (case name
+    (:board (boardable-p actor))
+    (:mount (rides-p (kind actor)))
+    (:pick-up (mount-p actor))
+    (t (member name (kind-property +actors+ (kind actor) :tasks)))))
 
 ;; Both have to be defined for each task. ARGUMENTS are those of GIVE-TASK.
 (defgeneric task-possible-p (world player name coords &rest arguments)
@@ -66,7 +70,7 @@ searching, repairing or gathering it goes on with the own building there: finish
                (eq (owner building) (owner actor)))
       (cond
         ((and (not (finished-p building))
-              (able-p actor :build))
+              (can-build-p actor (kind building)))
          (list :build coords (kind building)))
         ((and (kind-property +overlays+ (kind building) :harvests)
               (able-p actor :harvest)
@@ -181,6 +185,19 @@ Tiles, where another one of the same player is going to search, don't count."
         when (kind-property +overlays+ kind :cost)
           collect kind))
 
+(defun building-pace (actor kind)
+  "Return, how many times as fast as others ACTOR builds a building of KIND. It is 0, if it can't do
+it, see :BUILDS in +ACTORS+."
+  (let ((builds (kind-property +actors+ (kind actor) :builds)))
+    (cond
+      ((not (able-p actor :build)) 0)
+      (builds (getf builds kind 0))
+      (t 1))))
+
+(defun can-build-p (actor kind)
+  "Return true, if ACTOR is able to build a building of KIND."
+  (plusp (building-pace actor kind)))
+
 (defun missing-needs (world player kind)
   "Return the part of :NEEDS of the building KIND, that PLAYER doesn't have."
   (remove-if (lambda (need)
@@ -233,9 +250,10 @@ It is one of :impossible, :occupied, :needs, :ground, :beside and :cost."
     (unless (overlay tile)
       (pay (owner actor) (kind-property +overlays+ kind :cost))
       (place-building world (owner actor) kind tile))
-    (let ((building (overlay tile)))
-      (setf (seconds-left building) (max 0 (- (seconds-left building) seconds))
-            (task-seconds actor) (seconds-left building))
+    (let ((building (overlay tile))
+          (pace (building-pace actor kind)))
+      (setf (seconds-left building) (max 0 (- (seconds-left building) (* pace seconds)))
+            (task-seconds actor) (/ (seconds-left building) pace))
       (finished-p building))))
 
 ;;; :repair - repair a finished building. It is paid bit by bit. Several actors are

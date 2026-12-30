@@ -12,6 +12,8 @@
     (:pitchfork   :damage 3  :seconds 1.5 :range 1 :buildings 0.2)
     (:staff       :damage 3  :seconds 1.5 :range 1 :buildings 0.2)
     (:claws       :damage 20 :seconds 1.5 :range 1)
+    (:pickaxe     :damage 12 :seconds 1.9 :range 1)
+    (:beak        :damage 4  :seconds 0.8 :range 1 :buildings 0.1)
     ;; distance attacks
     (:bow         :damage 12 :seconds 1.5 :range 4 :closest 2 :speed 8
                   :buildings 0.1)
@@ -21,6 +23,11 @@
                   :buildings 2)
     (:fire-breath :damage 25 :seconds 2.5 :range 2 :speed 6 :radius 1
                   :buildings 1.5)
+    ;; the ones of riders: they wait for :RECHARGE, so the mount can attack meanwhile
+    (:long-bolt   :damage 32 :seconds 0.8 :recharge 2.4 :range 5 :closest 2 :speed 14
+                  :buildings 0.4)
+    (:thunder-bolt :damage 45 :seconds 0.8 :recharge 2.8 :range 7 :closest 2 :speed 16
+                  :radius 1 :buildings 2)
     ;; spells
     (:fireball    :damage 25 :seconds 1.5 :recharge 6 :range 4 :closest 2
                   :speed 5 :radius 1 :buildings 1.5)
@@ -64,17 +71,22 @@ where they were. Then they go back.")
   (kind-property +attacks+ attack property default))
 
 (defun attacks (actor)
-  "Return the attacks of ACTOR, the preferred one first."
-  (kind-property +actors+ (kind actor) :attacks))
+  "Return the attacks of ACTOR, the preferred one first. The ones of a rider come before."
+  (let ((attacks (kind-property +actors+ (kind actor) :attacks)))
+    (if (rider actor)
+        (append (kind-property +actors+ (kind actor) :rider-attacks) attacks)
+        attacks)))
 
 (defun healing-p (attack)
   "Return true, if ATTACK heals instead of doing damage."
   (attack-property attack :heals))
 
 (defun warrior-p (actor)
-  "Return true, if ACTOR is made for fighting: it has attacks, but can't work."
+  "Return true, if ACTOR is made for fighting: it has attacks, but can't work, unless it is a
+:WARRIOR-P nevertheless."
   (and (attacks actor)
-       (null (kind-property +actors+ (kind actor) :tasks))))
+       (or (kind-property +actors+ (kind actor) :warrior-p)
+           (null (kind-property +actors+ (kind actor) :tasks)))))
 
 ;;; Life
 
@@ -107,8 +119,10 @@ where they were. Then they go back.")
     (actor
      (when (owner object)
        (add-news (owner object) :lost (kind object)))
+     ;; a rider gets off, if the ground allows it
+     (dismount world object)
      ;; everybody on board is lost, too
-     (dolist (passenger (passengers object))
+     (dolist (passenger (rest (party-of object)))
        (setf (life passenger) 0)
        (add-news (owner passenger) :lost (kind passenger)))
      (setf (passengers object) nil

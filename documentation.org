@@ -105,7 +105,7 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 | left click, nothing there            | deselect everything                                          |
 | left drag                            | rubber band: select all own actors in it                     |
 | Shift and left                       | add to the selection, or remove from it                      |
-| right click                          | send the selected actors: move, attack, work or go on board  |
+| right click                          | send the selected actors: move, attack, go on board or ride  |
 | Shift and right click                | let them go there after the places, they are already sent to |
 | right click, while choosing a target | cancel it                                                    |
 | middle drag, or Space                | move the map                                                 |
@@ -126,6 +126,7 @@ The keys for actions of the selected actors use the tile under the pointer.
 | X               | clear up garbage                                                             |
 | W, F, N, B      | build a sawmill, a farm, a mine, barracks                                    |
 | K, E, U         | ships: anchor, go on board, unload                                           |
+| J               | ride on the dragon or colibri                                                |
 | Ctrl and 1 to 9 | remember the selected actors as a group                                      |
 | 1 to 9          | select this group, and move the map there, unless all of them are in view    |
 | H               | home: center the map on the oldest building, or without any on an actor      |
@@ -177,6 +178,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =attacks.lisp=        | fighting and healing                                          |
 | =tasks.lisp=          | work: searching, building, repairing, clearing up             |
 | =ships.lisp=          | anchoring, going on board and ashore                          |
+| =riding.lisp=         | riding on dragons and colibris                                |
 | =geography.lisp=      | which tiles are connected: lands, seas and coasts             |
 | =economy.lisp=        | harvesting, growing and eating                                |
 | =orders.lisp=         | all orders                                                    |
@@ -371,6 +373,8 @@ own. An order is a method of =perform-order=.
 | =(:anchor ids coords)=                     | let ships anchor                                       |
 | =(:board ids ship-id)=                     | go on board                                            |
 | =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind     |
+| =(:mount ids mount-ids)=                   | ride: the closest of the mounts come and pick them up  |
+| =(:dismount ids)=                          | let the riders of these mounts get off                 |
 | =(:place-actor kind coords)=               | only with =:testing=: create an actor                  |
 | =(:change-tile kind coords)=               | only with =:testing=: change a tile                    |
 
@@ -412,6 +416,8 @@ methods:
 | =:clear=   | remove garbage                                                          |
 | =:anchor=  | let the ship anchor                                                     |
 | =:board=   | get on board of a ship                                                  |
+| =:mount=   | wait for the mount, that is on its way                                  |
+| =:pick-up= | the mount flies to its rider and carries it from then on                |
 
 After building, repairing, searching or gathering, a farmer goes on with the own building there and
 begins to harvest (=next-task=).
@@ -436,21 +442,23 @@ harbour, that needs only a coast:
 #+begin_example
 farm -+- mine ----+
       |           +- barracks -+- wizards' tower --- eyrie
+      |           |            |                  +- honey tree
       +- sawmill -+            +- defence tower
 
 harbour
 #+end_example
 
-| Building         | Needs before             | Trains                      | Where                                |
-|------------------+--------------------------+-----------------------------+--------------------------------------|
-| =:farm=          |                          | farmer                      | meadow                               |
-| =:mine=          | =(:farm)=                |                             | mountain, hills, desert, stony plain |
-| =:sawmill=       | =(:farm)=                |                             | light and dense wood                 |
-| =:barracks=      | =(:farm :mine :sawmill)= | swordsman, orc, elf, amazon | meadow, hills, desert, stony plain   |
-| =:wizards-tower= | =(:barracks)=            | wizard                      | meadow, hills, desert, stony plain   |
-| =:defence-tower= | =(:barracks)=            |                             | meadow, hills, desert, stony plain   |
-| =:eyrie=         | =(:wizards-tower)=       | dragon                      | only on mountains                    |
-| =:harbour=       |                          | paper ship, ship            | at the coast or a river              |
+| Building         | Needs before                 | Trains                      | Where                                |
+|------------------+------------------------------+-----------------------------+--------------------------------------|
+| =:farm=          |                              | farmer                      | meadow                               |
+| =:mine=          | =(:farm)=                    | dwarf                       | mountain, hills, desert, stony plain |
+| =:sawmill=       | =(:farm)=                    |                             | light and dense wood                 |
+| =:barracks=      | =(:farm :mine :sawmill)=     | swordsman, orc, elf, amazon | meadow, hills, desert, stony plain   |
+| =:wizards-tower= | =(:barracks)=                | wizard                      | meadow, hills, desert, stony plain   |
+| =:defence-tower= | =(:barracks)=                |                             | meadow, hills, desert, stony plain   |
+| =:eyrie=         | =(:wizards-tower)=           | dragon                      | only on mountains                    |
+| =:honey-tree=    | =(:barracks :wizards-tower)= | colibri                     | only in dense wood                   |
+| =:harbour=       |                              | paper ship, ship            | at the coast or a river              |
 
 The needed buildings have to be finished, own ones, and still there (=missing-needs=). If one is lost
 later, what was built with it stays. The menu to build shows all buildings. The ones, that aren't
@@ -460,11 +468,15 @@ shows it as a message, too.
 The eyrie is very expensive, and a dragon even more: it costs as much gold as six wizards'
 towers, needs two minutes to be trained, and eats like four warriors.
 
+Mines train dwarfs. They only dig for stone and gold and build mines, but do both 1.5 times as fast
+as a farmer, and in the mountains, in hills and on stony plains they are as fast as on a meadow. If a mine is empty,
+the dwarfs still in training get ready, before it becomes garbage.
+
 *** Farms and the number of actors
 
 Each finished farm feeds =+actors-per-farm+= actors (=actors-fed=). Who has more or as many,
 can't train any further ones, and gets a message. All actors count (=actors-number=), also farmers,
-ships, the ones on board, and the ones still waiting for their training. If a farm is lost, nobody has
+ships, the ones on board, riders, and the ones still waiting for their training. If a farm is lost, nobody has
 to go. The box with the resources shows the number of actors and the limit.
 
 ** Food
@@ -511,6 +523,20 @@ anchored beside a tile, where a harbour could be built, or in an own harbour. Wh
 on board is only in the =passengers= of the ship and not in the world. If the ship sinks,
 all of them are lost.
 
+** Riding
+
+Amazons can ride on dragons and colibris (=:riders=, see =riding.lisp=). The amazon waits, while the
+mount flies to her: it is faster, and gets to places, where she can't go. Until then, both have a
+task, so any other order for one of them cancels it. The rider is in the =passengers= of the mount,
+like somebody on board of a ship. The mount is the one, who gets all orders.
+
+A rider doesn't use her own weapons, but the ones in =:rider-attacks= of the mount: they are
+stronger and reach farther. They have a =:recharge=, so the mount can bite or breathe fire
+meanwhile. To get off, she needs ground to stand on, there or beside it (=dismount=). If the mount is
+killed, she lands on her feet, but not above water.
+
+A colibri with its rider can board a ship. Its weight is the one of both.
+
 ** Geography
 
 =world-geography= numbers all connected lands and seas once, when the world is made.
@@ -549,7 +575,9 @@ parts of it are functions called =think-of-...=:
    and no own building is for what is missing, they gather it by hand (=missing-by-hand=).
 2. /Training/: up to =+computer-farmers+= farmers, then warriors, as long as there is
    enough grain. They save for the next building and for =+computer-dragons+= dragons, and
-   keep places for these.
+   keep places for these. There are at most =+computer-limits+= of some kinds.
+   /Dwarfs/ build mines and dig in them, up to =+computer-miners+= in each of them, and /amazons/ ride, as
+   soon as both have nothing else to do.
 3. /Exploring/: the first warriors are scouts.
 4. /Attacking/: everybody defends the home. A whole army goes to the closest known enemy.
    The guards stay.
@@ -673,6 +701,9 @@ alone, nothing of it is stored.
 The short moves of idle actors (/glimpses/) are decoration, too. There are no further images for
 them: =glimpse-parts= cuts the image of the actor into pieces, f.e. the hat, moves them and adds
 some lines and circles. The cows of a farm run and moo in the same way (=+building-glimpses+=).
+
+What an actor does all the time, whatever else it is doing, is in =+constant-motions+=: the wings of a
+colibri are drawn at several places at once and half transparent, so nobody can see them clearly.
 
 * License
 
@@ -944,25 +975,27 @@ In =attacks.lisp=:
 
 In =computer.lisp=:
 
-| Variable                  | Default                |   | Effect                                                                      |
-|---------------------------+------------------------+---+-----------------------------------------------------------------------------|
-| =+thinking-seconds+=      | =1=                    |   | how often they think; more makes them easier to beat                        |
-| =+computer-plan+=         | /list/                 |   | the buildings, they want to have, the most important one first              |
-| =+computer-stock+=        | /list/                 |   | resources, they want to have in stock                                       |
-| =+computer-savings+=      | =(:wood 50 :stone 20)= |   | what is left after building anything but a sawmill                          |
-| =+computer-farms+=        | =8=                    |   | how many farms they want at most, also if they have more actors             |
-| =+computer-dragons+=      | =2=                    |   | how many dragons they save for, as soon as they have an eyrie               |
-| =+computer-farmers+=      | =7=                    |   | how many farmers they want                                                  |
-| =+computer-searchers+=    | =2=                    |   | how many farmers search for gold at once                                    |
-| =+computer-workers+=      | =3=                    |   | how many farmers harvest in one building                                    |
-| =+computer-reserve+=      | =5=                    |   | for how many minutes there has to be grain, before warriors are trained     |
-| =+computer-guards+=       | =4=                    |   | how many warriors stay at home                                              |
-| =+computer-army+=         | =10=                   |   | how many more are needed for an attack                                      |
-| =+computer-home+=         | =12=                   |   | up to this distance the home is defended                                    |
-| =+computer-scouts+=       | =2=                    |   | how many of the guards explore the land                                     |
-| =+computer-surroundings+= | =24=                   |   | up to this number of steps from home, they explore the closest places first |
-| =+computer-tiles+=        | =5000=                 | G | how many tiles around the home are taken into account                       |
-| =+computer-repair+=       | =0.7=                  |   | buildings with less than this part of their life are repaired               |
+| Variable                  | Default                 |   | Effect                                                                      |
+|---------------------------+-------------------------+---+-----------------------------------------------------------------------------|
+| =+thinking-seconds+=      | =1=                     |   | how often they think; more makes them easier to beat                        |
+| =+computer-plan+=         | /list/                  |   | the buildings, they want to have, the most important one first              |
+| =+computer-stock+=        | /list/                  |   | resources, they want to have in stock                                       |
+| =+computer-savings+=      | =(:wood 50 :stone 20)=  |   | what is left after building anything but a sawmill                          |
+| =+computer-farms+=        | =8=                     |   | how many farms they want at most, also if they have more actors             |
+| =+computer-dragons+=      | =2=                     |   | how many dragons they save for, as soon as they have an eyrie               |
+| =+computer-limits+=       | =(:dwarf 5 :colibri 3)= |   | how many actors of these kinds they train at most                           |
+| =+computer-miners+=       | =3=                     |   | how many dwarfs dig in one mine, the others fight                           |
+| =+computer-farmers+=      | =7=                     |   | how many farmers they want                                                  |
+| =+computer-searchers+=    | =2=                     |   | how many farmers search for gold at once                                    |
+| =+computer-workers+=      | =3=                     |   | how many farmers harvest in one building                                    |
+| =+computer-reserve+=      | =5=                     |   | for how many minutes there has to be grain, before warriors are trained     |
+| =+computer-guards+=       | =4=                     |   | how many warriors stay at home                                              |
+| =+computer-army+=         | =10=                    |   | how many more are needed for an attack                                      |
+| =+computer-home+=         | =12=                    |   | up to this distance the home is defended                                    |
+| =+computer-scouts+=       | =2=                     |   | how many of the guards explore the land                                     |
+| =+computer-surroundings+= | =24=                    |   | up to this number of steps from home, they explore the closest places first |
+| =+computer-tiles+=        | =5000=                  | G | how many tiles around the home are taken into account                       |
+| =+computer-repair+=       | =0.7=                   |   | buildings with less than this part of their life are repaired               |
 
 *** Computer players at sea
 
@@ -991,14 +1024,16 @@ In =sights.lisp=:
 
 In =glimpses.lisp=:
 
-| Variable              | Default    |   | Effect                                                            |
-|-----------------------+------------+---+-------------------------------------------------------------------|
-| =+glimpses+=          | /list/     |   | which actors make which moves, and how long they take             |
-| =+building-glimpses+= | /list/     |   | the same for buildings, f.e. the cows of the farm                 |
-| =+cows+=              | /list/     | W | where the cows are in the image of the farm, and how far they run |
-| =+glimpse-pause+=     | =25=       |   | each idle actor makes one of its moves during that many seconds   |
-| =+glimpse-zoom+=      | =0.2=      |   | if the map is smaller than this, nobody makes them                |
-| =+feet+=              | =(80 150)= | W | the point between the feet in the images of actors                |
+| Variable              | Default                     |   | Effect                                                            |
+|-----------------------+-----------------------------+---+-------------------------------------------------------------------|
+| =+glimpses+=          | /list/                      |   | which actors make which moves, and how long they take             |
+| =+building-glimpses+= | /list/                      |   | the same for buildings, f.e. the cows of the farm                 |
+| =+constant-motions+=  | =((:colibri :flutter 0.5))= |   | what some actors do all the time, and how many seconds it takes   |
+| =+wing-beats+=        | =7=                         |   | how often the wings of a colibri beat during one =:flutter=       |
+| =+cows+=              | /list/                      | W | where the cows are in the image of the farm, and how far they run |
+| =+glimpse-pause+=     | =25=                        |   | each idle actor makes one of its moves during that many seconds   |
+| =+glimpse-zoom+=      | =0.2=                       |   | if the map is smaller than this, nobody makes them                |
+| =+feet+=              | =(80 150)=                  | W | the point between the feet in the images of actors                |
 
 *** Images, water and fog
 
@@ -1102,6 +1137,8 @@ In =gui.lisp=:
 | =+jump-seconds+=     | =1.2=    |   | time of a jump to the next tile                                            |
 | =+jump-height+=      | =0.35=   |   | height of a jump in tiles                                                  |
 | =+jump-heights+=     | /list/   |   | other heights for some kinds of actors                                     |
+| =+seats+=            | /list/   |   | where the riders sit in the image of the mount, and how large they are     |
+| =+sitting-height+=   | =118=    | W | how much of the image of a rider is drawn, without the legs                |
 | =+path-color+=       | =nil=    |   | color of the line to the target, nil is the color of the player            |
 | =+path-pattern+=     | =(0 14)= |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line |
 | =+path-width+=       | =6=      |   | its width, nil hides it                                                    |
@@ -1257,22 +1294,29 @@ something.
 
 *** Actors: =+actors+= in =actors.lisp=
 
-| Property            | Meaning                                                         |
-|---------------------+-----------------------------------------------------------------|
-| =:seconds-per-tile= | time to cross a normal tile                                     |
-| =:terrain=          | terrains (=+terrains+=) or kinds of tiles; =:any= is for flying |
-| =:tasks=            | tasks it is able to do                                          |
-| =:sight=            | how far it sees, otherwise =+sight-distance+=                   |
-| =:weight=           | without, no ship can carry it                                   |
-| =:capacity=         | the weight, it can carry itself                                 |
-| =:cost=             | resources needed to train it                                    |
-| =:training-seconds= | time needed to train it                                         |
-| =:eats=             | grain per minute                                                |
-| =:life=             | damage it endures, 10 if missing                                |
-| =:attacks=          | its attacks, the preferred one first                            |
+| Property            | Meaning                                                                                     |
+|---------------------+---------------------------------------------------------------------------------------------|
+| =:seconds-per-tile= | time to cross a normal tile                                                                 |
+| =:terrain=          | terrains (=+terrains+=) or kinds of tiles; =:any= is for flying                             |
+| =:avoids=           | kinds of tiles, that a flying actor can't enter                                             |
+| =:at-home=          | terrains or kinds of tiles, that don't slow it down                                         |
+| =:tasks=            | tasks it is able to do                                                                      |
+| =:harvests=         | what it can harvest in buildings, and how many times as much as others; without, everything |
+| =:builds=           | the same for the kinds of buildings it can build, and how many times as fast                |
+| =:warrior-p=        | true, if it fights by itself, although it has tasks                                         |
+| =:sight=            | how far it sees, otherwise =+sight-distance+=                                               |
+| =:weight=           | without, no ship can carry it                                                               |
+| =:capacity=         | the weight, it can carry itself                                                             |
+| =:riders=           | kinds of actors, one of which can ride on it                                                |
+| =:rider-attacks=    | attacks, that the rider uses from there                                                     |
+| =:cost=             | resources needed to train it                                                                |
+| =:training-seconds= | time needed to train it                                                                     |
+| =:eats=             | grain per minute                                                                            |
+| =:life=             | damage it endures, 10 if missing                                                            |
+| =:attacks=          | its attacks, the preferred one first                                                        |
 
 Who has attacks, but no tasks, is a warrior, see =warrior-p=. Only warriors attack by
-themselves. Ships have the task =:anchor=, so they are none and need an order.
+themselves. Dwarfs are both, warriors and miners: with nothing to do, they fight. Ships have the task =:anchor=, so they are none and need an order.
 
 *** Attacks: =+attacks+= in =attacks.lisp=
 
@@ -1306,6 +1350,7 @@ themselves. Ships have the task =:anchor=, so they are none and need an order.
 3. Add it to =:trains= of a building in =+overlays+=.
 4. Perhaps give it an own height of its jumps in =+jump-heights+=.
 5. Perhaps let it make short moves, while it is idle, see below.
+6. If others can ride on it, add =:riders= and =:rider-attacks=, and where they sit in =+seats+=.
 
 ** A new short move of an actor
 

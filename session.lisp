@@ -142,6 +142,8 @@ messages don't arrive regularly.")
     (:produce :coords :name)
     (:anchor :ids :coords)
     (:board :ids :id)
+    (:mount :ids :ids)
+    (:dismount :ids)
     (:unload :ids &optional :name))
   "The orders, that are possible in a game on several computers, with the kinds of their
 arguments. The ones for testing are missing.")

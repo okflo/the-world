@@ -12,7 +12,8 @@
     (:elf       (:draw-bow 3.0) (:cower 2.2) (:jump-aside 2.2))
     (:wizard    (:raise-hat 2.8))
     (:farmer    (:yawn 3.0) (:lift-fork 2.4))
-    (:dragon    (:flap 2.4)))
+    (:dragon    (:flap 2.4))
+    (:dwarf     (:swear 2.6) (:turn-around 6.0)))
   "Kind of actor -> list of its short moves and how many seconds they take. Without any
 entry, it always stands still.")
 
@@ -21,6 +22,18 @@ entry, it always stands still.")
 
 (defparameter +glimpse-zoom+ 0.2
   "If the map is smaller than this, nobody makes such moves.")
+
+(defparameter +constant-motions+
+  '((:colibri :flutter 0.5))
+  "Kind of actor -> what it does all the time, whatever else it does, and how many seconds it takes,
+until it starts again.")
+
+(defun constant-motion (kind id time)
+  "Return the motion of KIND in +CONSTANT-MOTIONS+ or nil, and as second value, how much of it has
+passed at TIME from 0 to 1. It isn't the same for all actors, therefore the ID is needed."
+  (destructuring-bind (&optional motion duration) (rest (assoc kind +constant-motions+))
+    (when motion
+      (values motion (mod (+ (/ time duration) (chance-number 1 id)) 1)))))
 
 (defparameter +building-glimpses+
   '((:farm (:cow-runs 8) (:cow-moos 3.5) (:cows-chase 9)))
@@ -54,10 +67,10 @@ time: it doesn't start in the middle of a move."
 (defgeneric glimpse-parts (motion passed)
   (:documentation "Return a list of what to draw for an actor, the first one first, if
 PASSED (from 0 to 1) of MOTION is over. Each is one of:
-(:piece (x y width height) &key dx dy angle pivot stretch)
+(:piece (x y width height) &key dx dy angle pivot stretch opacity)
    This piece of the image, moved by DX, DY, turned by ANGLE (in degrees, clockwise) around
    the point PIVOT and stretched from there by the two factors STRETCH. If the first one is
-   negative, the piece is mirrored.
+   negative, the piece is mirrored. OPACITY is from 0 to 255.
 (:line x1 y1 x2 y2 width color)
 (:circle x y radius color)
 (:bubble x y text)
@@ -286,6 +299,44 @@ PASSED (from 0 to 1) of MOTION is over. Each is one of:
                         :dy dy :pivot '(134 36) :stretch (list (- 1 (* 0.7 down)) 1))
                   (list :piece '(0 0 74 84)
                         :dy dy :pivot '(70 82) :angle (* -55 down))))))
+
+(defparameter +wing-beats+ 7
+  "How often the wings of a colibri go up and down during :FLUTTER.")
+
+(defmethod glimpse-parts ((motion (eql :flutter)) passed)
+  ;; the wings are at several places at once, so nobody can see them clearly
+  (append (pieces '(0 82 160 78) '(55 75 13 7) '(83 61 77 21))
+          ;; the back, where the wings were
+          '((:line 66 78 85 75 2 (0 0 0)))
+          (loop for part from 0 below 5
+                for beat = (sin (* 2 pi (+ (* +wing-beats+ passed) (* 0.13 part))))
+                for opacity = (- 125 (* 18 part))
+                collect (list :piece '(80 16 28 47) :opacity opacity
+                              :pivot '(84 70) :angle (+ 25 (* 50 beat)))
+                collect (list :piece '(44 12 38 71) :opacity opacity
+                              :pivot '(74 81) :angle (- (* -50 beat) 25)))))
+
+(defmethod glimpse-parts ((motion (eql :swear)) passed)
+  ;; it stamps its feet
+  (let ((rage (fading passed 0.2)))
+    (append (list (list :piece '(0 0 160 160)
+                        :dx (* 2 rage (sin (* 30 pi passed)))
+                        :dy (* -7 rage (abs (sin (* 7 pi passed))))))
+            (when (< 0.1 passed 0.9)
+              '((:bubble 80 24 "#@%&!!"))))))
+
+(defmethod glimpse-parts ((motion (eql :turn-around)) passed)
+  ;; it looks around in this terrible world without a ceiling, to the left and to the right
+  (flet ((side (time)
+           (- 1 (* 2 (span passed time (+ time 0.05))))))
+    (let ((width (* (side 0.05) (side 0.45) (side 0.55) (side 0.92))))
+      (append (list (list :piece '(0 0 160 160)
+                          :pivot +feet+
+                          :stretch (list (if (minusp width) (min width -0.05) (max width 0.05))
+                                         1)))
+              (cond
+                ((< 0.12 passed 0.42) '((:bubble 80 24 "Too much sky!")))
+                ((< 0.62 passed 0.9) '((:bubble 80 24 "#@%&!!"))))))))
 
 ;;; The cows of the farm. Their image is a piece of the one of the farm in overlays_sheet.png,
 ;;; 256 wide and high.

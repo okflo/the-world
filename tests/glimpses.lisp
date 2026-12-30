@@ -51,7 +51,7 @@
                           do
                              (loop for part in parts
                                    for color = (first (last part))
-                                   unless (eq (first part) :piece)
+                                   unless (member (first part) '(:piece :bubble))
                                      do
                                         (unless (every (lambda (n)
                                                          (typep n '(integer 0 255)))
@@ -59,6 +59,37 @@
                                           (true nil "~A has the color ~A" motion color)))
                           finally
                              (true (> moved 10) "~A moves" motion)))))
+
+(define-test constant-motions
+  :parent glimpses
+  (loop for (kind motion seconds) in +constant-motions+
+        do
+           (true (assoc kind +actors+))
+           (true (plusp seconds))
+           (is eq motion (constant-motion kind 1 0))
+           (is eq motion (constant-motion kind 1 12345.6))
+           (loop for step from 0 to 20
+                 for parts = (glimpse-parts motion (/ step 20))
+                 do
+                    (loop for (nil nil . properties) in parts
+                          for opacity = (when (evenp (length properties))
+                                          (getf properties :opacity))
+                          do
+                             (unless (typep opacity '(or null (real 0 255)))
+                               (true nil "~A isn't possible" opacity)))))
+  (is eq nil (constant-motion :dragon 1 0))
+  ;; not all of them at the same time
+  (isnt = (nth-value 1 (constant-motion :colibri 1 10))
+        (nth-value 1 (constant-motion :colibri 2 10)))
+  ;; the wings can be seen at several places at once
+  (let ((wings (remove-if-not (lambda (part) (getf (cddr part) :opacity))
+                              (remove :piece (glimpse-parts :flutter 0.3)
+                                      :key #'first :test-not #'eq))))
+    (is = 10 (length wings))
+    (is = 5 (length (remove-duplicates (mapcar (lambda (part) (getf (cddr part) :angle))
+                                               (remove-if-not (lambda (part)
+                                                                (= 44 (first (second part))))
+                                                              wings)))))))
 
 (define-test when-actors-move
   :parent glimpses

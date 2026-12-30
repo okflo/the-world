@@ -165,7 +165,7 @@ She has already explored everything."
     (is eq :mine (kind (selected-building view)) "Although it is unfinished")
     (is equal '() (actions view) "It can't do anything yet")
     (is string= "Mine (0%)" (entry-text view (selected-building view)))
-    (is string= "Farmers building: 0"
+    (is string= "Builders: 0"
         (building-activity world (selected-building view)))
     (order world (anna world) :place-actor :orc '(0 0))
     (click-tile view (tile-at world 0 0) nil)
@@ -623,7 +623,7 @@ She has already explored everything."
     (is string= "Mine (stone)" (entry-text view mine))
     (click-popup view mine nil)
     (is eq mine (selected-building view))
-    (is equal '((:produce :stone) (:produce :gold)) (actions view))
+    (is equal '((:train :dwarf) (:produce :stone) (:produce :gold)) (actions view))
     (true (active-action-p view '(:produce :stone)))
     (is string= "Harvest stone" (product-text view :stone))
     (is string= "Gold: not found yet" (product-text view :gold))
@@ -807,7 +807,7 @@ She has already explored everything."
     (is string= "Health 600 / 600" (health-text sawmill))
     (setf (life sawmill) 449.5)
     (is string= "Health 450 / 600" (health-text sawmill))
-    (is string= "Farmers working: 0" (building-activity world sawmill))))
+    (is string= "Workers: 0" (building-activity world sawmill))))
 
 (define-test farmer-menu
   :parent gui
@@ -870,7 +870,7 @@ She has already explored everything."
       (is string= "Farmer (harvesting stone)" (actor-text world (first farmers)))
       (is string= "Farmer (harvesting gold)" (actor-text world (second farmers)))
       (is string= "Mine (stone, gold)" (entry-text view mine))
-      (is string= "Farmers: stone 1, gold 2" (building-activity world mine))
+      (is string= "Workers: stone 1, gold 2" (building-activity world mine))
       (is equal (list (list :stone player 1) (list :gold player 2))
           (tile-symbols view tile))
       ;; the mine still changes all of them

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><defs>
+<pattern id="h" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="3" height="3" fill="#fff"/><rect width="1.3" height="3" fill="#cb373c"/></pattern>
+<pattern id="v" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(-10)"><rect width="3" height="3" fill="#fff"/><rect width="1.3" height="3" fill="#cb373c"/></pattern>
+<pattern id="d" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="3" height="3" fill="#000"/><rect width="1.1" height="3" fill="#cb373c"/></pattern></defs>
+<g stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="80" cy="150" rx="33" ry="4" fill="#000" stroke="none"/>
+<!-- pickaxe behind the hand -->
+<path d="M121 64 L117 148" stroke="#000" stroke-width="5"/><path d="M121 66 L117 146" stroke="#fff" stroke-width="2"/>
+<path d="M97 72 C106 58 134 58 146 78 C134 69 112 66 97 72 Z" fill="#fff"/>
+<path d="M121 62 C134 62 141 69 146 78 C136 70 128 68 121 67 Z" fill="#000"/>
+<rect x="116" y="58" width="10" height="13" fill="#000"/>
+<!-- legs, boots -->
+<path d="M63 128 h15 v14 h-15 Z" fill="url(#h)"/><path d="M83 128 h15 v14 h-15 Z" fill="url(#d)"/>
+<path d="M56 148 C56 140 62 138 66 138 L79 138 L79 149 L56 149 Z" fill="#000"/><path d="M82 138 L98 138 C103 138 107 142 107 149 L82 149 Z" fill="#000"/>
+<!-- body -->
+<path d="M55 94 L105 94 L108 131 L52 131 Z" fill="url(#h)"/>
+<path d="M92 94 L105 94 L108 131 L96 131 Z" fill="url(#d)"/>
+<!-- arms -->
+<path d="M56 93 C44 95 40 108 41 119 L52 121 C52 112 55 106 60 102 Z" fill="url(#h)"/>
+<path d="M104 93 C113 95 119 101 122 109 L114 117 C109 110 106 107 101 104 Z" fill="url(#d)"/>
+<circle cx="46" cy="123" r="6" fill="#fff"/><circle cx="119" cy="114" r="6" fill="#fff"/>
+<!-- belt -->
+<path d="M52 122 L108 122 L108 130 L52 130 Z" fill="#000"/>
+<!-- head -->
+<path d="M60 64 L100 64 L100 92 L60 92 Z" fill="#fff"/>
+<!-- beard -->
+<path d="M58 80 C54 100 62 118 72 128 L77 121 L81 136 L87 121 L92 127 C100 116 106 100 102 80 L96 87 C90 84 86 87 80 87 C74 87 70 84 64 87 Z" fill="#fff"/>
+<path d="M96 88 C100 98 96 112 90 122 L92 127 C100 116 106 100 102 80 Z" fill="#000"/>
+<path d="M66 94 C66 104 70 112 74 118 M74 97 C74 106 77 114 80 124 M84 97 C85 106 84 112 83 120 M91 94 C92 102 90 110 87 116" fill="none" stroke-width="1.5"/>
+<!-- moustache, grim mouth -->
+<path d="M80 88 C74 83 66 86 61 95 C68 95 76 95 80 91 C84 95 92 95 99 95 C94 86 86 83 80 88 Z" fill="#fff"/>
+<!-- eyes, nose, brows -->
+<circle cx="72" cy="81" r="2" fill="#000" stroke="none"/><circle cx="89" cy="81" r="2" fill="#000" stroke="none"/>
+<path d="M64 72 L77 78 M97 72 L84 78" stroke-width="4.5"/>
+<ellipse cx="80.500" cy="84" rx="4.500" ry="4" fill="#fff"/>
+<g transform="translate(0 -9)"><!-- helmet -->
+<path d="M57 75 C57 50 103 50 103 75 Z" fill="url(#h)"/>
+<path d="M88 57 C98 60 103 66 103 75 L91 75 C92 68 91 62 88 57 Z" fill="url(#d)"/>
+<path d="M54 71 h52 v6 h-52 Z" fill="#fff"/>
+<path d="M80 50 v21" stroke-width="3"/>
+<path d="M58 66 C48 64 44 56 45 47 C50 54 55 57 61 58 Z" fill="#fff"/><path d="M102 66 C112 64 116 56 115 47 C110 54 105 57 99 58 Z" fill="#000"/>
+<circle cx="66" cy="74" r="1" fill="#000"/><circle cx="94" cy="74" r="1" fill="#000"/>
+</g></g></svg>

@@ -31,9 +31,13 @@
                  :cost (:wood 20) :training-seconds 8)
     (:swan       :weight 2 :seconds-per-tile 1.5 :sight 7 :terrain (:sea :meadow))
     (:goose      :weight 1 :seconds-per-tile 0.8 :sight 8 :terrain :any)
-    (:colibri    :weight 1 :seconds-per-tile 0.6 :sight 7 :terrain :any)
-    (:dragon     :weight 500 :seconds-per-tile 0.5 :sight 8 :terrain :any :life 400
+    (:colibri    :weight 1 :seconds-per-tile 0.3 :sight 7 :terrain :any :avoids (:mountain)
+                 :life 30 :attacks (:beak)
+                 :riders (:amazon) :rider-attacks (:thunder-bolt)
+                 :cost (:grain 40 :gold 15) :training-seconds 15 :eats 1)
+    (:dragon     :weight 500 :seconds-per-tile 0.5 :sight 11 :terrain :any :life 400
                  :attacks (:fire-breath :claws)
+                 :riders (:amazon) :rider-attacks (:long-bolt)
                  :cost (:grain 200 :gold 300) :training-seconds 120 :eats 8)
     (:amazon     :weight 7 :seconds-per-tile 1.5 :terrain (:land) :life 70
                  :attacks (:crossbow :dagger)
@@ -41,13 +45,27 @@
     (:ship       :weight 2000 :capacity 100 :tasks (:anchor)
                  :seconds-per-tile 1.0 :sight 7 :terrain (:sea) :life 250
                  :attacks (:cannon)
-                 :cost (:wood 150 :stone 50) :training-seconds 30))
+                 :cost (:wood 150 :stone 50) :training-seconds 30)
+    (:dwarf      :weight 9 :seconds-per-tile 1.7 :terrain (:land :mountain) :life 120
+                 :at-home (:mountain :hills :stony-plain)
+                 :attacks (:pickaxe) :warrior-p t
+                 :tasks (:harvest :build) :harvests (:stone 1.5 :gold 1.5) :builds (:mine 1.5)
+                 :cost (:grain 40 :stone 20) :training-seconds 18 :eats 2))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
 :TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor
                    is allowed to enter. :ANY is for flying actors: they may
                    enter every tile and aren't slowed down by its :COST.
+:AVOIDS            list of kinds of tiles, a flying actor can't enter nevertheless.
+:AT-HOME           list like :TERRAIN: the actor isn't slowed down there by :COST.
 :TASKS             list of names of +TASKS+, the actor is able to do.
+:HARVESTS          what the actor is able to harvest in buildings, and how many times as
+                   much as others. Without, it harvests everything.
+:BUILDS            the same for the kinds of buildings, it is able to build, and how many
+                   times as fast as others.
+:WARRIOR-P         true, if it fights by itself, although it has tasks, see WARRIOR-P.
+:RIDERS            list of the kinds of actors, one of which can ride on it, see riding.lisp.
+:RIDER-ATTACKS     list of names of +ATTACKS+, the rider uses there instead of its own.
 :SIGHT             how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
 :WEIGHT            how heavy it is. Without, it can't be carried by ships.
 :CAPACITY          the weight, it can carry. Only ships have it, see ships.lisp.
@@ -72,14 +90,14 @@
         :documentation "List of the coords, the actor still has to pass.")
    ;; ships, see ships.lisp
    (passengers :initform nil :accessor passengers
-               :documentation "The actors on board. They aren't in the world.")
+               :documentation "The actors on board or the rider. They aren't in the world.")
    (anchored-p :initform nil :accessor anchored-p
                :documentation "True, if the ship can be entered and left.")
    (carrier :initform nil :accessor carrier
-            :documentation "The ship, the actor is on board of, or nil.")
+            :documentation "The ship or the mount, that carries the actor, or nil.")
    (group-pace :initform nil :accessor group-pace
                :documentation "While it is on the way together with others: list of the
-seconds per tile and true, if flying ones are slowed down by the ground like the
+seconds per tile and true, if everybody is slowed down by the ground like the
 others. Otherwise nil, see MOVE-TOGETHER.")
    (task :initform nil :accessor task
          :documentation "List of name, coords and arguments, see tasks.lisp, or nil.")
@@ -125,7 +143,7 @@ as they stay there, it doesn't try again by itself.")
   (kind-property +actors+ (kind actor) :terrain))
 
 (defun flying-p (actor)
-  "Return true, if ACTOR can fly, so that it may enter every tile."
+  "Return true, if ACTOR can fly, so that it may enter every tile, but for :AVOIDS."
   (eq (actor-terrain actor) :any))
 
 (defun terrain-includes-p (terrain kind)
@@ -145,9 +163,14 @@ includes KIND."
 
 (defun can-enter-p (actor tile)
   "Return true, if ACTOR is allowed to move to TILE."
-  (or (flying-p actor)
-      (terrain-includes-p (actor-terrain actor) (kind tile))
-      (admitted-p actor (overlay tile))))
+  (if (flying-p actor)
+      (not (member (kind tile) (kind-property +actors+ (kind actor) :avoids)))
+      (or (terrain-includes-p (actor-terrain actor) (kind tile))
+          (admitted-p actor (overlay tile)))))
+
+(defun at-home-p (actor tile)
+  "Return true, if ACTOR is as fast on TILE as on a meadow, see :AT-HOME."
+  (terrain-includes-p (kind-property +actors+ (kind actor) :at-home) (kind tile)))
 
 (defun appetite (actor)
   "Return, how much grain ACTOR eats per minute."
@@ -165,7 +188,8 @@ Starving actors need twice as long, a spell may slow them down as well."
   (* (actor-seconds-per-tile actor)
      (if (starving-p actor) 2 1)
      (slowness actor)
-     (if (and (flying-p actor) (not (second (group-pace actor))))
+     (if (and (not (second (group-pace actor)))
+              (or (flying-p actor) (at-home-p actor tile)))
          1
          (tile-cost tile))))
 
@@ -176,7 +200,9 @@ to fight or get another order."
     (setf (group-pace actor) nil))
   (when (rest actors)
     (let ((pace (list (reduce #'max actors :key #'actor-seconds-per-tile)
-                      (notevery #'flying-p actors))))
+                      (and (notevery #'flying-p actors)
+                           (rest (remove-duplicates (mapcar #'kind actors)))
+                           t))))
       (dolist (actor actors)
         (setf (group-pace actor) pace)))))
 

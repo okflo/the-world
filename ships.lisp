@@ -6,8 +6,11 @@
 ;;; Whoever is on board isn't on the map meanwhile, only in PASSENGERS of the ship.
 
 (defun weight (actor)
-  "Return the weight of ACTOR or nil, if it can't be carried at all."
-  (kind-property +actors+ (kind actor) :weight))
+  "Return the weight of ACTOR with its rider or nil, if it can't be carried at all."
+  (let ((weight (kind-property +actors+ (kind actor) :weight)))
+    (if (and weight (rider actor))
+        (+ weight (weight (rider actor)))
+        weight)))
 
 (defun capacity (actor)
   "Return, which weight ACTOR can carry, or nil, if it isn't a ship."
@@ -70,7 +73,7 @@ It is :impossible, if it is no water, or :coast, if it isn't beside suitable lan
 ;;; Getting on board. The argument of the task is the id of the ship.
 
 (defun board (world ship actor)
-  "Take ACTOR from the map on board of SHIP."
+  "Take ACTOR from the map on board of SHIP, or on the back of a mount."
   (forget-target actor)
   (setf (way actor) nil
         (task actor) nil
@@ -137,21 +140,25 @@ It is :impossible, if it is no water, or :coast, if it isn't beside suitable lan
 
 ;;; Going ashore
 
+(defun leave-carrier (world carrier actor place)
+  "Put ACTOR, who is carried by CARRIER, on the tile at the coords PLACE."
+  (let ((location (mapcar #'float place)))
+    (setf (passengers carrier) (remove actor (passengers carrier))
+          (carrier actor) nil
+          (coords actor) place
+          (location actor) location
+          (previous-location actor) location
+          (seen-from actor) nil))
+  (enter-actor world actor)
+  (push actor (get-actors world place)))
+
 (defun go-ashore (world ship actor)
   "Put ACTOR from SHIP on a tile beside it. Return true, if there is one."
   (let ((place (find-if (lambda (place)
                           (can-enter-p actor (get-tile (playfield world) place)))
                         (landing-places world (coords ship)))))
     (when place
-      (let ((location (mapcar #'float place)))
-        (setf (passengers ship) (remove actor (passengers ship))
-              (carrier actor) nil
-              (coords actor) place
-              (location actor) location
-              (previous-location actor) location
-              (seen-from actor) nil))
-      (enter-actor world actor)
-      (push actor (get-actors world place))
+      (leave-carrier world ship actor place)
       t)))
 
 (defun unload (world ships &optional kind)

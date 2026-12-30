@@ -271,7 +271,6 @@ signed programs.
 only if the game should be on flathub. its sandbox restricts the file
 browser.
 
-
 ** new concepts in the game
 *** DONE show building from the whole techtree
 CLOSED: [2026-12-30 Wed]
@@ -342,6 +341,54 @@ CLOSED: [2026-12-30 Wed]
 -> each shift + right click adds a stop to the end of the way (also Shift and M). A right click without
 shift goes there directly and forgets the stops.
 
+*** DONE amazons can mount dragons
+CLOSED: [2026-12-30 Wed]
+- a amazon can mount a dragon (get according action in the menue)
+- a amazon riding a dragon shoots with increased power & range
+- the distance of view of a dragon is increased
+-> select an amazon, click Ride (or J) and the dragon, or right click it: it flies to her. "Get off"
+ends it. New attack "long bolt": twice the damage of the crossbow, range 5 instead of 3. The dragon
+sees 11 tiles far instead of 8, with or without a rider. If it dies, she lands on her feet, but not
+above water.
+*** DONE introduce colibris
+CLOSED: [2026-12-30 Wed]
+- introduce colibri
+- colibris have ongoing flattering wings, so fast, you can't see their
+  wings clearly
+- farmers build honey-trees
+  - honey trees can only built into dense-wood
+  - they can only be build, after barracks and wizard tower
+  - honey trees train colibris
+  - create a nice image for honey trees, looking like very, very big old trees
+- colibris are very fast, but rather weak
+- they can be mounted by an amazon
+  - action for amazon like for mounting dragons
+  - amzons at colibris have a very wide range, destructing bolts,
+    higly increased power.
+- colibris can't fly over mountains
+-> the honey tree needs barracks and a wizards' tower. Riders have the "thunder bolt": range 7, also
+hits everybody around, and does double damage to buildings. Computer players build the tree and
+ride, too.
+*** DONE new actor: dwarf
+CLOSED: [2026-12-30 Wed]
+- create an image of a grumy dwarf with long beard
+- mines get a new action: train dwarf
+- dwarf can be used to either
+  - fight, they little weaker than orcs but faster, especially in
+    stoney area.
+  - harvest gold and stone in mines. They are 1.5times more productive
+    than farmers.
+- eye candy:
+  - dwarf do swear
+  - dwarf hate their surrounding overearth and sometimes turn around,
+    again swearing.
+-> trained in mines. They only dig there, everything else is work for farmers. In mountains, hills and
+stony plains nothing slows them down. Computer players let up to 3 dig in each mine, the others fight.
+*** DONE dwarfs can also build mines
+CLOSED: [2026-12-30 Wed]
+dwarfs can also build mines, 1.5times faster than farmers.
+-> their build-menu only shows the mine. Afterwards they begin to dig there. Computer players use
+idle dwarfs for it, too.
 ** Eye candy / UX stuff
 
 *** improve the action menue of actors

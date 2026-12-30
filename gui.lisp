@@ -36,7 +36,9 @@ it rests between the jumps, if it is faster, the jumps are shorter.")
 (defparameter +jump-heights+
   '((:dragon . 0.25) (:goose . 0.2) (:colibri . 0.15)
     ;; they stay on the water
-    (:swan . 0.05) (:ship . 0.04) (:paper-ship . 0.04))
+    (:swan . 0.05) (:ship . 0.04) (:paper-ship . 0.04)
+    ;; short legs
+    (:dwarf . 0.2))
   "Kind of actor -> height of its jumps, if it isn't +JUMP-HEIGHT+.")
 
 (defparameter +path-color+ nil
@@ -57,6 +59,8 @@ nil           a continuous line")
 (defparameter +attack-looks+
   '((:bow         :shape :arrow :color (60 40 20) :size 60)
     (:crossbow    :shape :arrow :color (20 20 20) :size 44)
+    (:long-bolt   :shape :arrow :color (20 20 20) :size 70)
+    (:thunder-bolt :shape :arrow :color (230 150 0) :size 90)
     (:cannon      :shape :ball  :color (30 30 30) :size 16)
     (:fire-breath :shape :ball  :color (240 110 20) :size 34)
     (:fireball    :shape :ball  :color (240 80 20) :size 26)
@@ -836,7 +840,9 @@ For :ATTACK they need to have any attack or the given one."
 (defun able-for-action (view action)
   "Return the selected actors, that are able to do ACTION."
   (destructuring-bind (name &optional kind) action
-    (able-actors view name (when (eq name :attack) kind))))
+    (if (eq name :build)
+        (remove-if-not (lambda (actor) (can-build-p actor kind)) (selected-actors view))
+        (able-actors view name (when (eq name :attack) kind)))))
 
 (defun selected-ships (view)
   "Return the selected actors, that can carry others."
@@ -873,6 +879,21 @@ For :ATTACK they need to have any attack or the given one."
                                (shown-actors view tile)))
                #'> :key (lambda (ship)
                           (if (anchored-p ship) (free-capacity ship) -1)))))
+
+(defun mounts-at (view tile)
+  "Return the own actors on TILE, one of the selected ones may ride on."
+  (let ((riders (able-actors view :mount)))
+    (remove-if-not (lambda (actor)
+                     (some (lambda (rider) (mountable-p actor rider)) riders))
+                   (shown-actors view tile))))
+
+(defun free-mounts-p (view)
+  "Return true, if there is anybody, the selected actors may ride on."
+  (let ((riders (able-actors view :mount)))
+    (and riders
+         (some (lambda (actor)
+                 (some (lambda (rider) (mountable-p actor rider)) riders))
+               (player-actors (world view) (player view))))))
 
 (defun choosable-attacks (view)
   "Return the attacks of the selected actors, that have more than one."
@@ -923,14 +944,19 @@ An action is a list of its name and arguments."
                 collect (list :attack attack))
           (when (and (able-actors view :board) (anchored-ships view))
             (list '(:board)))
+          (when (free-mounts-p view)
+            (list '(:mount)))
+          (when (some #'rider (selected-actors view))
+            (list '(:dismount)))
           (ship-actions view)))
 
 (defun build-actions (view)
   "Return the actions to build something, that are listed in the build-menu. These are all
-buildings, also the ones, that aren't possible yet, see MISSING-NEEDS."
-  (when (able-actors view :build)
-    (loop for kind in (buildable-kinds)
-          collect (list :build kind))))
+buildings, that the selected actors can build, also the ones, that aren't possible yet, see
+MISSING-NEEDS."
+  (loop for kind in (buildable-kinds)
+        when (able-for-action view (list :build kind))
+          collect (list :build kind)))
 
 (defun submenu-actions (view)
   "Return the actions, that are listed in the unfolded submenu, nil, if there is none."
@@ -1006,7 +1032,7 @@ mine\", or nil, if there is everything."
   "Return the height of the button for ACTION."
   (ecase (first action)
     ((:search :harvest :gather :attack :produce :repair :clear :build-menu :gather-menu :work-on
-      :board :load :anchor
+      :board :mount :dismount :load :anchor
       :unload :leave :stop-training)
      30)
     ;; with an image and the cost
@@ -1308,10 +1334,10 @@ menu and not only at the border."
 (defun show-actors (view actors &optional (width (raylib:get-screen-width))
                                   (height (raylib:get-screen-height)))
   "Move the map, so that ACTORS are in view in the window of WIDTH and HEIGHT. If all of them
-already are, it stays. Instead of somebody on board, the ship is shown."
+already are, it stays. Instead of somebody on board, the ship is shown, instead of a rider the mount."
   (let ((places (loop for actor in actors
                       collect (multiple-value-bind (x y)
-                                  (actor-center view (or (carrier actor) actor))
+                                  (actor-center view (outermost-carrier actor))
                                 (list x y))))
         (zoom (raylib:camera2d-zoom (camera view))))
     (unless (every (lambda (place) (in-view-p view place width height)) places)
@@ -1442,13 +1468,28 @@ that were selected with the rubber band, as long as they are there."
           (acons number (copy-list (selected-actors view))
                  (remove number (groups view) :key #'first)))))
 
+(defun outermost-carrier (actor)
+  "Return the one on the map, who carries ACTOR, or ACTOR itself."
+  (if (carrier actor)
+      (outermost-carrier (carrier actor))
+      actor))
+
+(defun with-mounts (actors)
+  "Return ACTORS, but the mounts instead of their riders."
+  (remove-duplicates (mapcar (lambda (actor)
+                               (if (and (carrier actor) (mount-p (carrier actor)))
+                                   (carrier actor)
+                                   actor))
+                             actors)
+                     :from-end t))
+
 (defun select-group (view number)
   "Select the actors of the group NUMBER, if there are any."
   (when (group view number)
     (close-popup view)
     (setf (selected-building view) nil
           ;; the ones on board of a ship can't do anything
-          (selected-actors view) (remove-if #'carrier (group view number)))))
+          (selected-actors view) (remove-if #'carrier (with-mounts (group view number))))))
 
 (defun group-numbers (view actor)
   "Return the sorted numbers of all groups, ACTOR belongs to."
@@ -1483,7 +1524,7 @@ that were selected with the rubber band, as long as they are there."
            (or (not (alive-p actor)) (carrier actor))))
     (when (some #'gone-p (selected-actors view))
       (setf (selected-actors view)
-            (remove-if #'gone-p (selected-actors view)))))
+            (remove-if #'gone-p (with-mounts (selected-actors view))))))
   (when (and (selected-building view)
              (not (alive-p (selected-building view))))
     (setf (selected-building view) nil))
@@ -1751,13 +1792,23 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
     (when (and ship actors)
       (give-order view :board (mapcar #'id actors) (id ship)))))
 
+(defun order-mounting (view tile)
+  "Let the selected actors ride on the own mounts on TILE. Return true, if they do."
+  (let ((mounts (mounts-at view tile))
+        (riders (able-actors view :mount)))
+    (when (and mounts riders)
+      (give-order view :mount (mapcar #'id riders) (mapcar #'id mounts)))))
+
 (defun send-to-tile (view tile)
   "Send the selected actors to TILE or let them attack, if an enemy is there. If it is
-an own anchored ship, they get on board, unless ships are selected as well."
+an own anchored ship, they get on board, unless ships are selected as well. If all of them can
+ride on somebody there, they do so."
   (setf (chosen-action view) nil)
   (or (order-attack view tile)
       (and (null (selected-ships view))
            (order-boarding view tile))
+      (and (every (lambda (actor) (able-p actor :mount)) (selected-actors view))
+           (order-mounting view tile))
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile))))
 
 (defun send-on (view tile)
@@ -1781,6 +1832,7 @@ are already sent to."
       (case name
         (:attack (order-attack view tile (first arguments)))
         (:board (order-boarding view tile))
+        (:mount (order-mounting view tile))
         (:harvest
          (if (and (null arguments) (work-options view tile))
              ;; the player has to tell first, what
@@ -1833,6 +1885,10 @@ are already sent to."
     ((member (first action) '(:unload :leave))
      (apply #'give-order view :unload (mapcar #'id (selected-ships view))
             (rest action)))
+    ((eq (first action) :dismount)
+     (unless (give-order view :dismount (mapcar #'id (remove-if-not #'rider
+                                                                    (selected-actors view))))
+       (show-message view "Nobody can get off here")))
     ((member (first action) '(:build-menu :gather-menu))
      (close-popup view)
      (setf (submenu view) (unless (eq (submenu view) (first action))
@@ -1870,6 +1926,15 @@ are already sent to."
          (t "Nobody to attack")))
       ((eq name :board)
        (boarding-problem view tile))
+      ((eq name :mount)
+       (unless (mounts-at view tile)
+         "Nobody to ride on"))
+      ((and (eq name :harvest) (overlay tile) (harvestable-kinds (overlay tile))
+            (notany (lambda (actor) (useful-in-p actor (overlay tile)))
+                    (able-actors view :harvest)))
+       "Dwarfs only dig in mines")
+      ((and (eq name :build) (null (able-for-action view action)))
+       "Dwarfs only build mines")
       ((notany (lambda (actor) (can-enter-p actor tile)) (able-actors view name))
        "Can't go there")
       ((eq name :anchor)
@@ -1933,6 +1998,7 @@ are already sent to."
       (:board (let ((ship (ship-at view tile)))
                 (format nil "Go on board~@[  ~A~]"
                         (when ship (load-text (list ship))))))
+      (:mount "Ride")
       (:clear (format nil "Clear up~@[  ~A~]"
                       ;; the first one pays
                       (when (and (garbage-p (overlay tile))
@@ -2069,6 +2135,8 @@ ones do something."
        (action-at-pointer view '(:clear)))
       (:key-e
        (action-at-pointer view '(:board)))
+      (:key-j
+       (action-at-pointer view '(:mount)))
       (:key-k
        (action-at-pointer view '(:anchor)))
       (:key-u
@@ -2226,7 +2294,9 @@ So nothing jumps, if actors come to a tile or leave it."
 (defun shown-glimpse (view actor time)
   "Return the values of CURRENT-GLIMPSE for ACTOR at TIME, nil, if it is busy."
   (cond
-    ((or (not (eq (status actor) :idle)) (way actor) (plusp (busy-seconds actor)))
+    ((or (not (eq (status actor) :idle)) (way actor) (plusp (busy-seconds actor))
+         ;; with a rider, it behaves
+         (rider actor))
      (remhash actor (resting view))
      nil)
     (t
@@ -2241,7 +2311,7 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
 
 (defmethod draw-part ((kind (eql :piece)) texture left top scale tint &rest properties)
   (destructuring-bind ((x y width height)
-                       &key (dx 0) (dy 0) (angle 0) (pivot '(0 0)) (stretch '(1 1)))
+                       &key (dx 0) (dy 0) (angle 0) (pivot '(0 0)) (stretch '(1 1)) opacity)
       properties
     (destructuring-bind (pivot-x pivot-y) pivot
       (destructuring-bind (x-scale y-scale) (mapcar (lambda (n) (* (abs n) scale)) stretch)
@@ -2258,7 +2328,9 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
                              (- pivot-x x)))
               (* y-scale (- pivot-y y)))
          (float angle 1.0)
-         tint)))))
+         (if opacity
+             (raylib:make-rgba 255 255 255 (round opacity))
+             tint))))))
 
 (defun part-color (color)
   "Return COLOR, a list of three or four numbers, as raylib needs it."
@@ -2296,19 +2368,48 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
                 1.0 8 ink))
       (raylib:draw-text text (round (- x half)) (round (- y (/ size 2))) size :black))))
 
+(defparameter +seats+
+  '((:dragon  :x 82 :y 76 :size 0.62)
+    (:colibri :x 66 :y 88 :size 0.55))
+  "Kind of mount -> where its rider sits in the image, being 160 wide and high, and how large it is
+compared with its usual size.")
+(defparameter +sitting-height+ 118
+  "How much of the image of a rider is drawn, the legs below are hidden.")
+
+(defun draw-rider (mount left top scale)
+  "Draw the rider of MOUNT, whose image has its upper left corner at LEFT, TOP and the size SCALE."
+  (let ((rider (rider mount))
+        (seat (rest (assoc (kind mount) +seats+))))
+    (when (and rider seat)
+      (destructuring-bind (&key x y size) seat
+        (draw-part :piece (texture-of rider)
+                   (+ left (* scale (- x (* 0.5 +actor-size+ size))))
+                   (+ top (* scale (- y (* +sitting-height+ size))))
+                   (* scale size) :white
+                   (list 0 0 +actor-size+ +sitting-height+))))))
+
+(defun shown-motion (view actor time)
+  "Return the motion, that ACTOR makes at TIME, or nil, and how much of it has passed: a constant
+one or a short move."
+  (if (and (assoc (kind actor) +constant-motions+)
+           (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+))
+      (constant-motion (kind actor) (id actor) time)
+      (shown-glimpse view actor time)))
+
 (defun draw-actor-image (view actor left top scale)
-  "Draw the image of ACTOR with its upper left corner at LEFT, TOP."
+  "Draw the image of ACTOR and its rider with its upper left corner at LEFT, TOP."
   (let ((texture (texture-of actor))
         ;; bluish, if it is slowed down
         (tint (if (> (slowness actor) 1)
                   (raylib:make-rgba 150 200 255 255)
                   :white)))
-    (multiple-value-bind (motion passed) (shown-glimpse view actor (raylib:get-time))
+    (multiple-value-bind (motion passed) (shown-motion view actor (raylib:get-time))
       (if motion
           (loop for (kind . properties) in (glimpse-parts motion passed)
                 do
                    (apply #'draw-part kind texture left top scale tint properties))
-          (raylib:draw-texture-ex texture (vec left top) 0.0 (float scale 1.0) tint)))))
+          (raylib:draw-texture-ex texture (vec left top) 0.0 (float scale 1.0) tint)))
+    (draw-rider actor left top scale)))
 
 (defun draw-actor (view actor selected-p)
   "Draw ACTOR in its pose and return x and y of its upper left corner as values."
@@ -2361,9 +2462,9 @@ If there is more than one, their number is shown on the topmost image."
 (defun draw-actors-at-location (view actors)
   "Draw ACTORS, which are all at the same location.
 Different kinds are spread in a grid over a tile, the same kinds of the same
-player are stacked."
+player are stacked, the ones with riders separately."
   (let* ((stacks (group-by (lambda (actor)
-                             (list (kind actor) (owner actor)))
+                             (list (kind actor) (owner actor) (and (rider actor) t)))
                            actors))
          (number (length stacks))
          (columns (ceiling (sqrt number)))
@@ -2544,6 +2645,14 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.2 (0.18 -0.18) (0.62 -0.62))
      (0.12 (0.16 -0.2) (0.1 -0.5) (-0.12 -0.55))
      (0.12 (0.2 -0.16) (0.5 -0.1) (0.55 0.12)))
+    (:mount
+     (0.18 (0.0 0.2) (0.0 -0.7))
+     (0.18 (-0.32 -0.38) (0.0 -0.7) (0.32 -0.38))
+     (0.18 (-0.65 0.2) (-0.4 0.45) (0.0 0.55) (0.4 0.45) (0.65 0.2)))
+    ;; it is over at once
+    (:pick-up
+     (0.18 (0.0 0.2) (0.0 -0.7))
+     (0.18 (-0.65 0.2) (-0.4 0.45) (0.0 0.55) (0.4 0.45) (0.65 0.2)))
     (:train
      (0.3 (0.0 -0.52) (0.08 -0.44) (0.0 -0.36) (-0.08 -0.44) (0.0 -0.52))
      (0.18 (-0.5 -0.5) (-0.3 -0.12) (0.3 -0.12) (0.5 -0.5))
@@ -2559,7 +2668,7 @@ Each is a list of its end and its start. Actors on the same way share them."
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
   "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel,
-anchor, an arrow into a boat, pitchfork and axe, and
+anchor, an arrow into a boat, pitchfork and axe, an arrow up from a back, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
@@ -2954,7 +3063,8 @@ A building to build is already shown palely."
 (defparameter +activities+
   '((:search . "searching") (:build . "building") (:harvest . "harvesting") (:gather . "gathering")
     (:repair . "repairing") (:clear . "clearing up")
-    (:anchor . "anchoring") (:board . "boarding"))
+    (:anchor . "anchoring") (:board . "boarding")
+    (:mount . "waiting") (:pick-up . "mounting"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
@@ -2969,6 +3079,7 @@ A building to build is already shown palely."
     ((eq (status actor) :fighting) "fighting")
     ((and (way actor) (target actor)) "attacking")
     ((way actor) "moving")
+    ((eq (first (task actor)) :mount) (cdr (assoc :mount +activities+)))
     ((member (first (task actor)) '(:harvest :gather))
      (harvest-text world actor))
     ((task actor)
@@ -2979,8 +3090,14 @@ A building to build is already shown palely."
     (t "idle")))
 
 (defun actor-text (world actor)
-  "Return the kind of ACTOR and what it is doing, f.e. \"Farmer (idle)\"."
-  (format nil "~A (~A)" (kind-name (kind actor)) (activity-text world actor)))
+  "Return the kind of ACTOR and what it is doing, f.e. \"Farmer (idle)\" or, with a rider,
+\"Amazon on dragon (idle)\"."
+  (format nil "~A (~A)"
+          (if (rider actor)
+              (format nil "~A on ~(~A~)" (kind-name (kind (rider actor)))
+                      (kind-name (kind actor)))
+              (kind-name (kind actor)))
+          (activity-text world actor)))
 
 (defun fitting-actor-text (world actor width)
   "Return the text for ACTOR, without its kind, if it is wider than WIDTH.
@@ -3192,14 +3309,23 @@ in the middle."
                 collect (kind-name resource)
                 collect amount)))
 
-(defun draw-image-button (texture size label info problem x y &optional (opacity 255))
-  "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and below INFO.
+(defun fitting-font-size (text width)
+  "Return the size of the font for TEXT, so that it isn't wider than WIDTH: the usual one of the
+menu, if possible."
+  (loop for size downfrom +menu-font-size+ to 10
+        when (<= (raylib:measure-text text size) width)
+          return size
+        finally
+           (return 10)))
+
+(defun draw-image-button (texture size label info problem x y width &optional (opacity 255))
+  "Draw the contents of a button, WIDTH wide: TEXTURE, being SIZE wide, LABEL and below INFO.
 If there is a PROBLEM, it is shown as not possible. OPACITY is the one of the image."
   (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size)
                           (raylib:make-rgba 255 255 255 opacity))
   (raylib:draw-text label (+ x 58) (+ y 5) +menu-font-size+
                     (if problem :gray :black))
-  (raylib:draw-text info (+ x 58) (+ y 28) +menu-font-size+
+  (raylib:draw-text info (+ x 58) (+ y 28) (fitting-font-size info (- width 64))
                     (if problem :maroon :darkgray)))
 
 (defun active-action-p (view action)
@@ -3286,8 +3412,12 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                          +menu-font-size+ :black))
       (:stop-training
        (raylib:draw-text "Stop training" (+ x 8) (+ y 5) +menu-font-size+ :black))
-      ((:anchor :board)
-       (raylib:draw-text (if (eq name :anchor) "Anchor" "Go on board")
+      ((:anchor :board :mount :dismount)
+       (raylib:draw-text (ecase name
+                           (:anchor "Anchor")
+                           (:board "Go on board")
+                           (:mount "Ride")
+                           (:dismount "Get off"))
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
       (:unload
        (raylib:draw-text "Unload" (+ x 8) (+ y 5) +menu-font-size+
@@ -3312,7 +3442,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                             (format nil "Build ~(~A~)" (kind-name kind))
                             (or needs (cost-text cost))
                             (or needs (not (affordable-p (player view) cost)))
-                            x y (if needs 90 255))))
+                            x y width (if needs 90 255))))
       (:train
        (let ((problem (train-problem (world view) (player view) (selected-building view)
                                      kind)))
@@ -3324,7 +3454,7 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                               (:hungry "Not enough grain")
                               (t (cost-text (kind-property +actors+ kind
                                                            :cost))))
-                            problem x y))))))
+                            problem x y width))))))
 
 (defun health-text (object)
   "Return the current and the full life of OBJECT, f.e. \"Health 450 / 600\"."
@@ -3334,13 +3464,13 @@ if there is a problem, f.e. \"Gold: not found yet\"."
   "Return, what is going on in BUILDING, if nobody is trained there."
   (cond
     ((not (finished-p building))
-     (format nil "Farmers building: ~D" (length (workers world building))))
+     (format nil "Builders: ~D" (length (workers world building))))
     ((kind-property +overlays+ (kind building) :harvests)
      (let ((products (products-in-work world building)))
        (if (cddr products)
            ;; they harvest different resources
-           (format nil "Farmers: ~{~(~A~) ~D~^, ~}" products)
-           (format nil "Farmers working: ~D" (length (workers world building))))))
+           (format nil "Workers: ~{~(~A~) ~D~^, ~}" products)
+           (format nil "Workers: ~D" (length (workers world building))))))
     ((kind-property +overlays+ (kind building) :attacks)
      (if (some (lambda (shot) (eq (attacker shot) building)) (shots world))
          "Firing"

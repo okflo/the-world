@@ -39,6 +39,9 @@
                (:file "ships"
                 :depends-on ("packages" "map" "players" "actors" "the-world"
                              "movement" "tasks" "attacks"))
+               (:file "riding"
+                :depends-on ("packages" "map" "actors" "the-world" "movement" "tasks"
+                             "attacks" "ships"))
                (:file "geography"
                 :depends-on ("packages" "map" "actors" "the-world" "ships"))
                (:file "economy"
@@ -106,6 +109,7 @@
                (:file "tasks")
                (:file "buildings")
                (:file "ships" :depends-on ("package" "helpers"))
+               (:file "riding" :depends-on ("package" "helpers"))
                (:file "economy")
                (:file "attacks")
                (:file "world")

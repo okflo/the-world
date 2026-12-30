@@ -39,7 +39,7 @@
     +computer-farmers+ +computer-searchers+ +computer-workers+ +computer-reserve+
     +computer-guards+ +computer-army+ +computer-home+ +computer-scouts+
     +computer-surroundings+ +computer-tiles+ +computer-repair+ +computer-crew+
-    +computer-farms+ +computer-dragons+
+    +computer-farms+ +computer-dragons+ +computer-limits+ +computer-miners+
     +computer-sea+ +computer-island+ +computer-explored+ +computer-expedition-scouts+)
   "All variables, that have to be the same on all computers during a game. The ones only
 needed to create a world are missing.")

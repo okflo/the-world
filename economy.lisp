@@ -42,6 +42,21 @@ It is the chosen one. If there is nothing left of it, it is the first other one.
       (find-if-not (lambda (resource) (product-problem player tile resource))
                    (cons (product building) (harvestable-kinds building))))))
 
+(defun diligence (actor resource)
+  "Return, how many times as much of RESOURCE as others ACTOR harvests in buildings. It is 0, if it
+can't do it, see :HARVESTS in +ACTORS+."
+  (let ((harvests (kind-property +actors+ (kind actor) :harvests)))
+    (if harvests
+        (getf harvests resource 0)
+        1)))
+
+(defun useful-in-p (actor building)
+  "Return true, if ACTOR is able to harvest anything in BUILDING (or nil)."
+  (and building
+       (able-p actor :harvest)
+       (some (lambda (resource) (plusp (diligence actor resource)))
+             (harvestable-kinds building))))
+
 (defun harvest-rates (player tile &optional choice)
   "Return a plist of the resources, PLAYER harvests at TILE.
 It is only one: the CHOICE of the actor, or, without any or if it isn't possible any
@@ -66,7 +81,8 @@ more, the one of the building, see CURRENT-PRODUCT."
         (player (owner actor)))
     (loop for (resource rate) on (harvest-rates player tile (first arguments))
             by #'cddr
-          for amount = (min (per-minute rate seconds) (resource tile resource))
+          for amount = (min (per-minute (* rate (diligence actor resource)) seconds)
+                            (resource tile resource))
           do
              (decf (resource tile resource) amount)
              (incf (resource player resource) amount)
@@ -188,8 +204,10 @@ Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet
                  (harvestable-kinds building)))))
 
 (defun leave-empty-buildings (world)
-  "Replace all buildings, that are empty, by garbage."
-  (dolist (building (remove-if-not (lambda (building) (empty-p world building))
+  "Replace all buildings, that are empty, by garbage. Who is still trained there, gets ready
+before."
+  (dolist (building (remove-if-not (lambda (building)
+                                     (and (null (queue building)) (empty-p world building)))
                                    (buildings world)))
     (leave-garbage world building)))
 
@@ -221,9 +239,7 @@ Other than EXHAUSTED-P, this takes into account, what its owner hasn't found yet
   (loop for player in (players world)
         for need = (loop for actor in (all-actors world)
                          when (eq (owner actor) player)
-                           sum (per-minute (reduce #'+ (passengers actor)
-                                                   :key #'appetite
-                                                   :initial-value (appetite actor))
+                           sum (per-minute (reduce #'+ (party-of actor) :key #'appetite)
                                            seconds))
         for hungry-p = (> need (resource player :grain))
         do

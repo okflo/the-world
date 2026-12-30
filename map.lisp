@@ -43,7 +43,8 @@
   '((:mine :cost (:wood 100) :seconds 20 :life 800
            :needs (:farm)
            :ground (:mountain :hills :desert :stony-plain)
-           :harvests (:stone 40 :gold 10))
+           :harvests (:stone 40 :gold 10)
+           :trains (:dwarf))
     (:factory)
     (:barracks :cost (:wood 200 :stone 100) :seconds 30 :life 1500
                :needs (:farm :mine :sawmill)
@@ -78,7 +79,11 @@
     (:eyrie :cost (:wood 400 :stone 500 :gold 150) :seconds 60 :life 1800
             :ground (:mountain)
             :needs (:wizards-tower)
-            :trains (:dragon)))
+            :trains (:dragon))
+    (:honey-tree :cost (:wood 200 :stone 50 :grain 150) :seconds 45 :life 900
+                 :ground (:dense-wood)
+                 :needs (:barracks :wizards-tower)
+                 :trains (:colibri)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it, or to clear it up.

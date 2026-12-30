@@ -35,10 +35,10 @@ is no limit.")
                  (buildings world)))))
 
 (defun actors-number (world player)
-  "Return the number of actors of PLAYER, also the ones on board and still in training."
+  "Return the number of actors of PLAYER, also the ones on board, riding and still in training."
   (+ (loop for actor in (all-actors world)
            when (eq (owner actor) player)
-             sum (1+ (length (passengers actor))))
+             sum (length (party-of actor)))
      (loop for building in (buildings world)
            when (eq (owner building) player)
              sum (length (queue building)))))
