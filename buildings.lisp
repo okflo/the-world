@@ -5,6 +5,10 @@
 (defparameter +queue-max+ 5
   "Maximum number of actors waiting for their training in a building.")
 
+(defparameter +actors-per-farm+ 5
+  "Each finished farm feeds that many actors of a player. More can't be trained. With nil, there
+is no limit.")
+
 (defun place-building (world owner kind tile)
   "Place an unfinished building of KIND on TILE, belonging to OWNER. Return it."
   (let ((building (make-instance 'building
@@ -20,15 +24,41 @@
   "Return the kinds of actors, that can be trained in BUILDING."
   (kind-property +overlays+ (kind building) :trains))
 
-(defun train-problem (player building kind)
+(defun actors-fed (world player)
+  "Return, how many actors PLAYER may have, see +ACTORS-PER-FARM+, or nil without a limit."
+  (when +actors-per-farm+
+    (* +actors-per-farm+
+       (count-if (lambda (building)
+                   (and (eq (kind building) :farm)
+                        (eq (owner building) player)
+                        (finished-p building)))
+                 (buildings world)))))
+
+(defun actors-number (world player)
+  "Return the number of actors of PLAYER, also the ones on board and still in training."
+  (+ (loop for actor in (all-actors world)
+           when (eq (owner actor) player)
+             sum (1+ (length (passengers actor))))
+     (loop for building in (buildings world)
+           when (eq (owner building) player)
+             sum (length (queue building)))))
+
+(defun enough-farms-p (world player)
+  "Return true, if PLAYER has enough farms for one more actor."
+  (let ((fed (actors-fed world player)))
+    (or (null fed)
+        (< (actors-number world player) fed))))
+
+(defun train-problem (world player building kind)
   "Return, why PLAYER can't train an actor of KIND in BUILDING, or nil.
-It is one of :impossible, :full, :hungry and :cost."
+It is one of :impossible, :farms, :full, :hungry and :cost."
   (cond
     ((not (and building
                (eq (owner building) player)
                (finished-p building)
                (member kind (trainable-kinds building))))
      :impossible)
+    ((not (enough-farms-p world player)) :farms)
     ((>= (length (queue building)) +queue-max+) :full)
     ((and (hungry-p player) (kind-property +actors+ kind :eats)) :hungry)
     ((not (affordable-p player (kind-property +actors+ kind :cost))) :cost)))
@@ -40,6 +70,11 @@ It is one of :impossible, :full, :hungry and :cost."
     (setf (training-seconds building)
           (kind-property +actors+ kind :training-seconds)))
   (setf (queue building) (append (queue building) (list kind))))
+
+(defun stop-training (building)
+  "Let nobody be trained in BUILDING any more. What was paid is lost."
+  (setf (queue building) nil
+        (training-seconds building) 0))
 
 (defun advance-building (world building seconds)
   "Continue the training in BUILDING for SECONDS."

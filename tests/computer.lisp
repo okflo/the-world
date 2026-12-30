@@ -37,8 +37,8 @@ Wood and gold are enough for a long game."
           (list (think world computer) (player-actors world (bert world)))
         (is eq :build name)
         (is equal (list (id farmer)) ids)
-        (is eq :sawmill kind)
-        (is eq :light-wood (kind (get-tile (playfield world) coords))))
+        (is eq :farm kind "Everything else needs it")
+        (is eq :meadow (kind (get-tile (playfield world) coords))))
       (false (buildings world) "Thinking doesn't change anything")
       (is = 200 (resource (bert world) :wood))
       (true (notany (lambda (tile) (>= (first (coords tile)) 10))
@@ -47,21 +47,22 @@ Wood and gold are enough for a long game."
 
 (define-test river
   :parent computer
-  (without-fog
-    (let ((world (draw-world ".......~w"
-                             ".......~."
-                             ".......~."
-                             ".......~."
-                             "w......~."
-                             ".......~."
-                             ".......~."
-                             ".......~."
-                             "........."))
-          (computer nil))
-      (place-actor world (bert world) :farmer '(6 0))
-      (setf computer (add-computer world (bert world)))
-      (is equal '(0 4) (fourth (first (think world computer)))
-          "The other wood looks closer, but it's a long way around"))))
+  (with-plan '((:sawmill :wood))
+    (without-fog
+      (let ((world (draw-world ".......~w"
+                               ".......~."
+                               ".......~."
+                               ".......~."
+                               "w......~."
+                               ".......~."
+                               ".......~."
+                               ".......~."
+                               "........."))
+            (computer nil))
+        (place-actor world (bert world) :farmer '(6 0))
+        (setf computer (add-computer world (bert world)))
+        (is equal '(0 4) (fourth (first (think world computer)))
+            "The other wood looks closer, but it's a long way around")))))
 
 (define-test whole-game
   :parent computer
@@ -82,10 +83,12 @@ Wood and gold are enough for a long game."
                                  :key (lambda (actor) (first (task actor))))))
                (advance world 1))
       (is equal '() refused)
-      (is equal '(:barracks :defence-tower :farm :farm :mine :mine :sawmill
-                  :wizards-tower)
-          (building-kinds world))
-      (is equal '() (missing-buildings world player))
+      (is equal '(:barracks :defence-tower :farm :mine :sawmill :wizards-tower)
+          (remove :garbage (remove-duplicates (building-kinds world))))
+      (is equal '((:eyrie nil)) (missing-buildings world player) "There is no mountain")
+      (true (> (count :farm (building-kinds world)) 2) "There are more than two farms")
+      (true (<= (count :farm (building-kinds world)) +computer-farms+))
+      (true (<= (actors-number world player) (actors-fed world player)))
       (is = +computer-farmers+
           (count :farmer (player-actors world player) :key #'kind))
       (true (>= (length (warriors (player-actors world player))) 5))
@@ -225,21 +228,111 @@ Wood and gold are enough for a long game."
 (define-test saving-gold
   :parent computer
   (multiple-value-bind (world computer) (draw-computer-world)
-    (declare (ignore computer))
     (let ((player (bert world)))
-      (loop for (kind x y) in '((:sawmill 0 0) (:farm 5 1) (:farm 6 1)
-                                (:barracks 7 1) (:mine 6 4) (:mine 8 6))
+      (flet ((saved () (saved-for-building world computer)))
+        (loop for (kind x y) in '((:sawmill 0 0) (:farm 5 1) (:farm 6 1)
+                                  (:mine 6 4) (:mine 8 6))
+              do
+                 (finished-building world player kind x y))
+        (setf (gethash '(8 6) (searched player)) t)
+        (is = 0 (getf (saved) :gold 0) "First of all, it needs barracks")
+        (finished-building world player :barracks 7 1)
+        (is = 50 (getf (saved) :gold))
+        (set-stock player :gold 59)
+        (false (leaves-savings-p player :amazon (saved)))
+        (true (leaves-savings-p player :orc (saved)))
+        (set-stock player :gold 60)
+        (true (leaves-savings-p player :amazon (saved)))
+        (finished-building world player :wizards-tower 7 2)
+        (finished-building world player :defence-tower 7 3)
+        (is equal '() (saved) "There is no mountain for an eyrie")))))
+
+(define-test computer-farms
+  :parent computer
+  (let* ((world (draw-world "........" "........"))
+         (player (bert world)))
+    (flet ((farms () (count :farm (wanted-buildings world player) :key #'first)))
+      (is = 2 (farms) "The ones of the plan")
+      (is eq :farm (first (first (wanted-buildings world player))))
+      (loop repeat (* 2 +actors-per-farm+)
+            do
+               (place-actor world player :orc '(0 0)))
+      (is = 3 (farms) "One more actor needs another one")
+      (is equal '(:farm :farm :farm :sawmill)
+          (mapcar #'first (subseq (wanted-buildings world player) 0 4)))
+      (loop repeat (* +computer-farms+ +actors-per-farm+)
+            do
+               (place-actor world player :orc '(0 0)))
+      (is = +computer-farms+ (farms))
+      (let ((+actors-per-farm+ nil))
+        (is equal +computer-plan+ (wanted-buildings world player))))))
+
+(define-test mine-for-gold
+  :parent computer
+  (without-fog
+    (multiple-value-bind (world computer) (draw-computer-world)
+      (declare (ignore computer))
+      (let ((player (bert world)))
+        (finished-building world player :mine 8 6)
+        (setf (gethash '(8 6) (searched player)) t)
+        (false (member '(:mine :gold) (missing-buildings world player) :test #'equal)
+               "The mine has stone, too, but gold is rare")
+        (true (member '(:mine :stone) (missing-buildings world player) :test #'equal))))))
+
+(define-test computer-with-dragons
+  :parent computer
+  (without-fog
+    (let* ((world (draw-world "wwhhhm" "......" "......"))
+           (player (bert world))
+           (computer nil))
+      (place-actor world player :farmer '(2 1))
+      (setf computer (add-computer world player)
+            (resource (tile-at world 4 0) :gold) 3000
+            (gethash '(4 0) (searched player)) t)
+      (loop for (kind x y) in '((:sawmill 0 0) (:mine 2 0) (:mine 4 0) (:barracks 0 1)
+                                (:wizards-tower 1 1) (:defence-tower 3 1)
+                                (:farm 0 2) (:farm 1 2) (:farm 2 2))
             do
                (finished-building world player kind x y))
-      (setf (gethash '(8 6) (searched player)) t)
-      (false (getf (saved-for-building world player) :gold) "Gold hasn't been mined yet")
-      (push :gold (harvested player))
-      (is = 50 (getf (saved-for-building world player) :gold))
-      (set-stock player :gold 59)
-      (false (leaves-savings-p player :amazon (saved-for-building world player)))
-      (true (leaves-savings-p player :orc (saved-for-building world player)))
-      (set-stock player :gold 60)
-      (true (leaves-savings-p player :amazon (saved-for-building world player))))))
+      (loop repeat 6
+            do
+               (place-actor world player :farmer '(2 1)))
+      (set-stock player :wood 100 :stone 300 :grain 1000 :gold 100)
+      (is = 500 (getf (saved-for-building world computer) :stone))
+      (let ((actors (player-actors world player)))
+        (flet ((stock (resource &rest savings) (wanted-stock resource actors savings)))
+          (is = 520 (stock :stone :stone 500) "Something is left for a new sawmill")
+          (is = 150 (stock :stone) "The usual stock")
+          (is = 150 (stock :stone :stone 20))))
+      (set-stock player :wood 1000 :stone 1000 :grain 1000 :gold 1000)
+      (is equal '(:eyrie (5 0)) (cddr (find :build (think world computer) :key #'first)))
+      (advance world 100)
+      (true (find :eyrie (building-kinds world)))
+      (set-stock player :wood 500 :stone 500 :grain 2000 :gold 1000)
+      (advance world 200)
+      (true (find :dragon (player-actors world player) :key #'kind)))))
+
+(define-test places-for-dragons
+  :parent computer
+  (let* ((+computer-farms+ 2)
+         (+actors-per-farm+ 5)
+         (+computer-dragons+ 2)
+         (world (draw-world "...."))
+         (player (bert world)))
+    (flet ((place-p (kind)
+             (leaves-place-p world player kind (player-actors world player))))
+      (finished-building world player :farm 0 0)
+      (loop repeat 4 do (place-actor world player :orc '(2 0)))
+      (true (place-p :orc) "It will have another farm")
+      (finished-building world player :farm 1 0)
+      (loop repeat 3 do (place-actor world player :orc '(2 0)))
+      (true (place-p :orc))
+      (place-actor world player :orc '(2 0))
+      (false (place-p :orc) "Two places are for the dragons")
+      (true (place-p :dragon))
+      (true (place-p :farmer))
+      (place-actor world player :dragon '(2 0))
+      (false (place-p :orc) "One place is left for one more dragon"))))
 
 (define-test computer-repairs
   :parent computer
@@ -259,42 +352,43 @@ Wood and gold are enough for a long game."
 
 (define-test computer-in-the-fog
   :parent computer
-  (let* ((world (draw-world "ssssssssssssssssssssw"))
-         (bert (bert world))
-         (+features+ (list :testing t :fog-of-war t)))
-    (place-actor world bert :farmer '(0 0))
-    (let ((computer (add-computer world bert))
-          (enemy (place-actor world (anna world) :farmer '(15 0))))
-      (setf (computers world) nil)
-      (advance world 0.1)
-      (flet ((orders () (think world computer)))
-        ;; there is no wood in sight, so somebody has to look for it
-        (is equal '(:move) (mapcar #'first (orders)))
-        (is equal (list (list :move (list 1) '(6 0))) (orders)
-            "The closest unknown place, by the farmer, as there is nobody else")
-        (let ((scout (place-actor world bert :swordsman '(1 0))))
-          (is equal (list (list :move (list (id scout)) '(6 0))) (orders))
-          (is equal (list scout)
-              (scouts computer (player-actors world bert)))
-          (loop repeat +computer-guards+
-                do
-                   (place-actor world bert :orc '(0 0)))
-          (is = the-world::+computer-scouts+
-              (length (scouts computer (player-actors world bert))))
-          (loop repeat (+ 2 +computer-army+)
-                do
-                   (place-actor world bert :orc '(0 0)))
-          (flet ((attack ()
-                   (think-of-attacking world computer (player-actors world bert))))
-            (false (attack) "It doesn't know the enemy")
-            (move-actor world scout '(12 0))
-            (advance world 0.3)
-            (is = (id enemy) (third (attack))))
-          ;; now the wood is close, but not explored
-          (false (find :build (orders) :key #'first))
-          (explore world bert '(20 0) 1)
-          (is equal '(:sawmill (20 0))
-              (cddr (find :build (orders) :key #'first))))))))
+  (with-plan '((:sawmill :wood))
+    (let* ((world (draw-world "ssssssssssssssssssssw"))
+           (bert (bert world))
+           (+features+ (list :testing t :fog-of-war t)))
+      (place-actor world bert :farmer '(0 0))
+      (let ((computer (add-computer world bert))
+            (enemy (place-actor world (anna world) :farmer '(15 0))))
+        (setf (computers world) nil)
+        (advance world 0.1)
+        (flet ((orders () (think world computer)))
+          ;; there is no wood in sight, so somebody has to look for it
+          (is equal '(:move) (mapcar #'first (orders)))
+          (is equal (list (list :move (list 1) '(6 0))) (orders)
+              "The closest unknown place, by the farmer, as there is nobody else")
+          (let ((scout (place-actor world bert :swordsman '(1 0))))
+            (is equal (list (list :move (list (id scout)) '(6 0))) (orders))
+            (is equal (list scout)
+                (scouts computer (player-actors world bert)))
+            (loop repeat +computer-guards+
+                  do
+                     (place-actor world bert :orc '(0 0)))
+            (is = the-world::+computer-scouts+
+                (length (scouts computer (player-actors world bert))))
+            (loop repeat (+ 2 +computer-army+)
+                  do
+                     (place-actor world bert :orc '(0 0)))
+            (flet ((attack ()
+                     (think-of-attacking world computer (player-actors world bert))))
+              (false (attack) "It doesn't know the enemy")
+              (move-actor world scout '(12 0))
+              (advance world 0.3)
+              (is = (id enemy) (third (attack))))
+            ;; now the wood is close, but not explored
+            (false (find :build (orders) :key #'first))
+            (explore world bert '(20 0) 1)
+            (is equal '(:sawmill (20 0))
+                (cddr (find :build (orders) :key #'first)))))))))
 
 (define-test nothing-left-to-explore
   :parent computer
@@ -322,25 +416,26 @@ Wood and gold are enough for a long game."
 
 (define-test computer-clears-up
   :parent computer
-  (without-fog
-    (let* ((world (draw-world "w....."))
-           (bert (bert world))
-           (farmer (place-actor world bert :farmer '(3 0)))
-           (computer (add-computer world bert)))
-      (setf (computers world) nil)
-      (leave-garbage world (finished-building world bert :sawmill 0 0))
-      (flet ((clearing () (think-of-clearing world computer (list farmer) (list farmer))))
-        (is equal (list :clear (list (id farmer)) '(0 0)) (clearing)
-            "There is no other wood")
-        (true (order world bert :clear (list (id farmer)) '(0 0)))
-        (false (clearing) "Somebody is already doing it")
-        (order world bert :move (list (id farmer)) '(3 0))
-        (set-stock bert :wood 10)
-        (false (clearing) "Too expensive")
-        (set-stock bert :wood 500 :stone 500)
-        (change-tile (tile-at world 5 0) :light-wood (chance world))
-        (setf (resource (tile-at world 5 0) :wood) 100)
-        (false (clearing) "There is another place")))))
+  (with-plan '((:sawmill :wood))
+    (without-fog
+      (let* ((world (draw-world "w....."))
+             (bert (bert world))
+             (farmer (place-actor world bert :farmer '(3 0)))
+             (computer (add-computer world bert)))
+        (setf (computers world) nil)
+        (leave-garbage world (finished-building world bert :sawmill 0 0))
+        (flet ((clearing () (think-of-clearing world computer (list farmer) (list farmer))))
+          (is equal (list :clear (list (id farmer)) '(0 0)) (clearing)
+              "There is no other wood")
+          (true (order world bert :clear (list (id farmer)) '(0 0)))
+          (false (clearing) "Somebody is already doing it")
+          (order world bert :move (list (id farmer)) '(3 0))
+          (set-stock bert :wood 10)
+          (false (clearing) "Too expensive")
+          (set-stock bert :wood 500 :stone 500)
+          (change-tile (tile-at world 5 0) :light-wood (chance world))
+          (setf (resource (tile-at world 5 0) :wood) 100)
+          (false (clearing) "There is another place"))))))
 
 (define-test computer-without-anything
   :parent computer
@@ -354,16 +449,16 @@ Wood and gold are enough for a long game."
           (is eq :wood (third order))
           (true (apply #'order world player order)))
         ;; not all of them, and it doesn't last forever
-        (loop repeat 60
-              until (find :sawmill (player-buildings world player) :key #'kind)
-              do
-                 (advance world 10))
-        (true (find :sawmill (player-buildings world player) :key #'kind))
-        (advance world 60)
-        (false (eq :wood (missing-by-hand world player)) "Now the sawmill is for it")
-        ;; its only farmer must not change between wood and stone all the time
-        (loop repeat 90
+        (loop repeat 120
               until (find :farm (player-buildings world player) :key #'kind)
               do
                  (advance world 10))
-        (true (find :farm (player-buildings world player) :key #'kind) "It goes on")))))
+        (true (find :farm (player-buildings world player) :key #'kind))
+        ;; its only farmer must not change between wood and stone all the time
+        (loop repeat 90
+              until (find :sawmill (player-buildings world player) :key #'kind)
+              do
+                 (advance world 10))
+        (true (find :sawmill (player-buildings world player) :key #'kind) "It goes on")
+        (advance world 60)
+        (false (eq :wood (missing-by-hand world player)) "Now the sawmill is for it")))))

@@ -1,34 +1,35 @@
 #+TODO: TODO SUGGESTED | DONE
 
 * improvements
-** DONE search for gold
+** various
+*** DONE search for gold
 CLOSED: [2026-12-28 Mon]
 make it, that a target area can be selected, the farmers searches one
 tile after another in this area.
-** DONE buildings running out for tile-resources
+*** DONE buildings running out for tile-resources
 CLOSED: [2026-12-28 Mon]
 buildings that run out of the resources should have an indicator, that
 they are obsolete, because no resources are available from the tile.
 exception: farms, they regenerate grain.
-** DONE replace the orange dot
+*** DONE replace the orange dot
 CLOSED: [2026-12-28 Mon]
 replace the orange dot for found gold with the symbol of aurum.
-** DONE animate the water
+*** DONE animate the water
 CLOSED: [2026-12-28 Mon]
 animate the water, give it smooth rippeling effects.
-** DONE add harbours
+*** DONE add harbours
 CLOSED: [2026-12-28 Mon]
 give the farmer additionally the action to build a habor at the coast
 of the sea but also rivers.  (not if the tile is mountain or hills).
 
 Harbours can train ships and paperships.
 
-** DONE show absolute health points and current health points of buildings
+*** DONE show absolute health points and current health points of buildings
 CLOSED: [2026-12-28 Mon]
 show absolute health points and current health points of buildings, if
 they are selected, in the left menue.
 
-** DONE add a new building: defense tower
+*** DONE add a new building: defense tower
 CLOSED: [2026-12-28 Mon]
 add a new building, a defense tower. create a image in the style of
 the other buildings. give it a big catapult and big crossbow at the
@@ -37,14 +38,14 @@ is in reach, it fires at it. like the other buildings, it has
 healthpoints. add for the farmers, as soon as one barrack is built,
 the capability to build the tower.
 
-** DONE wizards
+*** DONE wizards
 CLOSED: [2026-12-28 Mon]
 having barracks, sawmill, farms, and found and mined gold, give the
 farmer the action to build wizard towers.
 
 Wizard towers can train wizards.
 
-** DONE add further eye candy per tile
+*** DONE add further eye candy per tile
 CLOSED: [2026-12-28 Mon]
 - rarely at water show for some seconds a seamonster.
 - in the hills, shortly foxes or wolves glimse from behind the hills.
@@ -52,20 +53,20 @@ CLOSED: [2026-12-28 Mon]
 - meadows show rabbits, sheeps
 - in the woods, wolves are glimpsing.
 
-** DONE minimap
+*** DONE minimap
 CLOSED: [2026-12-28 Mon]
 for orientation, show a minimap in the right upper corner of whole
 map, with the actors of the player as dots.
 
-** DONE also eyecandy for the swamp
+*** DONE also eyecandy for the swamp
 CLOSED: [2026-12-28 Mon]
 add toads that glimpse in the swamps.
 
-** DONE showing whether mine harvests gold or stone
+*** DONE showing whether mine harvests gold or stone
 CLOSED: [2026-12-28 Mon]
 in the upper left corner of the tile, the wiggling symbol should
 reflect, whether gold or stone is harvested.
-** DONE show number of workers
+*** DONE show number of workers
 CLOSED: [2026-12-28 Mon]
 addtionally show the number of farmers doing the harvest in the upper
 right corner of the tile, if more than one farmer is active. if
@@ -73,18 +74,18 @@ f.e. for a mine, farmers have different tasks, f.e. harvesting gold
 plus harvesting stones, make two (or even more if we have that usecase
 in the future) symbols one partly covering the next..
 
-** DONE further eyecandy
+*** DONE further eyecandy
 CLOSED: [2026-12-28 Mon]
 - desert: show lamas, camels, or desert fox.
 - stoney plain: show eagles.
 - hills: show (friendly and grumpy) giants.
 all in the known style. 
 
-** DONE fog of war
+*** DONE fog of war
 CLOSED: [2026-12-28 Mon]
 with a feature toggle, add fog of war. not explored tiles are dark
 black. the borders to explored tiles is fuzzy, like clouds.
-** DONE make a real game :)
+*** DONE make a real game :)
 CLOSED: [2026-12-28 Mon]
 when started the is a starting screen, that offers to choose, against
 how many computer players you want to play, whether they are in your
@@ -97,27 +98,27 @@ just with one farmer and one swordsman.
 The selected number of computer players are also spread over the map,
 and start with the same setup.
 
-** DONE selecting group of actors for attacks.
+*** DONE selecting group of actors for attacks.
 CLOSED: [2026-12-28 Mon]
 if multiple actors are selected and the player hits ctrl+1, 2, ... to
 9, the selection is remembered. hiting 1-9 reselects accordingly the
 actors previously selected. if a group of players selected moves, they
 move in the same speed of the slowest member.
 
-** DONE out of resources
+*** DONE out of resources
 CLOSED: [2026-12-28 Mon]
 if sawmill or mine runs out of resources, show a pile of garbage,
 create an according image.  farmers get a new action, they can put
 such a pile of garbage right, so that it is again a tile with random
 new ressources.  this is expensive and takes very long.
 
-** DONE make startscreen better
+*** DONE make startscreen better
 CLOSED: [2026-12-29 Tue]
 improve the startscreen:
 - put number of computer players below area of players.
 - offer the player to enter his own Name
 
-** DONE ships can carry actors.
+*** DONE ships can carry actors.
 CLOSED: [2026-12-29 Tue]
 Ships should be able to carry actors.
 - Give each kind of actor a
@@ -131,7 +132,7 @@ their capacity / used capacity, in the left menue.
 - ships get an action, to anchor - only possible at the coast, where
   the land-tile is of the same kind, where harbours are buildable.
 
-** DONE Improve selection with mouse
+*** DONE Improve selection with mouse
 CLOSED: [2026-12-29 Tue]
 - clicking and moving the pointer draws rectangle rubber-band in
   transparent orange.
@@ -142,13 +143,13 @@ CLOSED: [2026-12-29 Tue]
 - just clicking in a tile without actors does nothing.
 - just clicking in a tile with actors, shows the actors in the beneath
   white box.
-** DONE write a in-depth documention
+*** DONE write a in-depth documention
 CLOSED: [2026-12-29 Tue]
 - explain the main concepts of the code
 - make a special table, with all variables that can be customized.
 - put it in a org-file named documentation.org
 - for the future, update the org-file with each new feature.
-** DONE Add a hamburger menue
+*** DONE Add a hamburger menue
 CLOSED: [2026-12-29 Tue]
 - add a hamburger menue at the upper right corner above the minimap.
 - clicking on the hamburger opens a submenue offering:
@@ -164,18 +165,18 @@ CLOSED: [2026-12-29 Tue]
   - options: for the moment gray it out - this will follow.
   - surrender: Ends the game and brings you back to the starting
     menue.
-** DONE improve starting menue.
+*** DONE improve starting menue.
 CLOSED: [2026-12-29 Tue]
 - add a button to leave the game
 - add a button to load a saved game. Use the same filebrowser, to
   browse directories and select a file to be loaded. after that the
   game loads the full state of the saved game.
-** DONE Consider save / load functionality
+*** DONE Consider save / load functionality
 CLOSED: [2026-12-29 Tue]
 - for the future, if new features are implemented, consider that save
   and load must be improved, if necessary, to load/save the
   game-state.
-** DONE make the game deliverable
+*** DONE make the game deliverable
 CLOSED: [2026-12-29 Tue]
 needed for every kind of package, see the next entries.
 - build one executable with save-lisp-and-die, containing sbcl, all
@@ -186,7 +187,7 @@ needed for every kind of package, see the next entries.
 - a main function: opens the window, exits cleanly, and writes errors
   to a log file instead of starting the debugger.
 - the feature :testing is off in a release.
-** DONE build script for linux: tar.gz and AppImage
+*** DONE build script for linux: tar.gz and AppImage
 CLOSED: [2026-12-29 Tue]
 - build sbcl and raylib in a docker container with an old debian, as the
   game only runs with the same or a newer glibc than it was built with
@@ -199,7 +200,7 @@ CLOSED: [2026-12-29 Tue]
 - include the licenses of raylib, cl-raylib, sbcl, libffi and the lisp
   libraries.
 - describe in documentation.org, how to make a release.
-** DONE test the packages on other distributions
+*** DONE test the packages on other distributions
 CLOSED: [2026-12-29 Tue]
 - start them in containers with f.e. debian, ubuntu and fedora.
   -> done: debian 12 and 13, ubuntu 20.04 and 24.04, fedora, see
@@ -208,13 +209,13 @@ CLOSED: [2026-12-29 Tue]
   desktop.
   -> the appimage of 0.2 ran fine on a real linux desktop, in a network
   game with windows 10.
-** DONE file browser for windows
+*** DONE file browser for windows
 CLOSED: [2026-12-29 Tue]
 - it has to handle paths with "\" and drives like "C:".
 - the test "listing" creates a directory with "*" in its name, that is
   forbidden on windows, so it needs another one there.
 - everything else passed: 2299 checks with sbcl for windows in wine.
-** DONE build script for windows with wine
+*** DONE build script for windows with wine
 CLOSED: [2026-12-29 Tue]
 a small test on 2026-12-29 worked: sbcl for windows, running in wine,
 built an exe with cl-raylib, that draws rectangles, text and images.
@@ -231,7 +232,7 @@ built an exe with cl-raylib, that draws rectangles, text and images.
   test had 53 MB, 14 MB as zip.
 - no console window beside the game, and an icon for the exe.
 - describe it in documentation.org.
-** DONE test the game on a real windows
+*** DONE test the game on a real windows
 CLOSED: [2026-12-29 Tue]
 wine used no real graphics card, and the shaders for water, fog and
 pause haven't been tried in the windows version yet. use a virtual
@@ -240,12 +241,12 @@ machine or the computer of a friend.
 -> first try on windows 10, 2026-12-29: it had no opengl 3.3 and crashed,
   see the bug "memory fault at the start on windows".
 -> the new package works on windows 10, also shadows and fog.
-** DONE a license for the game
+*** DONE a license for the game
 CLOSED: [2026-12-29 Tue]
 it has none yet. it is needed, before the game is published. which one
 is up to you.
 -> zlib, for the code and the assets.
-** SUGGESTED the windows game as one exe
+*** SUGGESTED the windows game as one exe
 download one file, click it, play. the exe itself only needs dlls of
 windows; missing are raylib.dll, libffi-8.dll and the pictures in
 assets, about 5 mb together.
@@ -262,13 +263,121 @@ assets, about 5 mb together.
 - the exe gets about 60 mb. windows may still warn about an unknown
   program, only signing it helps.
 - describe it in documentation.org and on the release page.
-** SUGGESTED deliver the game for macos
+*** SUGGESTED deliver the game for macos
 sbcl can't build for other systems, and there is nothing like wine for
 macos, so it needs a mac, f.e. at github actions. macos also wants
 signed programs.
-** SUGGESTED flatpak
+*** SUGGESTED flatpak
 only if the game should be on flathub. its sandbox restricts the file
 browser.
+
+
+** new concepts in the game
+*** DONE show building from the whole techtree
+CLOSED: [2026-12-30 Wed]
+- show all buildings in the action menue of the farmer, BUT gray out
+  the ones, you can't build currently, because you haven't advanced
+  that far in the techtree.
+  - Show, what is needed to build it. Still, show the same way as
+    currently, if the player hasn't sufficient resources.
+  - Give in the documentation an overview of the techtree, which
+    buildings are required, that you can build the next, f.e. the
+    wizard tower - only after having build barracks.
+  - see below for the whole techtree so far
+-> gray ones show "Needs ...", clicking them shows it as a message. Overview in documentation.org
+("The tree of buildings", a test compares it with the game) and in the README.
+
+*** DONE introduce dragons
+CLOSED: [2026-12-30 Wed]
+- create a new bulding "eyrie"
+- it can only be build in mountains
+- see techtree below
+- eyries can train dragons
+- eyries are very expensive
+- training dragons is very, very expensive
+-> eyrie: 400 wood, 500 stone, 150 gold (=+overlays+= in map.lisp). dragon: 200 grain, 300 gold,
+two minutes, eats like four warriors (=+actors+= in actors.lisp). Computer players build them, too.
+
+*** DONE Adapt the techtree:
+CLOSED: [2026-12-30 Wed]
+- you need a farm, to build mine and sawmill
+- having farm, mine and sawmill offers barracks.
+- having barracks offers wizard tower and defense tower
+- having wizard tower allows eyries
+-> =:needs= in =+overlays+=. The harbour wasn't mentioned, so it still needs nothing. The wizards'
+tower doesn't need mined gold before any more, but still costs 50.
+
+*** DONE Farms ar needed to have actors
+CLOSED: [2026-12-30 Wed]
+- you have to build a farm for having each 5 actors. (configurable with a variable)
+- if you try to train an actor, having not enough farms, shows a
+  messge to inform the player, you need more farms to train further
+  units.
+-> =+actors-per-farm+= in buildings.lisp, nil is no limit. Ships, people on board and in training
+count, too. If a farm is lost, nobody has to go. The box with the resources shows "Actors 2 / 5".
+
+*** DONE first encounte of other player
+CLOSED: [2026-12-30 Wed]
+- if units have there first encount foe or friend, give a message -
+  "xxxx"-player found.
+-> 'Player "Computer 1" found (enemy)', when one of its actors or buildings is seen for the first time.
+
+*** DONE unit-lost message
+CLOSED: [2026-12-30 Wed]
+- if a unit is lost give a message "$(kind of unit) lost"
+-> "Orc lost", several at once: "Orc lost (3)". Up to five messages are shown below each other.
+
+*** DONE add a stopp action button to buildings
+CLOSED: [2026-12-30 Wed]
+- during training, we need an stop-training button at the buildings.
+- clicking stop results in stopping the training
+- consumed resources are lost
+- but number of actors is reset to actual number of actors,
+-> "Stop training" below the train buttons, as long as somebody is trained. It empties the whole queue.
+
+*** DONE improve movemevnt
+CLOSED: [2026-12-30 Wed]
+- current right click sets the target for movement
+- shift + right click should set in-between paths for movements
+-> each shift + right click adds a stop to the end of the way (also Shift and M). A right click without
+shift goes there directly and forgets the stops.
+
+** Eye candy / UX stuff
+
+*** improve the action menue of actors
+**** TODO farmer
+#+attr_org: :width 600px
+[[file:../../notes/assets/2026-12-30_16-43-28_screenshot.png]]
+- we have to redo the menues of the actions of a farmer:
+  - build comes first. its submenue doesn't change
+  - next, a menue work-for, perhaps you have a better english term,
+    for doing work.
+    - if the player selects a mine, offer in place to choose, if there
+      is gold found, whether farmer mines gold or stone.
+  - a menue "gather", with a submenue to choose to gather wood, stone or grain.
+  - Repair bulding
+  - clear up tile (perhaps you have a better english term)
+  - and finally attack
+
+*** eyecandy for buildings
+**** DONE Farm
+CLOSED: [2026-12-30 Wed]
+- cows run arround and muuhhh
+-> the two cows in the image run, chase each other and moo (=+building-glimpses+= in glimpses.lisp).
+**** DONE show frames around tiles
+CLOSED: [2026-12-30 Wed]
+- implement with feature toggle
+- a very slight and light hint of a frame arround tiles.
+- this should give the semblance of a real board game
+-> feature =:tile-frames= in features.lisp, it is on. Look: =+tile-frame+= in gui.lisp.
+
+*** streets
+- as soon as buildings a finish and in a reach of about 10 tiles,
+  lightly paint streets between the buildings, so that we get the
+  feeling of a city.
+- don't interconnect all buildings but in a procedurcal way mimik a
+  city or rather village.
+- give it also a feature toggle
 
 * network game
 the idea, decided on 2026-12-29: every computer runs the whole game, and

@@ -135,6 +135,11 @@ or actors are selected, but not both.")
    (game-menu-open-p :initform nil :accessor game-menu-open-p
                      :documentation "True, if the menu for the game is unfolded, see
 game-menu.lisp.")
+   (messages :initform nil :accessor messages
+             :documentation "The latest messages for the player, the oldest first. Each is a list
+of the text, how often it has happened, the time and the color.")
+   (shown-news :initform 0 :accessor shown-news
+               :documentation "Number of the latest news of the player, that was shown.")
    (dialog :initform nil :accessor dialog
            :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE,
 :ABOUT or :LEAVE, or nil.")
@@ -315,16 +320,28 @@ For others it isn't shown, as it would tell, if the owner has found gold."
   (and (eq (owner building) player)
        (exhausted-p world building)))
 
+(defun shown-building-glimpse (view building time)
+  "Return the values of CURRENT-GLIMPSE for the finished BUILDING at TIME, if the player sees it."
+  (when (and (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+             (seen-p view (coords building)))
+    (current-glimpse (kind building) (building-number building) time 0 +building-glimpses+)))
+
 (defun draw-building (view building x y)
   "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished.
 The bar is red, if nobody is working on it. An exhausted building is dark."
   (cond
     ((finished-p building)
-     (raylib:draw-texture (texture-of building) x y
-                          (if (seen-exhausted-p (world view) building
-                                                (player view))
-                              (apply #'raylib:make-rgba +exhausted-tint+)
-                              :white)))
+     (let ((texture (texture-of building))
+           (tint (if (seen-exhausted-p (world view) building (player view))
+                     (apply #'raylib:make-rgba +exhausted-tint+)
+                     :white)))
+       (multiple-value-bind (motion passed)
+           (shown-building-glimpse view building (raylib:get-time))
+         (if motion
+             (loop for (kind . properties) in (glimpse-parts motion passed)
+                   do
+                      (apply #'draw-part kind texture x y 1 tint properties))
+             (raylib:draw-texture texture x y tint)))))
     (t
      (raylib:draw-texture (texture-of building) x y
                           (raylib:make-rgba 255 255 255 110))
@@ -417,13 +434,39 @@ Sometimes, something surfaces there."
                            (raylib:make-rgba 255 255 255
                                              (round (* 255 visible))))))))))
 
+(defparameter +tile-frame+ '(:gap 4 :width 2 :color (90 80 60) :opacity 60)
+  "The frames around the tiles, if the feature :TILE-FRAMES is on: the GAP to the edge of the tile
+and the WIDTH of the line in pixels of the tile, its COLOR and its OPACITY from 0 to 255.")
+(defparameter +tile-frame-zoom+ 0.25
+  "If the map is smaller than this, there are no frames around the tiles. They fade in up to twice of it.")
+
+(defun tile-frame-opacity (zoom)
+  "Return the opacity of the frames around the tiles, if the map has the size ZOOM, 0 for none."
+  (if (feature-p :tile-frames)
+      (round (* (getf +tile-frame+ :opacity)
+                (span zoom +tile-frame-zoom+ (* 2 +tile-frame-zoom+))))
+      0))
+
+(defun draw-tile-frame (view x y)
+  "Draw the light frame of the tile, that is drawn at X, Y, like on a real board."
+  (let ((opacity (tile-frame-opacity (raylib:camera2d-zoom (camera view)))))
+    (when (plusp opacity)
+      (destructuring-bind (&key gap width color &allow-other-keys) +tile-frame+
+        (raylib:draw-rectangle-lines-ex
+         (raylib:make-rectangle :x (+ x gap) :y (+ y gap)
+                                :width (- +tile-width+ (* 2 gap))
+                                :height (- +tile-height+ (* 2 gap)))
+         (float width 1.0)
+         (part-color (append color (list opacity))))))))
+
 (defun repaint-tile (view tile)
-  "Draw TILE and its animals or building. Water is already there, see DRAW-WATER."
+  "Draw TILE, its frame and its animals or building. Water is already there, see DRAW-WATER."
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
     (unless (rippling-p tile)
       (raylib:draw-texture (texture-of tile) x y :white)
       (draw-sight view tile))
+    (draw-tile-frame view x y)
     (when (shown-building view tile)
       (draw-building view (overlay tile) x y))))
 
@@ -735,7 +778,8 @@ Moving actors may reach into the window from the tiles around."
   "Return x, y, width and height of the box describing the player as values.
 It is at the lower end of the menu."
   (multiple-value-bind (x y width height) (menu-area)
-    (let ((box-height (+ (menu-line-height)
+    ;; the name and the number of actors
+    (let ((box-height (+ (* 2 (menu-line-height))
                          (resources-height)
                          (* 2 +menu-padding+))))
       (values (+ x +menu-padding+)
@@ -855,6 +899,9 @@ An action is a list of its name and arguments."
   (append (when (finished-building-selected-p view)
             (loop for kind in (trainable-kinds (selected-building view))
                   collect (list :train kind)))
+          (when (and (finished-building-selected-p view)
+                     (queue (selected-building view)))
+            (list '(:stop-training)))
           (when (finished-building-selected-p view)
             (loop for resource in (choosable-products (selected-building view))
                   collect (list :produce resource)))
@@ -882,17 +929,78 @@ An action is a list of its name and arguments."
             (list '(:build-menu)))))
 
 (defun build-actions (view)
-  "Return the actions to build something, that are listed in the build-menu."
+  "Return the actions to build something, that are listed in the build-menu. These are all
+buildings, also the ones, that aren't possible yet, see MISSING-NEEDS."
   (when (able-actors view :build)
     (loop for kind in (buildable-kinds)
-          unless (missing-needs (world view) (player view) kind)
-            collect (list :build kind))))
+          collect (list :build kind))))
+
+(defparameter +message-seconds+ 5
+  "How long a message is shown, f.e. why a click had no effect.")
+(defparameter +message-rows+ 5
+  "How many messages are shown at once, the latest ones.")
+
+(defun current-messages (view)
+  "Return the ones of the messages in VIEW, that aren't too old."
+  (remove-if (lambda (message)
+               (> (- (get-internal-real-time) (third message))
+                  (* +message-seconds+ internal-time-units-per-second)))
+             (messages view)))
+
+(defun show-message (view text &key count-p (color :maroon))
+  "Show TEXT in COLOR to the player for some seconds. If it is already there, it is replaced, with
+COUNT-P it tells then, how often it has happened."
+  (let* ((messages (current-messages view))
+         (before (find text messages :key #'first :test #'string=))
+         (number (if (and before count-p) (1+ (second before)) 1)))
+    (setf (messages view)
+          (last (append (remove before messages)
+                        (list (list text number (get-internal-real-time) color)))
+                +message-rows+))))
+
+(defun message-texts (view)
+  "Return the texts to show now, the oldest first, f.e. \"Orc lost (3)\"."
+  (loop for (text number) in (current-messages view)
+        collect (format nil "~A~[~;~:;~:* (~D)~]" text number)))
+
+(defun show-news (view)
+  "Show, what has happened to the player since the last time: who was found, and who is lost."
+  (let ((player (player view)))
+    (loop for (nil name argument) in (news-since player (shown-news view))
+          do
+             (ecase name
+               (:found
+                (let ((other (find argument (players (world view)) :key #'id)))
+                  (show-message view
+                                (format nil "Player \"~A\" found (~A)" (name other)
+                                        (relation-text view other))
+                                :color :black)))
+               (:lost
+                (show-message view (format nil "~A lost" (kind-name argument)) :count-p t))))
+    (setf (shown-news view) (news-number player))))
+
+(defun needs-text (view kind)
+  "Return, what the player needs, before a building of KIND is possible, f.e. \"Needs farm,
+mine\", or nil, if there is everything."
+  (let ((needs (missing-needs (world view) (player view) kind)))
+    (when needs
+      (format nil "Needs ~{~(~A~)~^, ~}" (mapcar #'kind-name needs)))))
+
+(defun training-text (problem kind)
+  "Return the message for PROBLEM, the result of TRAIN-PROBLEM for an actor of KIND."
+  (ecase problem
+    (:farms "You need more farms to train further units")
+    (:full "The queue of this building is full")
+    (:hungry "There isn't enough grain for more warriors")
+    (:cost (format nil "Too expensive: ~A"
+                   (cost-text (kind-property +actors+ kind :cost))))
+    (:impossible "Not possible")))
 
 (defun button-height (action)
   "Return the height of the button for ACTION."
   (ecase (first action)
     ((:search :harvest :gather :attack :produce :repair :clear :build-menu :board :load :anchor
-      :unload :leave)
+      :unload :leave :stop-training)
      30)
     ;; with an image and the cost
     ((:build :train) 52)))
@@ -1608,11 +1716,19 @@ an own anchored ship, they get on board, unless ships are selected as well."
            (order-boarding view tile))
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile))))
 
-(defun send-selected-actors (view)
-  "Send the selected actors to the tile under the mouse-pointer."
+(defun send-on (view tile)
+  "Let the selected actors go to TILE, after they have finished their way."
+  (setf (chosen-action view) nil)
+  (give-order view :move-on (mapcar #'id (selected-actors view)) (coords tile)))
+
+(defun send-selected-actors (view &optional on-p)
+  "Send the selected actors to the tile under the mouse-pointer, with ON-P after the places, they
+are already sent to."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
-      (send-to-tile view tile))))
+      (if on-p
+          (send-on view tile)
+          (send-to-tile view tile)))))
 
 (defun workplaces (view)
   "Return the coords, where the selected farmers are harvesting or going to do so.
@@ -1660,6 +1776,10 @@ Return nil and do nothing, if this isn't possible for all of them."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
       (setf (chosen-action view) nil)
+      (when (and (eq (first action) :build) (able-actors view :build))
+        (let ((problem (action-problem view action tile)))
+          (when problem
+            (show-message view problem))))
       (order-action view action tile))))
 
 ;;; Actions of actors need a target: a click at the button chooses the action,
@@ -1682,7 +1802,17 @@ immediately. Farmers, that are already harvesting, only change the resource."
     ((eq (first action) :produce)
      (give-order view :produce (coords (selected-building view)) (second action)))
     ((eq (first action) :train)
-     (give-order view :train (coords (selected-building view)) (second action)))
+     (let ((problem (train-problem (world view) (player view) (selected-building view)
+                                   (second action))))
+       (if problem
+           (show-message view (training-text problem (second action)))
+           (give-order view :train (coords (selected-building view)) (second action)))))
+    ((eq (first action) :stop-training)
+     (give-order view :stop-training (coords (selected-building view))))
+    ;; the menu stays open, so that something else can be chosen
+    ((and (eq (first action) :build) (needs-text view (second action)))
+     (show-message view (format nil "~A: ~A" (kind-name (second action))
+                                (needs-text view (second action)))))
     ((eq (first action) :load) nil)
     ((member (first action) '(:unload :leave))
      (apply #'give-order view :unload (mapcar #'id (selected-ships view))
@@ -1738,10 +1868,7 @@ immediately. Farmers, that are already harvesting, only change the resource."
                         "There is a building"))
          (:ground "Not on this ground")
          (:beside "Only at the coast or a river")
-         (:needs (format nil "Needs ~{~(~A~)~^, ~}"
-                         (mapcar #'kind-name
-                                 (missing-needs (world view) (player view)
-                                                kind))))
+         (:needs (needs-text view kind))
          (:cost "Too expensive")
          (:impossible "Not possible")))
       ((and (eq name :harvest) kind)
@@ -1904,7 +2031,7 @@ ones do something."
       (:key-escape
        (toggle-pause view))
       (:key-m
-       (send-selected-actors view))
+       (send-selected-actors view (shift-down-p)))
       (:key-g
        (action-at-pointer view '(:search)))
       (:key-b
@@ -1970,7 +2097,7 @@ ones do something."
         (t
          (unless (mouse-over-menu-p view)
            (close-popup view))
-         (send-selected-actors view))))
+         (send-selected-actors view (shift-down-p)))))
     ;; mouse-botton-left
     (finish-area view)
     (finish-press view)
@@ -2096,14 +2223,19 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
                        &key (dx 0) (dy 0) (angle 0) (pivot '(0 0)) (stretch '(1 1)))
       properties
     (destructuring-bind (pivot-x pivot-y) pivot
-      (destructuring-bind (x-scale y-scale) (mapcar (lambda (n) (* n scale)) stretch)
+      (destructuring-bind (x-scale y-scale) (mapcar (lambda (n) (* (abs n) scale)) stretch)
         (raylib:draw-texture-pro
          texture
-         (raylib:make-rectangle :x x :y y :width width :height height)
+         ;; it is mirrored by a negative width
+         (raylib:make-rectangle :x x :y y :height height
+                                :width (if (minusp (first stretch)) (- width) width))
          (raylib:make-rectangle :x (+ left (* scale (+ pivot-x dx)))
                                 :y (+ top (* scale (+ pivot-y dy)))
                                 :width (* width x-scale) :height (* height y-scale))
-         (vec (* x-scale (- pivot-x x)) (* y-scale (- pivot-y y)))
+         (vec (* x-scale (if (minusp (first stretch))
+                             (- (+ x width) pivot-x)
+                             (- pivot-x x)))
+              (* y-scale (- pivot-y y)))
          (float angle 1.0)
          tint)))))
 
@@ -2126,6 +2258,22 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
     (raylib:draw-circle-v (vec (+ left (* scale x)) (+ top (* scale y)))
                           (float (* scale radius) 1.0)
                           (part-color color))))
+
+(defmethod draw-part ((kind (eql :bubble)) texture left top scale tint &rest properties)
+  (declare (ignore texture tint))
+  (destructuring-bind (x y text) properties
+    (let* ((size (round (* 20 scale)))
+           (half (/ (raylib:measure-text text size) 2))
+           (x (+ left (* scale x)))
+           (y (+ top (* scale y))))
+      (loop for (radius ink) in '((15 :black) (13 :white))
+            do
+               (raylib:draw-rectangle-rounded
+                (raylib:make-rectangle :x (- x half (* scale radius)) :y (- y (* scale radius))
+                                       :width (* 2 (+ half (* scale radius)))
+                                       :height (* 2 scale radius))
+                1.0 8 ink))
+      (raylib:draw-text text (round (- x half)) (round (- y (/ size 2))) size :black))))
 
 (defun draw-actor-image (view actor left top scale)
   "Draw the image of ACTOR with its upper left corner at LEFT, TOP."
@@ -2887,7 +3035,8 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                              (if (eql value 0) :lightgray :darkgray))))
 
 (defun draw-player-box (view)
-  "Draw a box with the name of the player and the resources owned."
+  "Draw a box with the name of the player, the resources owned, and how many actors there are
+and may be."
   (multiple-value-bind (x y width height) (player-box-area)
     (let ((player (player view))
           (inner-x (+ x +menu-padding+))
@@ -2900,7 +3049,27 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                           +menu-font-size+ :maroon))
       (draw-resources inner-x (+ inner-y (menu-line-height))
                       (- width (* 2 +menu-padding+))
-                      (lambda (resource) (resource player resource))))))
+                      (lambda (resource) (resource player resource)))
+      (let ((number (actors-number (world view) player))
+            (fed (actors-fed (world view) player)))
+        (raylib:draw-text (format nil "Actors ~D~@[ / ~D~]" number fed)
+                          inner-x (+ inner-y (menu-line-height) (resources-height))
+                          +menu-font-size+ (if (enough-farms-p (world view) player) :darkgray :maroon))))))
+
+(defun draw-messages (view)
+  "Draw the messages at the upper border. In a small window, they are beside the menu instead of
+in the middle."
+  (loop for text in (message-texts view)
+        for (nil nil nil color) in (current-messages view)
+        for y from 20 by 36
+        do
+           (let* ((width (+ (raylib:measure-text text +menu-font-size+) 20))
+                  (middle (floor (- (raylib:get-screen-width) width) 2))
+                  (x (multiple-value-bind (left top menu-width) (menu-area)
+                       (declare (ignore top))
+                       (max middle (+ left menu-width 10)))))
+             (draw-box x y width 32)
+             (raylib:draw-text text (+ x 10) (+ y 6) +menu-font-size+ color))))
 
 (defun draw-actor-groups (actors x y)
   "Draw one small image for each kind and owner of ACTORS and their number."
@@ -3000,10 +3169,11 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                 collect (kind-name resource)
                 collect amount)))
 
-(defun draw-image-button (texture size label info problem x y)
+(defun draw-image-button (texture size label info problem x y &optional (opacity 255))
   "Draw the contents of a button: TEXTURE, being SIZE wide, LABEL and below INFO.
-If there is a PROBLEM, it is shown as not possible."
-  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size) :white)
+If there is a PROBLEM, it is shown as not possible. OPACITY is the one of the image."
+  (raylib:draw-texture-ex texture (vec (+ x 6) (+ y 4)) 0.0 (/ 44.0 size)
+                          (raylib:make-rgba 255 255 255 opacity))
   (raylib:draw-text label (+ x 58) (+ y 5) +menu-font-size+
                     (if problem :gray :black))
   (raylib:draw-text info (+ x 58) (+ y 28) +menu-font-size+
@@ -3089,6 +3259,8 @@ if there is a problem, f.e. \"Gold: not found yet\"."
       (:load
        (raylib:draw-text (load-text (selected-ships view)) x (+ y 5)
                          +menu-font-size+ :black))
+      (:stop-training
+       (raylib:draw-text "Stop training" (+ x 8) (+ y 5) +menu-font-size+ :black))
       ((:anchor :board)
        (raylib:draw-text (if (eq name :anchor) "Anchor" "Go on board")
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
@@ -3109,18 +3281,20 @@ if there is a problem, f.e. \"Gold: not found yet\"."
        (raylib:draw-text (if kind (kind-name kind) "Attack")
                          (+ x (if kind 28 8)) (+ y 5) +menu-font-size+ :black))
       (:build
-       (let ((cost (kind-property +overlays+ kind :cost)))
+       (let ((cost (kind-property +overlays+ kind :cost))
+             (needs (needs-text view kind)))
          (draw-image-button (overlay-texture kind (player view)) +tile-width+
                             (format nil "Build ~(~A~)" (kind-name kind))
-                            (cost-text cost)
-                            (not (affordable-p (player view) cost))
-                            x y)))
+                            (or needs (cost-text cost))
+                            (or needs (not (affordable-p (player view) cost)))
+                            x y (if needs 90 255))))
       (:train
-       (let ((problem (train-problem (player view) (selected-building view)
+       (let ((problem (train-problem (world view) (player view) (selected-building view)
                                      kind)))
          (draw-image-button (actor-texture kind (player view)) +actor-size+
                             (format nil "Train ~(~A~)" (kind-name kind))
                             (case problem
+                              (:farms "Needs more farms")
                               (:full "Queue is full")
                               (:hungry "Not enough grain")
                               (t (cost-text (kind-property +actors+ kind
@@ -3327,6 +3501,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (when (target-tile view)
     (draw-target-label view (current-action view) (target-tile view)))
   (draw-menu view)
+  (draw-messages view)
   (draw-result view)
   (when (party view)
     (draw-party view))
@@ -3345,6 +3520,8 @@ saved game has remembered, see VIEW-STATE. Without, it starts at the first actor
     (when actor
       (center-map view actor))
     (restore-view view state)
+    ;; the ones of a saved game are old
+    (setf (shown-news view) (news-number player))
     view))
 
 (defun forget-textures (view)
@@ -3390,6 +3567,7 @@ to the start screen."
                        (show-problem view))
                       (t
                        (handle-input view)
+                       (show-news view)
                        (cond
                          (party
                           (advance-party party (raylib:get-frame-time))

@@ -102,3 +102,53 @@
       (setf (life other) 0)
       (advance world 0.2)
       (false (group-pace elf)))))
+
+(define-test move-on
+  :parent orders
+  (let* ((world (draw-world "......~." "......~." "......~."))
+         (player (anna world))
+         (orc (place-actor world player :orc '(0 0)))
+         (elf (place-actor world player :elf '(0 0)))
+         (ids (list (id orc) (id elf)))
+         (visited nil))
+    (false (order world player :move-on ids '(99 0)))
+    (false (order world (bert world) :move-on ids '(3 0)))
+    (true (order world player :move-on ids '(5 0)) "They start at once")
+    (is equal '(5 0) (first (last (way orc))))
+    (advance world 1)
+    (true (order world player :move-on ids '(5 2)))
+    (true (order world player :move-on ids '(0 2)))
+    (loop repeat 600
+          while (way orc)
+          do
+             (pushnew (coords orc) visited :test #'equal)
+             (advance world 0.1)
+             ;; still at the same pace
+             (when (and (way orc) (way elf))
+               (unless (<= (distance (location orc) (location elf)) 0.01)
+                 (true nil "They are together"))))
+    (is equal '(0 2) (coords orc))
+    (is equal '(0 2) (coords elf))
+    (true (member '(5 0) visited :test #'equal))
+    (true (member '(5 2) visited :test #'equal))
+    ;; not reachable: as close as possible, and on from there
+    (order world player :move ids '(2 2))
+    (order world player :move-on ids '(7 2))
+    (is equal '(5 2) (first (last (way orc))))
+    (order world player :move-on ids '(5 0))
+    (is equal '(5 0) (first (last (way orc))))
+    (order world player :move ids '(1 1))
+    (false (member '(5 2) (way orc) :test #'equal) "Another order replaces everything")))
+
+(define-test move-on-instead-of-working
+  :parent orders
+  (without-needs
+    (let* ((world (draw-world "......"))
+           (player (anna world))
+           (farmer (place-actor world player :farmer '(0 0))))
+      (set-stock player :wood 500)
+      (order world player :build (list (id farmer)) :farm '(5 0))
+      (advance world 0.5)
+      (true (order world player :move-on (list (id farmer)) '(2 0)))
+      (is eq nil (task farmer))
+      (is equal '(2 0) (first (last (way farmer)))))))

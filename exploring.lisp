@@ -84,6 +84,21 @@
           (viewpoints player) viewpoints)
     (incf (visible-number player))))
 
+(defun find-players (world)
+  "Tell all players, whom of the others they see for the first time."
+  (dolist (player (players world))
+    (when (< (length (met player)) (1- (length (players world))))
+      (flet ((look-at (object)
+               (let ((owner (owner object)))
+                 (when (and owner
+                            (not (eq owner player))
+                            (not (member (id owner) (met player)))
+                            (in-sight-p player (coords object)))
+                   (push (id owner) (met player))
+                   (add-news player :found (id owner))))))
+        (mapc #'look-at (all-actors world))
+        (mapc #'look-at (buildings world))))))
+
 (defun watch (world)
   "Find out, what all players see at the moment."
   (let ((all (make-hash-table :test 'eq)))
@@ -105,7 +120,8 @@
         (when (and (not (eq (owner building) player))
                    (not (member player (seen-by building)))
                    (in-sight-p player (coords building)))
-          (push player (seen-by building)))))))
+          (push player (seen-by building)))))
+    (find-players world)))
 
 (defun in-sight-p (player coords)
   "Return true, if PLAYER sees the tile at COORDS now, regardless of the features."

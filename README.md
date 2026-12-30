@@ -24,6 +24,8 @@ computer players, or **with your friends via network**.
 - **Warriors with character.** Each of them fights differently, so the mixture decides.
 - **Magic.** Wizards throw fireballs and lightning, freeze whole groups, and heal their
   companions.
+- **Dragons.** High in the mountains, an eyrie hatches them. Both cost a fortune, and they eat
+  like four.
 - **Ships.** Build a harbour, take your army on board, and land where nobody expects you.
   Or bring cannons.
 - **Opponents who play fair.** The computer players follow the same rules as you, and only
@@ -34,7 +36,7 @@ computer players, or **with your friends via network**.
 - **Sheep.** And foxes, eagles, giants, and something in the sea. They are of no use at all, but
   nice to meet.
 - **Bored people.** With nothing to do, wizards raise their hats, swordsmen wink and farmers yawn.
-  Better don't stand behind the orcs.
+  Better don't stand behind the orcs. The cows on your farms have their own plans.
 
 ## Your people
 
@@ -46,11 +48,25 @@ computer players, or **with your friends via network**.
 | **Elf** | fast, sees far, and shoots with the bow from a distance |
 | **Amazon** | fast, with a strong crossbow, and a dagger for those who come too close |
 | **Wizard** | fireball, lightning, frost and healing; fragile, so protect them |
+| **Dragon** | flies over everything and burns groups with its fiery breath; ruinously expensive |
 | **Paper ship** | cheap and quick to fold, carries one or two people |
 | **Ship** | carries a whole crew and has cannons |
 
-They are trained in farms, barracks, the wizards' tower and harbours. Sawmills and mines bring
-in what you need for them, and defence towers watch over it all.
+They are trained in farms, barracks, the wizards' tower, eyries and harbours. Sawmills and mines
+bring in what you need for them, and defence towers watch over it all.
+
+## What needs what
+
+A harbour only needs a coast. Everything else begins with a farm:
+
+| To build | you need |
+|---|---|
+| **Sawmill** and **mine** | a farm |
+| **Barracks** | a farm, a sawmill and a mine |
+| **Wizards' tower** and **defence tower** | barracks |
+| **Eyrie**, only in the mountains | a wizards' tower |
+
+And everybody has to eat: each farm feeds five people, dragons or ships. For more, build more farms.
 
 ## Your first minutes
 
@@ -58,13 +74,15 @@ in what you need for them, and defence towers watch over it all.
 
 Choose your colour and your opponents, and press **Start**. Then:
 
-1. Click your **farmer** and build a **sawmill** in a forest and a **farm** on a meadow. Farmers
+1. Click your **farmer** and build a **farm** on a meadow, then a **sawmill** in a forest. Farmers
    start harvesting there by themselves. If you have run out of wood or stone, they can also
    gather some by hand, but this takes long.
-2. Click the farm and train more farmers.
-3. Build **barracks** and train your first warriors, before somebody else does.
+2. Click the farm and train more farmers. Each farm feeds five people, so you will need more
+   of them soon.
+3. Dig for stone with a **mine** in the hills, build **barracks** and train your first warriors,
+   before somebody else does.
 4. Send somebody to explore. Let a farmer search for **gold** in the hills and mountains, and
-   dig it up with a **mine**: elves, amazons and wizards want to be paid.
+   dig it up with another **mine**: elves, amazons and wizards want to be paid.
 5. Find your enemies, and leave them neither people nor buildings.
 
 You win some, you lose some: games can be saved at any time in the menu in the upper right
@@ -77,6 +95,7 @@ corner.
 | **Left click** | select somebody or a building |
 | **Left drag** | select everybody in the frame |
 | **Right click** | go there, attack, work, or go on board |
+| **Shift + right click** | go there afterwards: set as many stops on the way as you like |
 | **Middle drag**, or **Space** | move the map |
 | **Wheel** | zoom |
 | **Ctrl** and **1** to **9** | remember a group, the number alone selects and shows it again |

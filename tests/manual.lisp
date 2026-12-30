@@ -147,6 +147,22 @@
         do
            (is equal '() (set-exclusive-or used documented) "~A" title)))
 
+(define-test documented-tree
+  :parent manual
+  ;; the table with the tree of buildings
+  (let ((documented (loop for line in (section-lines (manual-lines) "The tree of buildings")
+                          for (kind needs) = (table-cells line)
+                          for name = (when kind (quoted-text kind))
+                          when name
+                            collect (cons (read-text name)
+                                          (when (quoted-text needs)
+                                            (read-text (quoted-text needs)))))))
+    (is equal '()
+        (set-exclusive-or (loop for (kind . properties) in +overlays+
+                                when (getf properties :cost)
+                                  collect (cons kind (getf properties :needs)))
+                          documented :test #'equal))))
+
 (define-test documented-files
   :parent manual
   (is equal '()

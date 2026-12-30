@@ -22,11 +22,20 @@ entry, it always stands still.")
 (defparameter +glimpse-zoom+ 0.2
   "If the map is smaller than this, nobody makes such moves.")
 
-(defun current-glimpse (kind id time since)
-  "Return the move of +GLIMPSES+, that the actor of KIND with ID makes at TIME, or nil.
+(defparameter +building-glimpses+
+  '((:farm (:cow-runs 8) (:cow-moos 3.5) (:cows-chase 9)))
+  "Like +GLIMPSES+, but for finished buildings: what moves in their images.")
+
+(defun building-number (building)
+  "Return a number, that is another one for each BUILDING, like the id of an actor."
+  (destructuring-bind (x y) (coords building)
+    (+ (* 10000 x) y)))
+
+(defun current-glimpse (kind id time since &optional (table +glimpses+))
+  "Return the move of TABLE, that the actor of KIND with ID makes at TIME, or nil.
 The second value is, how much of it has passed from 0 to 1. The actor is idle SINCE that
 time: it doesn't start in the middle of a move."
-  (let ((glimpses (rest (assoc kind +glimpses+))))
+  (let ((glimpses (rest (assoc kind table))))
     (when glimpses
       ;; the actors don't move all at once
       (multiple-value-bind (turn seconds)
@@ -47,9 +56,12 @@ time: it doesn't start in the middle of a move."
 PASSED (from 0 to 1) of MOTION is over. Each is one of:
 (:piece (x y width height) &key dx dy angle pivot stretch)
    This piece of the image, moved by DX, DY, turned by ANGLE (in degrees, clockwise) around
-   the point PIVOT and stretched from there by the two factors STRETCH.
+   the point PIVOT and stretched from there by the two factors STRETCH. If the first one is
+   negative, the piece is mirrored.
 (:line x1 y1 x2 y2 width color)
 (:circle x y radius color)
+(:bubble x y text)
+   TEXT, that somebody says, around the point X, Y.
    COLOR is a list of red, green, blue and optionally the opacity from 0 to 255."))
 
 (defparameter +feet+ '(80 150)
@@ -274,3 +286,88 @@ PASSED (from 0 to 1) of MOTION is over. Each is one of:
                         :dy dy :pivot '(134 36) :stretch (list (- 1 (* 0.7 down)) 1))
                   (list :piece '(0 0 74 84)
                         :dy dy :pivot '(70 82) :angle (* -55 down))))))
+
+;;; The cows of the farm. Their image is a piece of the one of the farm in overlays_sheet.png,
+;;; 256 wide and high.
+
+(defparameter +cows+
+  '((:areas ((22 160 49 35)) :center (46 178) :reach 72 :right-p t :mouth (66 172))
+    (:areas ((71 183 45 20) (82 203 34 11)) :center (94 198) :reach 50 :mouth (76 194)))
+  "The cows in the image of the farm: the AREAS, that show them, their CENTER, the REACH of their
+way around the yard, if they look to the RIGHT, and where the MOUTH is.")
+
+(defun remaining-areas (size holes)
+  "Return areas, that show an image, SIZE wide and high, but for the areas HOLES."
+  (let ((edges (sort (remove-duplicates
+                      (list* 0 size (loop for (nil y nil height) in holes
+                                          collect y collect (+ y height))))
+                     #'<)))
+    (loop for (top bottom) on edges
+          while bottom
+          append (loop with left = 0
+                       for (x y width height) in (sort (copy-list holes) #'< :key #'first)
+                       when (and (<= y top) (>= (+ y height) bottom))
+                         when (> x left)
+                           collect (list left top (- x left) (- bottom top)) into areas
+                         end
+                         and do
+                            (setf left (+ x width))
+                       finally
+                          (return (if (< left size)
+                                      (append areas (list (list left top (- size left)
+                                                                (- bottom top))))
+                                      areas))))))
+
+(defun cow-parts (cow passed)
+  "Return the parts for COW, one of +COWS+, if PASSED (from 0 to 1) of its way around the yard is
+over."
+  (destructuring-bind (&key areas center reach right-p &allow-other-keys) cow
+    (let* ((angle (* 2 pi passed passed (- 3 (* 2 passed))))
+           (running-p (< 0.001 passed 0.999))
+           (rightwards-p (if running-p (< angle pi) right-p))
+           (jumps (* 14 pi passed)))
+      (loop for area in areas
+            collect (list :piece area
+                          :pivot center
+                          :dx (* reach (- 1 (cos angle)))
+                          :dy (- (* (if right-p 12 5) (sin angle))
+                                 (if running-p (* 5 (abs (sin jumps))) 0))
+                          :angle (if running-p (* 7 (sin jumps)) 0)
+                          :stretch (list (if (eq (and rightwards-p t) right-p) 1 -1) 1))))))
+
+(defun yard-parts ()
+  "Return the parts of a farm without its cows."
+  (apply #'pieces (remaining-areas 256 (loop for cow in +cows+
+                                             append (getf cow :areas)))))
+
+(defun farm-parts (first second)
+  "Return the parts of a farm, if FIRST and SECOND (from 0 to 1) of the ways of both cows are over."
+  (append (yard-parts)
+          (cow-parts (first +cows+) first)
+          (cow-parts (second +cows+) second)))
+
+(defun moo (cow passed)
+  "Return parts, that let COW, one of +COWS+, moo, while it stands still."
+  (when (< 0 passed 1)
+    (destructuring-bind (x y) (getf cow :mouth)
+      (list (list :bubble (+ x 14) (- y 42) "Muuhhh")))))
+
+(defmethod glimpse-parts ((motion (eql :cow-runs)) passed)
+  (append (farm-parts (span passed 0 0.8) 0)
+          (moo (first +cows+) (span passed 0.8 1))))
+
+(defmethod glimpse-parts ((motion (eql :cow-moos)) passed)
+  (let ((stretch (list 1 (+ 1 (* 0.08 (fading passed 0.3)))))
+        (cow (second +cows+)))
+    ;; it takes a deep breath
+    (append (yard-parts)
+            (cow-parts (first +cows+) 0)
+            (loop for part in (cow-parts cow 0)
+                  collect (append (list (first part) (second part))
+                                  (list :pivot '(94 213) :stretch stretch)))
+            (moo cow passed))))
+
+(defmethod glimpse-parts ((motion (eql :cows-chase)) passed)
+  (append (farm-parts (span passed 0 0.7) (span passed 0.05 0.8))
+          (moo (first +cows+) (span passed 0.72 0.94))
+          (moo (second +cows+) (span passed 0.8 1))))

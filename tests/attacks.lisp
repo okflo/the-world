@@ -465,3 +465,24 @@ They are the second and third value. Nothing has happened yet."
     (advance world 40)
     (false (alive-p farm))
     (is equal '(0 0) (coords orc) "It has gone back")))
+
+(define-test news-of-the-dead
+  :parent fighting
+  (let* ((world (draw-world "..~"))
+         (player (anna world))
+         (ship (place-actor world player :ship '(2 0)))
+         (elf (place-actor world player :elf '(1 0))))
+    (order world player :anchor (list (id ship)) '(2 0))
+    (advance world 1)
+    (order world player :board (list (id elf)) (id ship))
+    (advance world 5)
+    (is equal (list elf) (passengers ship))
+    (the-world::remove-dead world ship)
+    (is equal '((:lost :ship) (:lost :elf)) (mapcar #'rest (news-since player 0)))
+    (is equal '((:lost :elf)) (mapcar #'rest (news-since player 1)))
+    (is equal '() (news (bert world)))
+    (loop repeat (* 2 +news-size+)
+          do
+             (add-news player :lost :orc))
+    (is = +news-size+ (length (news player)) "Old ones are forgotten")
+    (is = (+ 2 (* 2 +news-size+)) (first (first (news player))))))

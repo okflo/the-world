@@ -123,3 +123,50 @@
   (is = 0 (span 0.1 0.2 0.4))
   (is = 1/2 (span 3/10 2/10 4/10))
   (is = 1 (span 0.9 0.2 0.4)))
+
+(define-test farm-in-pieces
+  :parent glimpses
+  (let ((holes '((2 2 3 4) (5 4 2 3))))
+    (loop with covered = (make-array '(10 10) :initial-element 0)
+          for (left top width height) in (append holes (the-world::remaining-areas 10 holes))
+          do
+             (loop for x from left below (+ left width)
+                   do
+                      (loop for y from top below (+ top height)
+                            do
+                               (incf (aref covered x y))))
+          finally
+             (true (loop for i below 100 always (= 1 (row-major-aref covered i)))
+                   "Everything is there once")))
+  (loop for (kind . motions) in +building-glimpses+
+        do
+           (true (assoc kind +overlays+))
+           (loop for (motion seconds) in motions
+                 do
+                    (true (< 0 seconds +glimpse-pause+))
+                    (loop for passed in '(0 1)
+                          for parts = (glimpse-parts motion passed)
+                          do
+                             (false (some #'moved-p parts) "~A at ~A" motion passed)
+                             (true (every (lambda (part) (eq (first part) :piece)) parts))
+                             (is = (* 256 256)
+                                 (loop for (nil (x y width height)) in parts
+                                       sum (* width height))
+                                 "~A at ~A is complete" motion passed))
+                    (true (loop for step from 1 below 40
+                                thereis (assoc :bubble (glimpse-parts motion (/ step 40))))
+                          "~A moos" motion))))
+
+(define-test cows-stay-in-the-yard
+  :parent glimpses
+  (loop for step from 0 to 200
+        do
+           (dolist (cow the-world::+cows+)
+             (destructuring-bind (center-x center-y) (getf cow :center)
+               (destructuring-bind (kind area &key dx dy &allow-other-keys)
+                   (first (the-world::cow-parts cow (/ step 200)))
+                 (declare (ignore kind area))
+                 (unless (and (<= 30 (+ center-x dx) 215) (<= 158 (+ center-y dy) 205))
+                   (true nil "A cow has left the yard: ~A ~A" dx dy)))))
+        finally
+           (true t)))

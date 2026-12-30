@@ -31,13 +31,12 @@ squeezes through between two obstacles or cuts the corner of one."
            (and (funcall accessible-p (list (first from) (second to)))
                 (funcall accessible-p (list (first to) (second from)))))))
 
-(defun find-way (world actor target)
-  "Return the fastest way for ACTOR to TARGET as list of coords.
+(defun find-way (world actor target &optional (start (coords actor)))
+  "Return the fastest way for ACTOR from START to TARGET as list of coords.
 If TARGET is not reachable, the way ends at the reachable tile closest to it.
-The tile the actor is on is not part of the way, so it is nil, if the actor
+START, normally the tile the actor is on, is not part of the way, so it is nil, if the actor
 can't get any closer. (This is the A*-algorithm.)"
   (let* ((field (field (playfield world)))
-         (start (coords actor))
          (width (array-dimension field 0))
          ;; the least time for one tile, to never overestimate the rest
          (least (* (actor-seconds-per-tile actor)
@@ -149,6 +148,24 @@ If it is not reachable, they go as close to it as possible."
                (setf known (cons key (find-way world actor target)))
                (push known ways))
              (follow-way world actor (rest known)))))
+
+(defun just-walking-p (actor)
+  "Return true, if ACTOR is on a way, that it was only sent to walk."
+  (and (way actor) (null (task actor)) (null (target actor)) (null (post actor))))
+
+(defun lengthen-ways (world actors target)
+  "Let ACTORS, that are moving, go on to the coords TARGET from the end of their ways."
+  (let ((ways nil))
+    (loop for actor in actors
+          for end = (first (last (way actor)))
+          ;; like in SEND-ACTORS
+          for key = (list (kind actor) end)
+          for known = (assoc key ways :test #'equal)
+          do
+             (unless known
+               (setf known (cons key (find-way world actor target end)))
+               (push known ways))
+             (setf (way actor) (append (way actor) (rest known))))))
 
 (defun advance-actor (world actor seconds)
   "Move ACTOR along its way for SECONDS."

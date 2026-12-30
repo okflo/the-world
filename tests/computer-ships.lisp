@@ -87,26 +87,27 @@ and the computer, who is at home in the west with a farmer, the guards and a cre
 
 (define-test harbour-and-ship
   :parent computer-ships
-  (with-small-seas
-    (without-fog
-      (multiple-value-bind (world computer) (draw-two-islands)
-        (let* ((bert (bert world))
-               (actors (player-actors world bert))
-               (farmers (remove :farmer actors :key #'kind :test-not #'eq)))
-          (destructuring-bind (name ids kind (x y))
-              (think-of-harbour world computer actors farmers farmers)
-            (declare (ignore y))
-            (is eq :build name)
-            (is equal (mapcar #'id farmers) ids)
-            (is eq :harbour kind)
-            (is = 4 x "At the coast"))
-          (finished-building world bert :harbour 4 1)
-          (is equal '((:train (4 1) :ship)) (orders-for world computer :ship))
-          (place-actor world bert :ship '(5 1))
-          (is equal '() (orders-for world computer :ship) "One is enough")
-          (is = (+ +computer-guards+ +computer-crew+)
-              (length (warriors (player-actors world bert)))
-              "The ship is no warrior"))))))
+  (without-needs
+    (with-small-seas
+      (without-fog
+        (multiple-value-bind (world computer) (draw-two-islands)
+          (let* ((bert (bert world))
+                 (actors (player-actors world bert))
+                 (farmers (remove :farmer actors :key #'kind :test-not #'eq)))
+            (destructuring-bind (name ids kind (x y))
+                (think-of-harbour world computer actors farmers farmers)
+              (declare (ignore y))
+              (is eq :build name)
+              (is equal (mapcar #'id farmers) ids)
+              (is eq :harbour kind)
+              (is = 4 x "At the coast"))
+            (finished-building world bert :harbour 4 1)
+            (is equal '((:train (4 1) :ship)) (orders-for world computer :ship))
+            (place-actor world bert :ship '(5 1))
+            (is equal '() (orders-for world computer :ship) "One is enough")
+            (is = (+ +computer-guards+ +computer-crew+)
+                (length (warriors (player-actors world bert)))
+                "The ship is no warrior")))))))
 
 (define-test no-ship-needed
   :parent computer-ships
@@ -184,3 +185,14 @@ and the computer, who is at home in the west with a farmer, the guards and a cre
         (find-destination world computer
                           (place-actor world bert :paper-ship '(0 0)))
         (is equal buildings (buildings world))))))
+
+(define-test dragons-stay-off-ships
+  :parent computer-ships
+  (with-small-seas
+    (without-fog
+      (multiple-value-bind (world computer) (draw-two-islands)
+        (let* ((bert (bert world))
+               (dragon (place-actor world bert :dragon '(2 1)))
+               (crew (find-crew world computer (player-actors world bert))))
+          (true crew)
+          (false (member dragon crew) "It is too heavy"))))))

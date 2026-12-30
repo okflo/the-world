@@ -95,3 +95,20 @@ they have their own source of chance."
   "Evaluate BODY, while all players know everything."
   `(let ((+features+ (list* :fog-of-war nil +features+)))
      ,@body))
+
+(defmacro without-needs (&body body)
+  "Evaluate BODY, while every building can be built at once and nobody needs farms to have
+actors. It is for tests, that are about something else."
+  `(let ((+overlays+ (loop for (kind . properties) in +overlays+
+                           collect (cons kind (loop for (name value) on properties by #'cddr
+                                                    unless (eq name :needs)
+                                                      collect name and collect value))))
+         (+actors-per-farm+ nil))
+     ,@body))
+
+(defmacro with-plan (plan &body body)
+  "Evaluate BODY, while computer players only want to have the buildings of PLAN and need no
+others for them."
+  `(without-needs
+     (let ((+computer-plan+ ,plan))
+       ,@body)))

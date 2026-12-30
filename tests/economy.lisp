@@ -156,32 +156,33 @@
 
 (define-test hunger
   :parent economy
-  (let* ((world (draw-world ".........."))
-         (player (anna world))
-         (tile (tile-at world 0 0))
-         (farmer (place-actor world player :farmer '(0 0)))
-         (orc (place-actor world player :orc '(0 0)))
-         (foreign (place-actor world (bert world) :orc '(9 0)))
-         (building (finished-building world player :barracks 1 0)))
-    (set-stock player :grain 4)
-    (is = 2 (seconds-to-cross orc tile))
-    (advance world 60)
-    (is near 2 (resource player :grain))
-    (is near 98 (resource (bert world) :grain))
-    (false (hungry-p player))
-    (advance world 62)
-    (true (hungry-p player))
-    (false (hungry-p (bert world)))
-    (true (>= (resource player :grain) 0))
-    (is = 4 (seconds-to-cross orc tile) "Half as fast")
-    (is = 2.5 (seconds-to-cross farmer tile) "Farmers don't mind")
-    (is = 2 (seconds-to-cross foreign tile))
-    (is eq :hungry (train-problem player building :orc))
-    (set-stock player :grain 100)
-    (advance world 1)
-    (false (hungry-p player))
-    (is = 2 (seconds-to-cross orc tile))
-    (true (order world player :train '(1 0) :orc))))
+  (without-needs
+    (let* ((world (draw-world ".........."))
+           (player (anna world))
+           (tile (tile-at world 0 0))
+           (farmer (place-actor world player :farmer '(0 0)))
+           (orc (place-actor world player :orc '(0 0)))
+           (foreign (place-actor world (bert world) :orc '(9 0)))
+           (building (finished-building world player :barracks 1 0)))
+      (set-stock player :grain 4)
+      (is = 2 (seconds-to-cross orc tile))
+      (advance world 60)
+      (is near 2 (resource player :grain))
+      (is near 98 (resource (bert world) :grain))
+      (false (hungry-p player))
+      (advance world 62)
+      (true (hungry-p player))
+      (false (hungry-p (bert world)))
+      (true (>= (resource player :grain) 0))
+      (is = 4 (seconds-to-cross orc tile) "Half as fast")
+      (is = 2.5 (seconds-to-cross farmer tile) "Farmers don't mind")
+      (is = 2 (seconds-to-cross foreign tile))
+      (is eq :hungry (train-problem world player building :orc))
+      (set-stock player :grain 100)
+      (advance world 1)
+      (false (hungry-p player))
+      (is = 2 (seconds-to-cross orc tile))
+      (true (order world player :train '(1 0) :orc)))))
 
 (define-test own-choice
   :parent economy
@@ -256,21 +257,22 @@
 
 (define-test gathering-is-enough
   :parent economy
-  ;; without any resources, farmers still get a sawmill
-  (let* ((world (draw-world "wm"))
-         (player (anna world))
-         (farmer (place-actor world player :farmer '(0 0))))
-    (set-stock player :grain 100)
-    (false (order world player :build (list (id farmer)) :sawmill '(0 0)))
-    (loop for (resource amount) on '(:wood 50 :stone 20) by #'cddr
-          for x from 0
-          do
-             (order world player :gather (list (id farmer)) resource (list x 0))
-             (loop repeat 100
-                   until (>= (resource player resource) amount)
-                   do
-                      (advance world 10)))
-    (true (order world player :build (list (id farmer)) :sawmill '(0 0)))))
+  (without-needs
+    ;; without any resources, farmers still get a sawmill
+    (let* ((world (draw-world "wm"))
+           (player (anna world))
+           (farmer (place-actor world player :farmer '(0 0))))
+      (set-stock player :grain 100)
+      (false (order world player :build (list (id farmer)) :sawmill '(0 0)))
+      (loop for (resource amount) on '(:wood 50 :stone 20) by #'cddr
+            for x from 0
+            do
+               (order world player :gather (list (id farmer)) resource (list x 0))
+               (loop repeat 100
+                     until (>= (resource player resource) amount)
+                     do
+                        (advance world 10)))
+      (true (order world player :build (list (id farmer)) :sawmill '(0 0))))))
 
 (define-test enough-in-the-land
   :parent economy

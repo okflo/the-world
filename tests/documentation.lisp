@@ -42,12 +42,15 @@ Methods don't need an own one, if their generic function has one."
   (false (described-p '(defgeneric name (x))))
   (false (described-p '(defmethod no-such-function :after ((x list)) x)))
   (true (described-p '(defmethod no-such-function :after ((x list)) "Do it." x)))
-  (let ((files (loop for pattern in '("*.lisp" "tests/*.lisp"
-                                       "file-browser/*.lisp")
-                     append (directory
-                             (merge-pathnames
-                              pattern
-                              (asdf:system-source-directory :the-world))))))
+  (let ((files
+               ;; Emacs marks changed files with links like .#gui.lisp
+               (remove-if (lambda (file) (char= (char (file-namestring file) 0) #\.))
+                          (loop for pattern in '("*.lisp" "tests/*.lisp"
+                                                    "file-browser/*.lisp")
+                                  append (directory
+                                          (merge-pathnames
+                                           pattern
+                                           (asdf:system-source-directory :the-world)))))))
     (true (> (length files) 20))
     (dolist (file files)
       (is equal '() (undescribed file) "~A" (file-namestring file)))))

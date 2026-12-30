@@ -23,19 +23,20 @@
 
 (define-test activities
   :parent gui
-  (let* ((world (draw-world "w."))
-         (player (anna world))
-         (farmer (place-actor world player :farmer '(0 0))))
-    (is string= "Farmer (idle)" (actor-text world farmer))
-    (order world player :build (list (id farmer)) :sawmill '(0 0))
-    (advance world 9)
-    (is string= "Farmer (building 6 s)" (actor-text world farmer))
-    (is string= "Sawmill 60%" (building-text world (overlay (tile-at world 0 0))))
-    (order world player :move (list (id farmer)) '(1 0))
-    (advance world 0.1)
-    (is string= "Farmer (moving)" (actor-text world farmer))
-    (is string= "Sawmill 60% paused"
-        (building-text world (overlay (tile-at world 0 0))))))
+  (without-needs
+    (let* ((world (draw-world "w."))
+           (player (anna world))
+           (farmer (place-actor world player :farmer '(0 0))))
+      (is string= "Farmer (idle)" (actor-text world farmer))
+      (order world player :build (list (id farmer)) :sawmill '(0 0))
+      (advance world 9)
+      (is string= "Farmer (building 6 s)" (actor-text world farmer))
+      (is string= "Sawmill 60%" (building-text world (overlay (tile-at world 0 0))))
+      (order world player :move (list (id farmer)) '(1 0))
+      (advance world 0.1)
+      (is string= "Farmer (moving)" (actor-text world farmer))
+      (is string= "Sawmill 60% paused"
+          (building-text world (overlay (tile-at world 0 0)))))))
 
 ;;; Selecting
 
@@ -195,28 +196,29 @@ She has already explored everything."
 
 (define-test choose-target
   :parent gui
-  (let* ((world (draw-world "ww."))
-         (view (make-view world))
-         (farmer (place-actor world (anna world) :farmer '(0 0)))
-         (helper (place-actor world (anna world) :farmer '(0 0)))
-         (orc (place-actor world (anna world) :orc '(0 0)))
-         (action '(:build :sawmill)))
-    (setf (selected-actors view) (list farmer helper orc))
-    (click-action view action)
-    (is equal action (current-action view))
-    (advance world 1)
-    (false (task farmer) "Nothing happens, before a tile is clicked")
-    (false (overlay (tile-at world 0 0)))
-    (click-target view nil)
-    (click-target view (tile-at world 2 0))
-    (is equal action (current-action view) "It isn't possible there")
-    (false (task farmer))
-    (click-target view (tile-at world 1 0))
-    (is equal '(:build (1 0) :sawmill) (task farmer))
-    (is equal '(:build (1 0) :sawmill) (task helper))
-    (false (task orc) "It can't build")
-    (false (current-action view) "It is done only once")
-    (is = 3 (length (selected-actors view)))))
+  (without-needs
+    (let* ((world (draw-world "ww."))
+           (view (make-view world))
+           (farmer (place-actor world (anna world) :farmer '(0 0)))
+           (helper (place-actor world (anna world) :farmer '(0 0)))
+           (orc (place-actor world (anna world) :orc '(0 0)))
+           (action '(:build :sawmill)))
+      (setf (selected-actors view) (list farmer helper orc))
+      (click-action view action)
+      (is equal action (current-action view))
+      (advance world 1)
+      (false (task farmer) "Nothing happens, before a tile is clicked")
+      (false (overlay (tile-at world 0 0)))
+      (click-target view nil)
+      (click-target view (tile-at world 2 0))
+      (is equal action (current-action view) "It isn't possible there")
+      (false (task farmer))
+      (click-target view (tile-at world 1 0))
+      (is equal '(:build (1 0) :sawmill) (task farmer))
+      (is equal '(:build (1 0) :sawmill) (task helper))
+      (false (task orc) "It can't build")
+      (false (current-action view) "It is done only once")
+      (is = 3 (length (selected-actors view))))))
 
 (define-test cancel-action
   :parent gui
@@ -236,45 +238,47 @@ She has already explored everything."
 
 (define-test target-problems
   :parent gui
-  (let* ((world (draw-world "w.~h"))
-         (player (anna world))
-         (view (make-view world))
-         (farmer (place-actor world player :farmer '(0 0))))
-    (setf (selected-actors view) (list farmer))
-    (flet ((problem (x &rest action)
-             (action-problem view action (tile-at world x 0)))
-           (text (x &rest action)
-             (action-text view action (tile-at world x 0))))
-      (is eq nil (problem 0 :build :sawmill))
-      (is string= "Not on this ground" (problem 1 :build :sawmill))
-      (is string= "Can't go there" (problem 2 :build :sawmill))
-      (is string= "Can't go there" (problem 2 :search))
-      (is eq nil (problem 3 :search))
-      (setf (gethash '(3 0) (the-world::searched player)) t)
-      (is string= "Already searched" (problem 3 :search))
-      (is string= "Nothing to harvest" (problem 0 :harvest))
-      (finished-building world player :farm 1 0)
-      (is eq nil (problem 1 :harvest))
-      (set-stock player :wood 10)
-      (is string= "Too expensive" (problem 0 :build :sawmill))
-      (is string= "Build sawmill" (text 0 :build :sawmill))
-      ;; an own unfinished one is already paid
-      (let ((building (place-building world player :sawmill (tile-at world 0 0))))
+  (without-needs
+    (let* ((world (draw-world "w.~h"))
+           (player (anna world))
+           (view (make-view world))
+           (farmer (place-actor world player :farmer '(0 0))))
+      (setf (selected-actors view) (list farmer))
+      (flet ((problem (x &rest action)
+               (action-problem view action (tile-at world x 0)))
+             (text (x &rest action)
+               (action-text view action (tile-at world x 0))))
         (is eq nil (problem 0 :build :sawmill))
-        (is string= "Continue sawmill" (text 0 :build :sawmill))
-        (setf (seconds-left building) 0)
-        (is string= "There is a building" (problem 0 :build :sawmill))
-        (is string= "Build sawmill" (text 0 :build :sawmill))))))
+        (is string= "Not on this ground" (problem 1 :build :sawmill))
+        (is string= "Can't go there" (problem 2 :build :sawmill))
+        (is string= "Can't go there" (problem 2 :search))
+        (is eq nil (problem 3 :search))
+        (setf (gethash '(3 0) (the-world::searched player)) t)
+        (is string= "Already searched" (problem 3 :search))
+        (is string= "Nothing to harvest" (problem 0 :harvest))
+        (finished-building world player :farm 1 0)
+        (is eq nil (problem 1 :harvest))
+        (set-stock player :wood 10)
+        (is string= "Too expensive" (problem 0 :build :sawmill))
+        (is string= "Build sawmill" (text 0 :build :sawmill))
+        ;; an own unfinished one is already paid
+        (let ((building (place-building world player :sawmill (tile-at world 0 0))))
+          (is eq nil (problem 0 :build :sawmill))
+          (is string= "Continue sawmill" (text 0 :build :sawmill))
+          (setf (seconds-left building) 0)
+          (is string= "There is a building" (problem 0 :build :sawmill))
+          (is string= "Build sawmill" (text 0 :build :sawmill)))))))
 
 (define-test training-needs-no-target
   :parent gui
-  (let* ((world (draw-world "."))
-         (view (make-view world))
-         (barracks (finished-building world (anna world) :barracks 0 0)))
-    (click-tile view (tile-at world 0 0) nil)
-    (click-action view '(:train :orc))
-    (is equal '(:orc) (queue barracks))
-    (false (current-action view))))
+  (without-needs
+    (let* ((world (draw-world "."))
+           (view (make-view world))
+           (barracks (finished-building world (anna world) :barracks 0 0)))
+      (click-tile view (tile-at world 0 0) nil)
+      (click-action view '(:train :orc))
+      (is equal '(:orc) (queue barracks))
+      (false (current-action view)))))
 
 ;;; Moving
 
@@ -380,38 +384,39 @@ She has already explored everything."
 
 (define-test tile-symbols
   :parent gui
-  (without-fog
-    (let* ((world (draw-world ".w"))
-           (anna (anna world))
-           (bert (bert world))
-           (view (make-view world))
-           (farm (tile-at world 0 0))
-           (farmers (loop repeat 2 collect (place-actor world anna :farmer '(0 0)))))
-      (true (assoc :train +task-symbols+))
-      (finished-building world anna :farm 0 0)
-      (is equal '() (tile-symbols view farm) "Nobody is doing anything")
-      (order world anna :train '(0 0) :farmer)
-      (is equal (list (list :train anna 1)) (tile-symbols view farm))
-      (order world anna :harvest (mapcar #'id farmers) '(0 0))
-      (advance world 1)
-      (is equal (list (list :train anna 1) (list :harvest anna 2))
-          (tile-symbols view farm) "Two harvesting farmers share one")
-      (advance world 20)
-      (is equal (list (list :harvest anna 2)) (tile-symbols view farm)
-          "The training is finished")
-      ;; the others as well
-      (finished-building world bert :barracks 1 0)
-      (order world bert :train '(1 0) :orc)
-      (is equal (list (list :train bert 1)) (tile-symbols view (tile-at world 1 0)))
-      ;; different tasks
-      (order world anna :search (list (id (first farmers))) '(0 0))
-      (advance world 1)
-      (is equal (list (list :search anna 1) (list :harvest anna 1))
-          (tile-symbols view farm))
-      (order world anna :move (list (id (first farmers))) '(0 0))
-      (advance world 1)
-      (is equal (list (list :harvest anna 1)) (tile-symbols view farm)
-          "Only the ones, that are working, count"))))
+  (without-needs
+    (without-fog
+      (let* ((world (draw-world ".w"))
+             (anna (anna world))
+             (bert (bert world))
+             (view (make-view world))
+             (farm (tile-at world 0 0))
+             (farmers (loop repeat 2 collect (place-actor world anna :farmer '(0 0)))))
+        (true (assoc :train +task-symbols+))
+        (finished-building world anna :farm 0 0)
+        (is equal '() (tile-symbols view farm) "Nobody is doing anything")
+        (order world anna :train '(0 0) :farmer)
+        (is equal (list (list :train anna 1)) (tile-symbols view farm))
+        (order world anna :harvest (mapcar #'id farmers) '(0 0))
+        (advance world 1)
+        (is equal (list (list :train anna 1) (list :harvest anna 2))
+            (tile-symbols view farm) "Two harvesting farmers share one")
+        (advance world 20)
+        (is equal (list (list :harvest anna 2)) (tile-symbols view farm)
+            "The training is finished")
+        ;; the others as well
+        (finished-building world bert :barracks 1 0)
+        (order world bert :train '(1 0) :orc)
+        (is equal (list (list :train bert 1)) (tile-symbols view (tile-at world 1 0)))
+        ;; different tasks
+        (order world anna :search (list (id (first farmers))) '(0 0))
+        (advance world 1)
+        (is equal (list (list :search anna 1) (list :harvest anna 1))
+            (tile-symbols view farm))
+        (order world anna :move (list (id (first farmers))) '(0 0))
+        (advance world 1)
+        (is equal (list (list :harvest anna 1)) (tile-symbols view farm)
+            "Only the ones, that are working, count")))))
 
 (define-test harvest-texts
   :parent gui
@@ -699,22 +704,30 @@ She has already explored everything."
          (view (make-view world)))
     (setf (selected-actors view)
           (list (place-actor world player :farmer '(0 0))))
-    (true (member '(:build :harbour) (build-actions view) :test #'equal))
-    (false (member '(:build :wizards-tower) (build-actions view) :test #'equal))
+    (is equal (loop for (kind . properties) in +overlays+
+                    when (getf properties :cost)
+                      collect (list :build kind))
+        (build-actions view) "All of them, also the ones, that aren't possible yet")
     (is string= "Only at the coast or a river"
         (action-problem view '(:build :harbour) (tile-at world 0 1)))
-    (is string= "Needs sawmill, farm, barracks, gold"
-        (action-problem view '(:build :wizards-tower) (tile-at world 0 1)))
-    (dolist (kind '(:sawmill :farm :barracks))
-      (finished-building world player kind 0 1))
-    (push :gold (harvested player))
-    (true (member '(:build :wizards-tower) (build-actions view) :test #'equal))
+    (is string= "Needs farm, mine, sawmill"
+        (action-problem view '(:build :barracks) (tile-at world 0 1)))
+    (is string= "Needs barracks" (needs-text view :wizards-tower))
+    (is eq nil (needs-text view :farm))
     ;; they are in a menu of their own
     (true (member '(:build-menu) (actions view) :test #'equal))
     (false (find :build (actions view) :key #'first))
     (click-action view '(:build-menu))
     (true (build-menu-open-p view))
     (false (current-action view))
+    ;; one, that isn't possible yet, only tells, what is missing
+    (false (message-texts view))
+    (click-action view '(:build :wizards-tower))
+    (true (search "Needs barracks" (first (message-texts view))))
+    (false (current-action view))
+    (true (build-menu-open-p view) "Something else can be chosen")
+    (let ((+message-seconds+ -1))
+      (false (message-texts view) "It disappears after a while"))
     (click-action view '(:build :harbour))
     (is equal '(:build :harbour) (current-action view))
     (false (build-menu-open-p view) "It folds, to see the map")
@@ -723,6 +736,27 @@ She has already explored everything."
     (setf (selected-actors view) nil)
     (forget-dead view)
     (false (build-menu-open-p view) "There is nobody to build")))
+
+(define-test more-farms-needed
+  :parent gui
+  (let* ((+actors-per-farm+ 1)
+         (world (draw-world ".." ".."))
+         (player (anna world))
+         (view (make-view world))
+         (barracks (finished-building world player :barracks 0 0)))
+    (finished-building world player :farm 1 0)
+    (set-stock player :grain 1000 :gold 1000)
+    (setf (selected-building view) barracks)
+    (click-action view '(:train :orc))
+    (is equal '(:orc) (queue barracks))
+    (false (message-texts view))
+    (click-action view '(:train :orc))
+    (is = 1 (length (queue barracks)))
+    (true (search "more farms" (first (message-texts view))))
+    (finished-building world player :farm 0 1)
+    (set-stock player :grain 1000)
+    (click-action view '(:train :amazon))
+    (true (search "Too expensive" (first (last (message-texts view)))))))
 
 (define-test minimap
   :parent gui
@@ -1094,3 +1128,77 @@ She has already explored everything."
         (is = 7 (shown-column))
         (the-world::remove-dead world oldest)
         (is = 8 (first (coords (home-building view))))))))
+
+(define-test messages
+  :parent gui
+  (let ((view (make-view (draw-world ".")))
+        (+message-rows+ 3))
+    (show-message view "Orc lost" :count-p t)
+    (is equal '("Orc lost") (message-texts view))
+    (show-message view "Too expensive")
+    (show-message view "Orc lost" :count-p t)
+    (show-message view "Too expensive")
+    (is equal '("Orc lost (2)" "Too expensive") (message-texts view))
+    (show-message view "a")
+    (show-message view "b")
+    (is equal '("Too expensive" "a" "b") (message-texts view) "Only the latest")))
+
+(define-test news-as-messages
+  :parent gui
+  (let* ((world (draw-world "..........~....."))
+         (anna (anna world))
+         (orc (place-actor world anna :orc '(0 0)))
+         (view (make-view world)))
+    (place-actor world (bert world) :farmer '(12 0))
+    (advance world 1)
+    (show-news view)
+    (is equal '() (message-texts view))
+    (order world anna :move (list (id orc)) '(9 0))
+    (advance world 30)
+    (show-news view)
+    (is equal '("Player \"Bert\" found (enemy)") (message-texts view))
+    (the-world::remove-dead world orc)
+    (show-news view)
+    (show-news view)
+    (is equal '("Player \"Bert\" found (enemy)" "Orc lost") (message-texts view)
+        "Everything is shown once")))
+
+(define-test stop-button
+  :parent gui
+  (without-needs
+    (let* ((world (draw-world ".."))
+           (player (anna world))
+           (view (make-view world))
+           (barracks (finished-building world player :barracks 0 0)))
+      (set-stock player :grain 1000)
+      (setf (selected-building view) barracks)
+      (false (member '(:stop-training) (actions view) :test #'equal))
+      (click-action view '(:train :orc))
+      (true (member '(:stop-training) (actions view) :test #'equal))
+      (click-action view '(:stop-training))
+      (is equal '() (queue barracks))
+      (false (member '(:stop-training) (actions view) :test #'equal)))))
+
+(define-test way-points-by-clicking
+  :parent gui
+  (let* ((world (draw-world "......" "......"))
+         (orc (place-actor world (anna world) :orc '(0 0)))
+         (view (make-view world)))
+    (setf (selected-actors view) (list orc))
+    (send-on view (tile-at world 3 0))
+    (send-on view (tile-at world 3 1))
+    (send-on view (tile-at world 0 1))
+    (is equal '(0 1) (first (last (way orc))))
+    (is equal '((0 1)) (path-targets view))
+    (true (member '(3 0) (way orc) :test #'equal))
+    (send-to-tile view (tile-at world 1 0))
+    (false (member '(3 0) (way orc) :test #'equal) "Without shift, it begins anew")))
+
+(define-test tile-frames
+  :parent gui
+  (let ((+features+ (list* :tile-frames t +features+)))
+    (is = (getf +tile-frame+ :opacity) (tile-frame-opacity 1))
+    (true (< 0 (tile-frame-opacity (* 1.5 +tile-frame-zoom+)) (tile-frame-opacity 1)))
+    (is = 0 (tile-frame-opacity (/ +tile-frame-zoom+ 2)) "Small tiles have none"))
+  (let ((+features+ (list* :tile-frames nil +features+)))
+    (is = 0 (tile-frame-opacity 1) "It can be switched off")))

@@ -32,6 +32,13 @@ without one, a player is on its own.")
 the coords.")
    (hungry-p :initform nil :accessor hungry-p
              :documentation "True, if there is not enough grain for the actors.")
+   (met :initform nil :accessor met
+        :documentation "List of the ids of the other players, that were found until now.")
+   (news :initform nil :accessor news
+         :documentation "What has happened to the player, the latest first: lists of a number,
+:FOUND and the id of a player or :LOST and the kind of an actor, see ADD-NEWS.")
+   (news-number :initform 0 :accessor news-number
+                :documentation "The number of the latest NEWS.")
    (searched :initform (make-hash-table :test 'equal) :accessor searched
              :documentation "Coords -> true, if the tile has been searched.")))
 
@@ -56,6 +63,19 @@ Each is a name or a plist with :NAME, :COLOR and :FACTION, see game.lisp."
                                             (nth (mod (1- id)
                                                       (length +player-colors+))
                                                  +player-colors+))))))
+
+(defparameter +news-size+ 20
+  "How many of the latest NEWS of a player are kept.")
+
+(defun add-news (player name argument)
+  "Add NAME with its ARGUMENT, plain data, to the news of PLAYER."
+  (push (list (incf (news-number player)) name argument) (news player))
+  (when (nthcdr +news-size+ (news player))
+    (setf (news player) (subseq (news player) 0 +news-size+))))
+
+(defun news-since (player number)
+  "Return the news of PLAYER after the one with NUMBER, the oldest first."
+  (reverse (remove-if (lambda (entry) (<= (first entry) number)) (news player))))
 
 (defun allied-p (player other)
   "Return true, if both players are the same or in the same faction."

@@ -83,7 +83,7 @@
            (picture (if (uiop:getenvp "TRIES") (format nil "~A-~A" name next) name))))
 
 (with-seed (7)
-  (setf +features+ '(:fog-of-war t))
+  (setf +features+ '(:fog-of-war t :tile-frames t))
   (sb-int:with-float-traps-masked (:invalid :divide-by-zero :overflow :inexact)
     (the-world::with-game-window (1024 1024)
       (the-world::load-sheets)

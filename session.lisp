@@ -129,6 +129,8 @@ messages don't arrive regularly.")
 
 (defparameter +shared-orders+
   '((:move :ids :coords)
+    (:move-on :ids :coords)
+    (:stop-training :coords)
     (:attack :ids :target &optional :name)
     (:search :ids :coords &optional :coords)
     (:build :ids :name :coords)

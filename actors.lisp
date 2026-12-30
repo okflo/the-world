@@ -33,7 +33,8 @@
     (:goose      :weight 1 :seconds-per-tile 0.8 :sight 8 :terrain :any)
     (:colibri    :weight 1 :seconds-per-tile 0.6 :sight 7 :terrain :any)
     (:dragon     :weight 500 :seconds-per-tile 0.5 :sight 8 :terrain :any :life 400
-                 :attacks (:fire-breath :claws))
+                 :attacks (:fire-breath :claws)
+                 :cost (:grain 200 :gold 300) :training-seconds 120 :eats 8)
     (:amazon     :weight 7 :seconds-per-tile 1.5 :terrain (:land) :life 70
                  :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)

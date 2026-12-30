@@ -35,7 +35,9 @@ it still exists."
                                          when same
                                            collect (cons number same)))
                      (view-state view))))
-    (setf (game-menu-open-p new) (game-menu-open-p view)
+    (setf (messages new) (messages view)
+          (shown-news new) (shown-news view)
+          (game-menu-open-p new) (game-menu-open-p view)
           (dialog new) (dialog view)
           (leaving-p new) (leaving-p view))
     new))

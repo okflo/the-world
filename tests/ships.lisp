@@ -83,7 +83,8 @@
     ;; they still have to eat
     (set-stock player :grain 100)
     (advance world 60)
-    (true (< 95 (resource player :grain) 97))
+    (let ((eaten (* 1.0 (reduce #'+ (list elf orc dragon) :key #'the-world::appetite))))
+      (true (near (- 100 eaten) (resource player :grain))))
     (order world player :move (list (id ship)) '(5 0))
     (advance world 4)
     (false (order world player :unload (list (id ship))) "Not on the open sea")

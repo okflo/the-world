@@ -34,6 +34,20 @@ Return true, if it has been performed."
         (send-actors world actors coords)
         t))))
 
+(defmethod perform-order (world player (name (eql :move-on)) &rest arguments)
+  "(:move-on ids coords) Send the own actors with IDS to COORDS, after they have finished the way
+they are on. Who isn't just walking goes there at once."
+  (destructuring-bind (ids coords) arguments
+    (let ((actors (own-actors world player ids)))
+      (when (and actors (get-tile (playfield world) coords))
+        (let ((walking (remove-if-not #'just-walking-p actors))
+              (others (remove-if #'just-walking-p actors)))
+          (mapc #'stop-task others)
+          (move-together actors)
+          (send-actors world others coords)
+          (lengthen-ways world walking coords))
+        t))))
+
 (defun order-task (world player ids name coords &rest arguments)
   "Give the task NAME to the actors of PLAYER with IDS, that are able to do it."
   (let ((actors (remove-if-not (lambda (actor) (able-p actor name))
@@ -129,8 +143,17 @@ of their attacks. For a healing spell, TARGET is an own actor."
   (destructuring-bind (coords kind) arguments
     (let* ((tile (get-tile (playfield world) coords))
            (building (and tile (overlay tile))))
-      (unless (train-problem player building kind)
+      (unless (train-problem world player building kind)
         (train-actor building kind)
+        t))))
+
+(defmethod perform-order (world player (name (eql :stop-training)) &rest arguments)
+  "(:stop-training coords) Let nobody be trained any more in the own building at COORDS."
+  (destructuring-bind (coords) arguments
+    (let* ((tile (get-tile (playfield world) coords))
+           (building (and tile (overlay tile))))
+      (when (and building (eq (owner building) player) (queue building))
+        (stop-training building)
         t))))
 
 (defmethod perform-order (world player (name (eql :produce)) &rest arguments)

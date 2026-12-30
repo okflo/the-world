@@ -110,7 +110,7 @@ They have to be in the part with NUMBER of NUMBERS, an array of lands or seas."
     (when (and harbour
                (null (own-ships actors))
                (null (queue harbour))
-               (not (train-problem (player computer) harbour :ship))
+               (not (train-problem world (player computer) harbour :ship))
                (sea-needed-p world computer actors))
       (list :train (coords harbour) :ship))))
 
@@ -165,7 +165,12 @@ A land with known enemies is the best, otherwise the closest unknown one."
   "Return the warriors, who have nothing left to do on their land, or nil.
 At home, the guards stay, among them the scouts."
   (let* ((home (home-land world computer))
-         (idle (remove-if-not #'idle-p (warriors actors)))
+         (idle (remove-if-not (lambda (warrior)
+                                (and (idle-p warrior)
+                                     ;; dragons are too heavy
+                                     (<= (weight warrior)
+                                         (kind-property +actors+ :ship :capacity))))
+                              (warriors actors)))
          (abroad (find-if (lambda (warrior)
                             (let ((land (land-at world (coords warrior))))
                               (and land

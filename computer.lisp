@@ -9,11 +9,17 @@
   "A computer player thinks about its next orders every that many seconds.")
 
 (defparameter +computer-plan+
-  '((:sawmill :wood) (:farm :grain) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain) (:wizards-tower) (:defence-tower))
+  '((:farm :grain) (:sawmill :wood) (:mine :stone) (:barracks) (:mine :gold)
+    (:farm :grain) (:wizards-tower) (:defence-tower) (:eyrie))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
-nothing left of the resource, the building has to be replaced by a new one.")
+nothing left of the resource, the building has to be replaced by a new one. If there are more
+actors, more farms are built, see WANTED-BUILDINGS.")
+
+(defparameter +computer-farms+ 8
+  "How many farms a computer player wants to have at most, see +ACTORS-PER-FARM+.")
+(defparameter +computer-dragons+ 2
+  "For how many dragons a computer player saves gold, as soon as it has an eyrie.")
 
 (defparameter +computer-stock+ '(:wood 200 :stone 150 :grain 100 :gold 60)
   "The amounts of resources, a computer player wants to have in stock.")
@@ -144,28 +150,47 @@ VALUE is a function of a tile, returning a positive number or nil."
               0)
           1)))
 
+(defun wanted-buildings (world player)
+  "Return +COMPUTER-PLAN+, but first of all, there have to be enough farms for the actors of
+PLAYER and one more."
+  (let ((farms (if +actors-per-farm+
+                   (min +computer-farms+
+                        (ceiling (1+ (actors-number world player)) +actors-per-farm+))
+                   0)))
+    (append (make-list farms :initial-element '(:farm :grain))
+            (remove '(:farm :grain) +computer-plan+ :test #'equal :count farms))))
+
 (defun planned-buildings (world player)
-  "Return +COMPUTER-PLAN+ with the building of PLAYER or nil added to each entry."
-  (let ((buildings (player-buildings world player)))
-    (flet ((other-uses (building)
-             (count-if (lambda (resource) (useful-p world building resource))
-                       (harvestable-kinds building))))
-      (loop for (kind resource) in +computer-plan+
-            ;; keep the ones with several resources for the others
-            for building = (first
-                            (sort (copy-list
-                                   (remove-if-not
-                                    (lambda (building)
-                                      (and (eq (kind building) kind)
-                                           (useful-p world building resource)))
-                                    buildings))
-                                  #'< :key #'other-uses))
-            collect (list kind resource building)
-            do
-               (setf buildings (remove building buildings))))))
+  "Return the WANTED-BUILDINGS with the building of PLAYER or nil added to each entry.
+Hidden resources get their buildings first: there is stone at many places, so a mine with gold
+is for the gold."
+  (let ((buildings (player-buildings world player))
+        (plan (loop for (kind resource) in (wanted-buildings world player)
+                    collect (list kind resource nil))))
+    (labels ((other-uses (building)
+               (count-if (lambda (resource) (useful-p world building resource))
+                         (harvestable-kinds building)))
+             (hidden-p (entry)
+               (member (second entry) +hidden-resources+))
+             (assign (entry)
+               (destructuring-bind (kind resource building) entry
+                 (declare (ignore building))
+                 ;; keep the ones with several resources for the others
+                 (let ((found (first
+                               (sort (remove-if-not
+                                      (lambda (building)
+                                        (and (eq (kind building) kind)
+                                             (useful-p world building resource)))
+                                      (copy-list buildings))
+                                     #'< :key #'other-uses))))
+                   (setf (third entry) found
+                         buildings (remove found buildings))))))
+      (mapc #'assign (remove-if-not #'hidden-p plan))
+      (mapc #'assign (remove-if #'hidden-p plan))
+      plan)))
 
 (defun missing-buildings (world player)
-  "Return the part of +COMPUTER-PLAN+, that PLAYER doesn't have."
+  "Return the part of WANTED-BUILDINGS, that PLAYER doesn't have."
   (loop for (kind resource building) in (planned-buildings world player)
         unless building
           collect (list kind resource)))
@@ -358,9 +383,14 @@ That's only needed, if the next building can't be built without."
 
 ;;; Harvesting
 
-(defun wanted-stock (resource actors)
-  "Return, how much of RESOURCE a computer player with ACTORS wants to have."
-  (+ (getf +computer-stock+ resource 0)
+(defun wanted-stock (resource actors &optional savings)
+  "Return, how much of RESOURCE a computer player with ACTORS wants to have. It is at least
+enough for SAVINGS, a plist of what it saves for."
+  (+ (max (getf +computer-stock+ resource 0)
+          (let ((saved (getf savings resource 0)))
+            (if (plusp saved)
+                (+ saved (getf +computer-savings+ resource 0))
+                0)))
      (if (eq resource :grain)
          (* 2 +computer-reserve+ (reduce #'+ actors :key #'appetite))
          0)))
@@ -395,9 +425,15 @@ There has to be space for one more of FARMERS, otherwise return nil."
 What is missing most and is harvested by the fewest farmers comes first. If all
 farmers are busy, one changes from something, there is plenty of."
   (let* ((player (player computer))
-         (by-hand (missing-by-hand world player)))
+         (by-hand (missing-by-hand world player))
+         ;; expensive things need more than the usual stock
+         (savings (append (saved-for-dragons world player actors)
+                          (saved-for-building world computer)))
+         (stock (loop for resource in +resources+
+                      collect resource
+                      collect (wanted-stock resource actors savings))))
     (labels ((ratio (resource)
-               (/ (resource player resource) (wanted-stock resource actors)))
+               (/ (resource player resource) (getf stock resource)))
              (urgency (resource)
                (/ (- 1 (min 0.99 (ratio resource)))
                   (1+ (count-if (lambda (farmer)
@@ -422,11 +458,35 @@ farmers are busy, one changes from something, there is plenty of."
 
 ;;; Training
 
-(defun saved-for-building (world player)
-  "Return the cost of the next building, PLAYER needs and may build, as plist."
-  (loop for (kind) in (missing-buildings world player)
-        unless (missing-needs world player kind)
+(defun saved-for-building (world computer)
+  "Return the cost of the next building, COMPUTER needs and may build, as plist. An eyrie only
+counts, if there is a place for it."
+  (loop with player = (player computer)
+        for (kind resource) in (missing-buildings world player)
+        unless (or (missing-needs world player kind)
+                   (and (eq kind :eyrie) (not (find-site computer kind resource))))
           return (kind-property +overlays+ kind :cost)))
+
+(defun saved-for-dragons (world player actors)
+  "Return the gold, PLAYER with ACTORS saves for the next dragon, as plist."
+  (when (and (< (count :dragon actors :key #'kind) +computer-dragons+)
+             (find-if (lambda (building)
+                        (and (eq (kind building) :eyrie)
+                             (finished-p building)
+                             (null (queue building))))
+                      (player-buildings world player)))
+    (list :gold (getf (kind-property +actors+ :dragon :cost) :gold 0))))
+
+(defun leaves-place-p (world player kind actors)
+  "Return true, if training KIND leaves enough places for the dragons, PLAYER with ACTORS still
+wants to have. That only matters, if it has all of its farms, see +COMPUTER-FARMS+."
+  (let ((fed (actors-fed world player)))
+    (or (member kind '(:farmer :dragon))
+        (null fed)
+        (< fed (* +computer-farms+ +actors-per-farm+))
+        (< (+ (actors-number world player)
+              (max 0 (- +computer-dragons+ (count :dragon actors :key #'kind))))
+           fed))))
 
 (defun leaves-savings-p (player kind savings)
   "Return true, if training KIND doesn't use anything, that is needed for SAVINGS."
@@ -440,7 +500,8 @@ farmers are busy, one changes from something, there is plenty of."
 It is only one, as each of them has to be paid."
   (let* ((player (player computer))
          (buildings (player-buildings world player))
-         (savings (saved-for-building world player))
+         (savings (saved-for-building world computer))
+         (dragon-savings (saved-for-dragons world player actors))
          (waiting (loop for building in buildings
                         append (queue building)))
          (more-farmers-p (< (+ (length farmers) (count :farmer waiting))
@@ -467,8 +528,11 @@ It is only one, as each of them has to be paid."
                              (and (wanted-p kind)
                                   ;; see THINK-OF-SHIP
                                   (null (kind-property +actors+ kind :capacity))
+                                  (leaves-place-p world player kind actors)
                                   (leaves-savings-p player kind savings)
-                                  (not (train-problem player building kind))))
+                                  (or (eq kind :dragon)
+                                      (leaves-savings-p player kind dragon-savings))
+                                  (not (train-problem world player building kind))))
                            (trainable-kinds building)))
             when kinds
               ;; a mixture of all kinds

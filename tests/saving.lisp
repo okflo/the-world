@@ -231,3 +231,36 @@ on the table of all actors: there, new ones take the places of those, who have g
     (true (every (lambda (line) (<= (length line) 101))
                  (uiop:split-string (text (loop for i below 500 collect i))
                                     :separator '(#\Newline))))))
+
+(define-test saved-eyrie
+  :parent saving
+  (let* ((world (draw-world "m..." "...."))
+         (player (anna world)))
+    (finished-building world player :eyrie 0 0)
+    (finished-building world player :farm 1 0)
+    (place-actor world player :dragon '(2 0))
+    (set-stock player :grain 500 :gold 300)
+    (true (order world player :train '(0 0) :dragon))
+    (advance world 30)
+    (let ((loaded (saved-and-loaded world player)))
+      (true (same-game-p world loaded))
+      (is equal '(:dragon) (queue (overlay (tile-at loaded 0 0))))
+      ;; what follows from the buildings, is still the same
+      (is = 5 (actors-fed loaded (anna loaded)))
+      (is = 2 (actors-number loaded (anna loaded)))
+      (is equal '() (missing-needs loaded (anna loaded) :mine))
+      (advance loaded 100)
+      (is equal '(:dragon) (kinds-at loaded 0 0)))))
+
+(define-test saved-news
+  :parent saving
+  (let* ((world (draw-world "...."))
+         (player (anna world)))
+    (place-actor world player :farmer '(0 0))
+    (place-actor world (bert world) :farmer '(2 0))
+    (advance world 1)
+    (let* ((loaded (saved-and-loaded world player))
+           (anna (anna loaded)))
+      (is equal (list (id (bert loaded))) (the-world::met anna))
+      (advance loaded 1)
+      (is = 1 (length (news anna)) "They have already met"))))

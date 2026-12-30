@@ -105,9 +105,12 @@ where they were. Then they go back.")
   "Remove the actor or building OBJECT from WORLD."
   (etypecase object
     (actor
+     (when (owner object)
+       (add-news (owner object) :lost (kind object)))
      ;; everybody on board is lost, too
      (dolist (passenger (passengers object))
-       (setf (life passenger) 0))
+       (setf (life passenger) 0)
+       (add-news (owner passenger) :lost (kind passenger)))
      (setf (passengers object) nil
            (way object) nil
            (task object) nil

@@ -99,16 +99,17 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 
 ** Mouse
 
-| Input                                | Effect                                                      |
-|--------------------------------------+-------------------------------------------------------------|
-| left click                           | select the actor or building, a list appears for several    |
-| left click, nothing there            | deselect everything                                         |
-| left drag                            | rubber band: select all own actors in it                    |
-| Shift and left                       | add to the selection, or remove from it                     |
-| right click                          | send the selected actors: move, attack, work or go on board |
-| right click, while choosing a target | cancel it                                                   |
-| middle drag, or Space                | move the map                                                |
-| wheel                                | zoom, or scroll the list, if the pointer is above it        |
+| Input                                | Effect                                                       |
+|--------------------------------------+--------------------------------------------------------------|
+| left click                           | select the actor or building, a list appears for several     |
+| left click, nothing there            | deselect everything                                          |
+| left drag                            | rubber band: select all own actors in it                     |
+| Shift and left                       | add to the selection, or remove from it                      |
+| right click                          | send the selected actors: move, attack, work or go on board  |
+| Shift and right click                | let them go there after the places, they are already sent to |
+| right click, while choosing a target | cancel it                                                    |
+| middle drag, or Space                | move the map                                                 |
+| wheel                                | zoom, or scroll the list, if the pointer is above it         |
 
 ** Keys
 
@@ -117,7 +118,7 @@ The keys for actions of the selected actors use the tile under the pointer.
 | Key             | Effect                                                                       |
 |-----------------+------------------------------------------------------------------------------|
 | Escape          | pause the game and let it go on; in dialogs: go back                         |
-| M               | send the selected actors, like the right mouse button                        |
+| M               | send the selected actors, like the right mouse button, also with Shift       |
 | A               | attack                                                                       |
 | G               | search for gold                                                              |
 | V               | harvest                                                                      |
@@ -353,23 +354,25 @@ but never objects, so it can be sent via network or be written to a file.
 checks are done there: nobody can move the actors of others or spend, what they don't
 own. An order is a method of =perform-order=.
 
-| Order                                      | Effect                                               |
-|--------------------------------------------+------------------------------------------------------|
-| =(:move ids coords)=                       | send actors, together at the pace of the slowest     |
-| =(:attack ids target &optional attack)=    | attack an actor (id) or a building (coords), or heal |
-| =(:search ids coords &optional corner)=    | search for gold on a tile or in an area              |
-| =(:build ids kind coords)=                 | build, or continue an unfinished building            |
-| =(:harvest ids coords &optional resource)= | harvest in a building                                |
-| =(:gather ids resource coords)=            | gather wood or stone by hand                         |
-| =(:repair ids coords)=                     | repair a building                                    |
-| =(:clear ids coords)=                      | clear up garbage                                     |
-| =(:train coords kind)=                     | train an actor in a building                         |
-| =(:produce coords resource)=               | choose, what everybody harvests in a building        |
-| =(:anchor ids coords)=                     | let ships anchor                                     |
-| =(:board ids ship-id)=                     | go on board                                          |
-| =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind   |
-| =(:place-actor kind coords)=               | only with =:testing=: create an actor                |
-| =(:change-tile kind coords)=               | only with =:testing=: change a tile                  |
+| Order                                      | Effect                                                 |
+|--------------------------------------------+--------------------------------------------------------|
+| =(:move ids coords)=                       | send actors, together at the pace of the slowest       |
+| =(:move-on ids coords)=                    | the same, but after they have finished their way       |
+| =(:attack ids target &optional attack)=    | attack an actor (id) or a building (coords), or heal   |
+| =(:search ids coords &optional corner)=    | search for gold on a tile or in an area                |
+| =(:build ids kind coords)=                 | build, or continue an unfinished building              |
+| =(:harvest ids coords &optional resource)= | harvest in a building                                  |
+| =(:gather ids resource coords)=            | gather wood or stone by hand                           |
+| =(:repair ids coords)=                     | repair a building                                      |
+| =(:clear ids coords)=                      | clear up garbage                                       |
+| =(:train coords kind)=                     | train an actor in a building                           |
+| =(:stop-training coords)=                  | stop all training in a building, what was paid is lost |
+| =(:produce coords resource)=               | choose, what everybody harvests in a building          |
+| =(:anchor ids coords)=                     | let ships anchor                                       |
+| =(:board ids ship-id)=                     | go on board                                            |
+| =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind     |
+| =(:place-actor kind coords)=               | only with =:testing=: create an actor                  |
+| =(:change-tile kind coords)=               | only with =:testing=: change a tile                    |
 
 ** Actors and movement
 
@@ -381,6 +384,10 @@ something to do, a =way=, a =task= or a =target=. Without all of them, it is idl
 :COST of the tiles. If the target can't be reached, the way ends as close to it as
 possible. A step goes to one of the 8 neighbours, but not between two obstacles.
 Actors sent together share the pace of the slowest one (=move-together=).
+
+With =:move-on= (Shift and right click), the new way is added to the end of the current one
+(=lengthen-ways=). So there are no stops to remember, the =way= is all there is. Who is working or
+fighting leaves that and goes at once.
 
 Where an actor may go depends on its =:terrain=. Buildings can admit actors, that couldn't
 enter the tile otherwise: ships may enter a harbour. Starving actors need twice as long
@@ -416,9 +423,49 @@ before by =:needs=. An unfinished building has =seconds-left=, that several farm
 work off together.
 
 Buildings train actors, one after another. They are paid, when they are ordered, and at
-most =+queue-max+= are waiting. Mines and sawmills use up their tile. If nothing at
+most =+queue-max+= are waiting. "Stop training" ends all of it, but what was paid is lost
+(=stop-training=). Mines and sawmills use up their tile. If nothing at
 all is left, the building becomes /garbage/, that belongs to nobody. After clearing it up,
 the tile has new resources.
+
+*** The tree of buildings
+
+Not every building is possible from the beginning. The farm is the root of everything, but for the
+harbour, that needs only a coast:
+
+#+begin_example
+farm -+- mine ----+
+      |           +- barracks -+- wizards' tower --- eyrie
+      +- sawmill -+            +- defence tower
+
+harbour
+#+end_example
+
+| Building         | Needs before             | Trains                      | Where                                |
+|------------------+--------------------------+-----------------------------+--------------------------------------|
+| =:farm=          |                          | farmer                      | meadow                               |
+| =:mine=          | =(:farm)=                |                             | mountain, hills, desert, stony plain |
+| =:sawmill=       | =(:farm)=                |                             | light and dense wood                 |
+| =:barracks=      | =(:farm :mine :sawmill)= | swordsman, orc, elf, amazon | meadow, hills, desert, stony plain   |
+| =:wizards-tower= | =(:barracks)=            | wizard                      | meadow, hills, desert, stony plain   |
+| =:defence-tower= | =(:barracks)=            |                             | meadow, hills, desert, stony plain   |
+| =:eyrie=         | =(:wizards-tower)=       | dragon                      | only on mountains                    |
+| =:harbour=       |                          | paper ship, ship            | at the coast or a river              |
+
+The needed buildings have to be finished, own ones, and still there (=missing-needs=). If one is lost
+later, what was built with it stays. The menu to build shows all buildings. The ones, that aren't
+possible yet, are gray and show, what they need, instead of what they cost. Clicking on them
+shows it as a message, too.
+
+The eyrie is very expensive, and a dragon even more: it costs as much gold as six wizards'
+towers, needs two minutes to be trained, and eats like four warriors.
+
+*** Farms and the number of actors
+
+Each finished farm feeds =+actors-per-farm+= actors (=actors-fed=). Who has more or as many,
+can't train any further ones, and gets a message. All actors count (=actors-number=), also farmers,
+ships, the ones on board, and the ones still waiting for their training. If a farm is lost, nobody has
+to go. The box with the resources shows the number of actors and the limit.
 
 ** Food
 
@@ -484,6 +531,11 @@ The functions in =game.lisp= return a changed copy of the list, =start-game= mak
 of it. If the first participant has =:islands t=, everybody starts on another island, as long
 as there are enough.
 
+What happens to a player is in its =news=: another player was found for the first time (=:found=),
+or an actor is lost (=:lost=). They are plain data with increasing numbers, written by =add-news=, and
+a part of the world, so they are the same on all computers. The GUI shows the new ones as messages
+(=show-news=).
+
 ** Computer players
 
 They use the same orders as everybody else and only know, what their player knows. Every
@@ -491,11 +543,13 @@ They use the same orders as everybody else and only know, what their player know
 nothing is planned ahead: what to do next always follows from the state of the world. The
 parts of it are functions called =think-of-...=:
 
-1. /Farmers/: repair, build the next missing building of =+computer-plan+=, clear up,
-   search for gold, and harvest, what is needed most. If they can't pay for the next building,
+1. /Farmers/: repair, build the next missing one of =wanted-buildings=, clear up,
+   search for gold, and harvest, what is needed most. The wanted buildings are enough farms for
+   one more actor, and then the ones of =+computer-plan+=. If they can't pay for the next building,
    and no own building is for what is missing, they gather it by hand (=missing-by-hand=).
 2. /Training/: up to =+computer-farmers+= farmers, then warriors, as long as there is
-   enough grain.
+   enough grain. They save for the next building and for =+computer-dragons+= dragons, and
+   keep places for these.
 3. /Exploring/: the first warriors are scouts.
 4. /Attacking/: everybody defends the home. A whole army goes to the closest known enemy.
    The guards stay.
@@ -615,7 +669,7 @@ alone, nothing of it is stored.
 
 The short moves of idle actors (/glimpses/) are decoration, too. There are no further images for
 them: =glimpse-parts= cuts the image of the actor into pieces, f.e. the hat, moves them and adds
-some lines and circles.
+some lines and circles. The cows of a farm run and moo in the same way (=+building-glimpses+=).
 
 * License
 
@@ -742,9 +796,9 @@ If the default is long, there is a /list/ instead of its value; look at the sour
 
 In =features.lisp=:
 
-| Variable     | Default                      |   | Effect                                                                                                                                        |
-|--------------+------------------------------+---+-----------------------------------------------------------------------------------------------------------------------------------------------|
-| =+features+= | =(:testing t :fog-of-war t)= |   | features, that are on, see =feature-p=; =:testing= allows to place actors and change tiles for free, =:fog-of-war= hides, what isn't explored |
+| Variable     | Default                                     |   | Effect                                                                                                                                                                                             |
+|--------------+---------------------------------------------+---+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| =+features+= | =(:testing t :fog-of-war t :tile-frames t)= |   | features, that are on, see =feature-p=; =:testing= allows to place actors and change tiles for free, =:fog-of-war= hides, what isn't explored, =:tile-frames= draws a light frame around each tile |
 
 *** Start of a game and time
 
@@ -803,6 +857,7 @@ In =players.lisp=:
 
 | Variable          | Default |   | Effect                                                                              |
 |-------------------+---------+---+-------------------------------------------------------------------------------------|
+| =+news-size+=     | =20=    |   | how many of the latest news of a player are kept                                    |
 | =+player-colors+= | /list/  | W | colors of the players; one less than that is the highest number of computer players |
 
 *** Resources
@@ -858,13 +913,14 @@ In =exploring.lisp=:
 
 In =buildings.lisp=, =tasks.lisp= and =economy.lisp=:
 
-| Variable        | Default               |   | Effect                                                          |
-|-----------------+-----------------------+---+-----------------------------------------------------------------|
-| =+queue-max+=   | =5=                   |   | how many actors can wait for their training in a building       |
-| =+tasks+=       | /list/                |   | kinds of tasks, see [[*Properties of the kinds]]                    |
-| =+repair-rate+= | =10=                  |   | life, a building gets back per second by each actor             |
-| =+repair-cost+= | =0.5=                 |   | cost of a complete repair as a part of the cost of the building |
-| =+gathering+=   | =(:wood 10 :stone 5)= |   | what a farmer gathers by hand per minute, and which resources   |
+| Variable            | Default               |   | Effect                                                          |
+|---------------------+-----------------------+---+-----------------------------------------------------------------|
+| =+actors-per-farm+= | =5=                   |   | how many actors each farm feeds; =nil= is no limit              |
+| =+queue-max+=       | =5=                   |   | how many actors can wait for their training in a building       |
+| =+tasks+=           | /list/                |   | kinds of tasks, see [[*Properties of the kinds]]                    |
+| =+repair-rate+=     | =10=                  |   | life, a building gets back per second by each actor             |
+| =+repair-cost+=     | =0.5=                 |   | cost of a complete repair as a part of the cost of the building |
+| =+gathering+=       | =(:wood 10 :stone 5)= |   | what a farmer gathers by hand per minute, and which resources   |
 
 *** Fighting
 
@@ -891,6 +947,8 @@ In =computer.lisp=:
 | =+computer-plan+=         | /list/                 |   | the buildings, they want to have, the most important one first              |
 | =+computer-stock+=        | /list/                 |   | resources, they want to have in stock                                       |
 | =+computer-savings+=      | =(:wood 50 :stone 20)= |   | what is left after building anything but a sawmill                          |
+| =+computer-farms+=        | =8=                    |   | how many farms they want at most, also if they have more actors             |
+| =+computer-dragons+=      | =2=                    |   | how many dragons they save for, as soon as they have an eyrie               |
 | =+computer-farmers+=      | =7=                    |   | how many farmers they want                                                  |
 | =+computer-searchers+=    | =2=                    |   | how many farmers search for gold at once                                    |
 | =+computer-workers+=      | =3=                    |   | how many farmers harvest in one building                                    |
@@ -930,28 +988,32 @@ In =sights.lisp=:
 
 In =glimpses.lisp=:
 
-| Variable          | Default    |   | Effect                                                          |
-|-------------------+------------+---+-----------------------------------------------------------------|
-| =+glimpses+=      | /list/     |   | which actors make which moves, and how long they take           |
-| =+glimpse-pause+= | =25=       |   | each idle actor makes one of its moves during that many seconds |
-| =+glimpse-zoom+=  | =0.2=      |   | if the map is smaller than this, nobody makes them              |
-| =+feet+=          | =(80 150)= | W | the point between the feet in the images of actors              |
+| Variable              | Default    |   | Effect                                                            |
+|-----------------------+------------+---+-------------------------------------------------------------------|
+| =+glimpses+=          | /list/     |   | which actors make which moves, and how long they take             |
+| =+building-glimpses+= | /list/     |   | the same for buildings, f.e. the cows of the farm                 |
+| =+cows+=              | /list/     | W | where the cows are in the image of the farm, and how far they run |
+| =+glimpse-pause+=     | =25=       |   | each idle actor makes one of its moves during that many seconds   |
+| =+glimpse-zoom+=      | =0.2=      |   | if the map is smaller than this, nobody makes them                |
+| =+feet+=              | =(80 150)= | W | the point between the feet in the images of actors                |
 
 *** Images, water and fog
 
-In =load-assets.lisp=:
+In =load-assets.lisp=, the frames in =gui.lisp=:
 
-| Variable           | Default                |   | Effect                                                                                 |
-|--------------------+------------------------+---+----------------------------------------------------------------------------------------|
-| =+ink+=            | =(203 55 60)=          | W | the red in the sheets, that is replaced by the color of the player                     |
-| =+ground-size+=    | =10000=                | W | white areas with that many pixels are the ground of a tile, needed for peeking animals |
-| =+rippling-kinds+= | =(:water :seamonster)= | W | the kinds of tiles, that ripple                                                        |
-| =+ripple-tiles+=   | =8=                    | W | after that many tiles the ripples are repeated                                         |
-| =+ripples+=        | /list/                 | W | the waves of the water                                                                 |
-| =+fog-wobble+=     | =0.8=                  | W | how irregular the edge of the fog is, in tiles                                         |
-| =+fog-drift+=      | =0.12=                 | W | how many tiles the clouds move per second                                              |
-| =+mist-color+=     | =(60 65 75)=           | W | color of the mist on tiles, that nobody sees now                                       |
-| =+mist-density+=   | =0.4=                  | W | how much the mist hides, from 0 to 1                                                   |
+| Variable            | Default                                           |   | Effect                                                                                 |
+|---------------------+---------------------------------------------------+---+----------------------------------------------------------------------------------------|
+| =+ink+=             | =(203 55 60)=                                     | W | the red in the sheets, that is replaced by the color of the player                     |
+| =+tile-frame+=      | =(:gap 4 :width 2 :color (90 80 60) :opacity 60)= |   | the light frames around the tiles                                                      |
+| =+tile-frame-zoom+= | =0.25=                                            |   | if the map is smaller than this, there are none                                        |
+| =+ground-size+=     | =10000=                                           | W | white areas with that many pixels are the ground of a tile, needed for peeking animals |
+| =+rippling-kinds+=  | =(:water :seamonster)=                            | W | the kinds of tiles, that ripple                                                        |
+| =+ripple-tiles+=    | =8=                                               | W | after that many tiles the ripples are repeated                                         |
+| =+ripples+=         | /list/                                            | W | the waves of the water                                                                 |
+| =+fog-wobble+=      | =0.8=                                             | W | how irregular the edge of the fog is, in tiles                                         |
+| =+fog-drift+=       | =0.12=                                            | W | how many tiles the clouds move per second                                              |
+| =+mist-color+=      | =(60 65 75)=                                      | W | color of the mist on tiles, that nobody sees now                                       |
+| =+mist-density+=    | =0.4=                                             | W | how much the mist hides, from 0 to 1                                                   |
 
 *** Menu
 
@@ -1018,10 +1080,12 @@ In =file-browser/file-browser.lisp=, package =file-browser=:
 
 In =gui.lisp=:
 
-| Variable        | Default       |   | Effect                                                               |
-|-----------------+---------------+---+----------------------------------------------------------------------|
-| =+drag-pixels+= | =8=           |   | how far the mouse has to be moved for a rubber band, less is a click |
-| =+band-color+=  | =(255 150 0)= |   | color of the rubber band and of the frame around a selected building |
+| Variable            | Default       |   | Effect                                                               |
+|---------------------+---------------+---+----------------------------------------------------------------------|
+| =+drag-pixels+=     | =8=           |   | how far the mouse has to be moved for a rubber band, less is a click |
+| =+message-rows+=    | =5=           |   | how many messages are shown at once                                  |
+| =+message-seconds+= | =5=           |   | how long a message is shown, f.e. why a click had no effect          |
+| =+band-color+=      | =(255 150 0)= |   | color of the rubber band and of the frame around a selected building |
 
 *** Moving actors
 
@@ -1248,7 +1312,8 @@ themselves. Ships have the task =:anchor=, so they are none and need an order.
 
 ** A new building
 
-1. Add an entry to the end of =+overlays+=, with a =:cost=.
+1. Add an entry to the end of =+overlays+=, with a =:cost=, and with =:needs=, if it isn't possible
+   from the beginning. Add it to the table in [[*The tree of buildings]].
 2. Add its image (256 x 256) to the end of =overlays_sheet.png=.
 3. If computer players should build it, add it to =+computer-plan+=.
 

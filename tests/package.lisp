@@ -56,6 +56,7 @@
                 #:explored-number
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
+                #:find-crew
                 #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
                 #:weight #:capacity #:carried-weight #:free-capacity #:boardable-p
                 #:passengers #:carrier #:anchored-p #:anchor-problem #:board
@@ -77,7 +78,8 @@
                 ;; orders
                 #:execute-order
                 ;; computer
-                #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
+                #:+actors-per-farm+ #:actors-fed #:actors-number #:+computer-farms+ #:+computer-dragons+
+                #:wanted-buildings #:wanted-stock #:leaves-place-p #:+computer-farmers+ #:+computer-plan+ #:+computer-searchers+
                 #:add-computer #:think #:land #:player-actors #:player-buildings
                 #:missing-buildings #:think-of-producing #:think-of-repairing #:saved-for-building #:leaves-savings-p #:warriors
                 #:+computer-guards+ #:+computer-army+ #:think-of-attacking
@@ -111,7 +113,9 @@
                 #:popup-tile #:tile-entries #:popup-entries #:+popup-rows+
                 #:click-tile #:click-popup #:select-area #:select-building #:entry-selected-p #:framed-p
                 #:popup-actors
-                #:click-action #:click-target #:current-action
+                #:click-action #:needs-text #:show-message #:message-texts #:show-news #:+message-rows+ #:+tile-frame+ #:+tile-frame-zoom+ #:tile-frame-opacity #:send-on #:send-to-tile
+                #:news #:news-since #:add-news #:+news-size+ #:+building-glimpses+
+                #:+message-seconds+ #:click-target #:current-action
                 #:action-problem #:action-text
                 #:jump #:jump-height #:+jump-seconds+ #:drawn-location
                 #:actor-center

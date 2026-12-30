@@ -143,3 +143,30 @@
     (setf (feature-p :testing) t)
     (show-next-player view)
     (is eq (bert world) (shown-player view))))
+
+(define-test first-encounter
+  :parent exploring
+  (let* ((world (draw-world "..................~."))
+         (anna (anna world))
+         (bert (bert world))
+         (scout (place-actor world anna :swordsman '(0 0))))
+    (place-actor world bert :farmer '(19 0))
+    (advance world 1)
+    (is equal '() (news anna))
+    (order world anna :move (list (id scout)) '(17 0))
+    (advance world 60)
+    (is equal (list (list 1 :found (id bert))) (news anna))
+    (is equal (list (id anna)) (mapcar #'third (news bert)) "Seen from the other side")
+    (order world anna :move (list (id scout)) '(0 0))
+    (advance world 60)
+    (order world anna :move (list (id scout)) '(17 0))
+    (advance world 60)
+    (is = 1 (length (news anna)) "Only the first time")))
+
+(define-test buildings-are-found
+  :parent exploring
+  (let ((world (draw-world "...")))
+    (place-actor world (anna world) :farmer '(0 0))
+    (finished-building world (bert world) :farm 2 0)
+    (advance world 1)
+    (is equal (list (id (bert world))) (mapcar #'third (news (anna world))))))

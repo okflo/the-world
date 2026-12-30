@@ -41,18 +41,21 @@
 ;; The order has to be the same as in the sheet of the overlays.
 (defparameter +overlays+
   '((:mine :cost (:wood 100) :seconds 20 :life 800
+           :needs (:farm)
            :ground (:mountain :hills :desert :stony-plain)
            :harvests (:stone 40 :gold 10))
     (:factory)
     (:barracks :cost (:wood 200 :stone 100) :seconds 30 :life 1500
+               :needs (:farm :mine :sawmill)
                :ground (:meadow :hills :desert :stony-plain)
                :trains (:elf :amazon :orc :swordsman))
     (:sawmill :cost (:wood 50 :stone 20) :seconds 15 :life 600
+              :needs (:farm)
               :ground (:light-wood :dense-wood)
               :harvests (:wood 60))
     (:wizards-tower :cost (:stone 150 :gold 50) :seconds 40 :life 1000
                     :ground (:meadow :hills :desert :stony-plain)
-                    :needs (:sawmill :farm :barracks :gold)
+                    :needs (:barracks)
                     :trains (:wizard))
     (:farm :cost (:wood 60) :seconds 15 :life 600
            :ground (:meadow)
@@ -71,7 +74,11 @@
                     :sight 7
                     :attacks (:catapult :ballista))
     ;; it is left over by exhausted buildings and belongs to nobody
-    (:garbage :seconds 180 :clearing-cost (:wood 150 :stone 100)))
+    (:garbage :seconds 180 :clearing-cost (:wood 150 :stone 100))
+    (:eyrie :cost (:wood 400 :stone 500 :gold 150) :seconds 60 :life 1800
+            :ground (:mountain)
+            :needs (:wizards-tower)
+            :trains (:dragon)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it, or to clear it up.
