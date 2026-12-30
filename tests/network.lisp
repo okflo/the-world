@@ -180,6 +180,15 @@ of those, that systems don't give to programs by themselves."
        (= (step-number (session-world host)) (step-number (session-world guest)))
        (= (world-checksum (session-world host)) (world-checksum (session-world guest)))))
 
+(defun open-neighbour (world actor)
+  "Return the coords of a tile beside ACTOR, that it can enter. The map is another one each
+time, so there may be water on one side."
+  (loop for step in '((1 0) (-1 0) (0 1) (0 -1))
+        for place = (mapcar #'+ (coords actor) step)
+        for tile = (get-tile (playfield world) place)
+        when (and tile (the-world::can-enter-p actor tile))
+          return place))
+
 (define-test play-with-guests
   :parent network
   (with-party (host address :computers 2)
@@ -204,16 +213,14 @@ of those, that systems don't give to programs by themselves."
       ;; an order of a guest arrives everywhere
       (let* ((player (the-world::player eva))
              (farmer (first (the-world::player-actors (session-world eva) player)))
-             (ship (id farmer)))
+             (start (coords farmer)))
         (submit-order (the-world::session eva) player
-                      (list :move (list ship) (list (1+ (first (coords farmer)))
-                                                    (second (coords farmer)))))
+                      (list :move (list (id farmer))
+                            (open-neighbour (session-world eva) farmer)))
         (until (host eva ben)
                (loop for party in (list host eva ben)
-                     always (or (way (find-actor (session-world party) ship))
-                                (not (equal (coords farmer)
-                                            (coords (find-actor (session-world party)
-                                                                ship))))))))
+                     for copy = (find-actor (session-world party) (id farmer))
+                     always (or (way copy) (not (equal start (coords copy)))))))
       ;; everybody may pause
       (submit-pause (the-world::session ben) (the-world::player ben) t)
       (until (host eva ben) (and (paused-by (the-world::session host))
