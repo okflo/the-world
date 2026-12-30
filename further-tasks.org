@@ -719,3 +719,9 @@ it never builds a harbour, so it stays on the land, where it has
 started. all players start on the same land, so ships are only useful
 to come from another side. idea: let it cross the sea, too, and maybe
 offer to start on different islands.
+** SUGGESTED older versions load games of newer ones
+0.2 loads a game of 0.3 without complaint, even with a dragon, but it
+has no picture and no rules for dragons and eyries. the version of the
+format (see +save-version+) is only increased by hand, and it is still
+2. idea: refuse a file with unknown kinds of actors or buildings, with
+a message, or increase the version with each release, that adds some.
