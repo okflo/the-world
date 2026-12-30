@@ -345,7 +345,8 @@ shift goes there directly and forgets the stops.
 ** Eye candy / UX stuff
 
 *** improve the action menue of actors
-**** TODO farmer
+**** DONE farmer
+CLOSED: [2026-12-30 Wed]
 #+attr_org: :width 600px
 [[file:../../notes/assets/2026-12-30_16-43-28_screenshot.png]]
 - we have to redo the menues of the actions of a farmer:
@@ -358,6 +359,9 @@ shift goes there directly and forgets the stops.
   - Repair bulding
   - clear up tile (perhaps you have a better english term)
   - and finally attack
+-> "Build >", "Work", "Gather >", "Search for gold", "Repair building", "Clear garbage", "Attack".
+"Work" and a click at a mine with gold and stone asks there, which one. Grain can be gathered by hand
+now, too: 10 per minute (=+gathering+= in economy.lisp).
 
 *** eyecandy for buildings
 **** DONE Farm

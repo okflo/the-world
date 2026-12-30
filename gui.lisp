@@ -116,8 +116,12 @@ or actors are selected, but not both.")
                     :documentation "The painted ground of the minimap or nil.")
    (minimap-time :initform 0 :accessor minimap-time
                  :documentation "Time, when it has to be painted again.")
-   (build-menu-open-p :initform nil :accessor build-menu-open-p
-                      :documentation "True, if the buildings to build are unfolded.")
+   (submenu :initform nil :accessor submenu
+            :documentation "The menu, that is unfolded beside the selected farmers: :BUILD-MENU,
+:GATHER-MENU or nil.")
+   (work-choice :initform nil :accessor work-choice
+                :documentation "The tile of a building, for which the selected farmers still have to
+be told, what to harvest there, or nil.")
    (fog-texture :initform nil :accessor fog-texture
                 :documentation "Texture with the fog, a pixel for each tile, or nil.")
    (fog :initform nil :accessor fog
@@ -729,7 +733,8 @@ Moving actors may reach into the window from the tiles around."
       (mouse-over-result-p view)
       (mouse-over-pause-p view)
       (mouse-over-actors-menu-p view)
-      (mouse-over-build-menu-p view)
+      (mouse-over-submenu-p view)
+      (mouse-over-work-choice-p view)
       (mouse-over-popup-p view)))
 
 (defun mouse-over-actors-menu-header-p ()
@@ -887,12 +892,6 @@ For :ATTACK they need to have any attack or the given one."
   (and (selected-building view)
        (finished-p (selected-building view))))
 
-(defun resources-to-choose ()
-  "Return all resources, that share a building with others."
-  (remove-duplicates
-   (loop for (kind) in +overlays+
-         append (choosable-products (make-instance 'building :kind kind)))))
-
 (defun actions (view)
   "Return the actions to show as buttons for the selected actors or building.
 An action is a list of its name and arguments."
@@ -905,28 +904,26 @@ An action is a list of its name and arguments."
           (when (finished-building-selected-p view)
             (loop for resource in (choosable-products (selected-building view))
                   collect (list :produce resource)))
-          (when (able-actors view :attack)
-            (list '(:attack)))
-          (loop for attack in (choosable-attacks view)
-                collect (list :attack attack))
+          ;; the work of farmers
+          (when (able-actors view :build)
+            (list '(:build-menu)))
+          (when (able-actors view :harvest)
+            (list '(:harvest)))
+          (when (able-actors view :gather)
+            (list '(:gather-menu)))
           (when (able-actors view :search)
             (list '(:search)))
-          (when (able-actors view :harvest)
-            (cons '(:harvest)
-                  (loop for resource in (resources-to-choose)
-                        collect (list :harvest resource))))
-          (when (able-actors view :gather)
-            (loop for resource in (gatherable-kinds)
-                  collect (list :gather resource)))
           (when (able-actors view :repair)
             (list '(:repair)))
           (when (able-actors view :clear)
             (list '(:clear)))
+          (when (able-actors view :attack)
+            (list '(:attack)))
+          (loop for attack in (choosable-attacks view)
+                collect (list :attack attack))
           (when (and (able-actors view :board) (anchored-ships view))
             (list '(:board)))
-          (ship-actions view)
-          (when (able-actors view :build)
-            (list '(:build-menu)))))
+          (ship-actions view)))
 
 (defun build-actions (view)
   "Return the actions to build something, that are listed in the build-menu. These are all
@@ -934,6 +931,15 @@ buildings, also the ones, that aren't possible yet, see MISSING-NEEDS."
   (when (able-actors view :build)
     (loop for kind in (buildable-kinds)
           collect (list :build kind))))
+
+(defun submenu-actions (view)
+  "Return the actions, that are listed in the unfolded submenu, nil, if there is none."
+  (ecase (submenu view)
+    ((nil) nil)
+    (:build-menu (build-actions view))
+    (:gather-menu (when (able-actors view :gather)
+                    (loop for resource in (gatherable-kinds)
+                          collect (list :gather resource))))))
 
 (defparameter +message-seconds+ 5
   "How long a message is shown, f.e. why a click had no effect.")
@@ -999,22 +1005,22 @@ mine\", or nil, if there is everything."
 (defun button-height (action)
   "Return the height of the button for ACTION."
   (ecase (first action)
-    ((:search :harvest :gather :attack :produce :repair :clear :build-menu :board :load :anchor
+    ((:search :harvest :gather :attack :produce :repair :clear :build-menu :gather-menu :work-on
+      :board :load :anchor
       :unload :leave :stop-training)
      30)
     ;; with an image and the cost
     ((:build :train) 52)))
 
 (defun button-rows (actions)
-  "Return ACTIONS as list of rows. What to harvest is beside each other, and so are what to gather,
-repairing and clearing up, or anchoring and unloading."
+  "Return ACTIONS as list of rows. Anchoring and unloading are beside each other, and so is, what
+to work on."
   (loop with rows = nil
         for action in actions
         do
            (if (and rows
                     (member (list (first (first (first rows))) (first action))
-                            '((:harvest :harvest) (:gather :gather) (:repair :clear)
-                              (:anchor :unload))
+                            '((:anchor :unload) (:work-on :work-on))
                             :test #'equal))
                (push action (first rows))
                (push (list action) rows))
@@ -1095,19 +1101,14 @@ ACTIONS. They start at X, Y with a gap. Return a list of the results."
                        (- (+ y height) +menu-padding+ (buttons-height actions))
                        (- width (* 2 +menu-padding+)))))))
 
-;;; The build-menu unfolds to the right of the menu, beside its button
+;;; The menus to build and to gather unfold to the right of the menu, beside their buttons
 
-(defun build-menu-shown-p (view)
-  "Return true, if the build-menu is unfolded and somebody selected can build."
-  (and (build-menu-open-p view)
-       (able-actors view :build)))
-
-(defun build-menu-area (view)
-  "Return x, y, width and height of the unfolded build-menu as values."
+(defun submenu-area (view)
+  "Return x, y, width and height of the unfolded submenu as values."
   (multiple-value-bind (x y width height) (menu-area)
-    (let ((own-height (+ (buttons-height (build-actions view)) -6
+    (let ((own-height (+ (buttons-height (submenu-actions view)) -6
                          (* 2 +menu-padding+)))
-          (button-y (third (find '(:build-menu) (map-buttons #'list view)
+          (button-y (third (find (list (submenu view)) (map-buttons #'list view)
                                  :key #'first :test #'equal))))
       (values (+ x width)
               ;; completely inside of the window, if possible
@@ -1115,18 +1116,57 @@ ACTIONS. They start at X, Y with a gap. Return a list of the results."
                           (- (+ y height) own-height)))
               width own-height))))
 
-(defun map-build-buttons (function view)
-  "Call FUNCTION like PLACE-BUTTONS for the buttons of the unfolded build-menu."
-  (when (build-menu-shown-p view)
-    (multiple-value-bind (x y width) (build-menu-area view)
-      (place-buttons function (build-actions view)
+(defun map-submenu-buttons (function view)
+  "Call FUNCTION like PLACE-BUTTONS for the buttons of the unfolded submenu."
+  (when (submenu-actions view)
+    (multiple-value-bind (x y width) (submenu-area view)
+      (place-buttons function (submenu-actions view)
                      (+ x +menu-padding+) (+ y +menu-padding+ -6)
                      (- width (* 2 +menu-padding+))))))
 
-(defun mouse-over-build-menu-p (view)
-  "Return true, if the mouse-pointer is over the unfolded build-menu."
-  (and (build-menu-shown-p view)
-       (multiple-value-call #'mouse-over-area-p (build-menu-area view))))
+(defun mouse-over-submenu-p (view)
+  "Return true, if the mouse-pointer is over the unfolded submenu."
+  (and (submenu-actions view)
+       (multiple-value-call #'mouse-over-area-p (submenu-area view))))
+
+;;; Below a building with several resources: which one the farmers shall harvest
+
+(defun work-options (view tile)
+  "Return the resources, among which the player can choose for work in the building on TILE, or
+nil, if there is no choice."
+  (let ((possible (when (and tile (overlay tile))
+                    (remove-if (lambda (resource)
+                                 (product-problem (player view) tile resource))
+                               (choosable-products (overlay tile))))))
+    (when (rest possible)
+      possible)))
+
+(defun work-choice-area (view)
+  "Return x, y, width and height of the box with the choice as values."
+  (let ((width 240)
+        (height (+ (menu-line-height) 36 (* 2 +menu-padding+)))
+        (corner (raylib:get-world-to-screen-2d
+                 (destructuring-bind (x y) (coords (work-choice view))
+                   (vec (* x +tile-width+) (* (1+ y) +tile-height+)))
+                 (camera view))))
+    (values (max 0 (min (floor (vx corner)) (- (raylib:get-screen-width) width)))
+            (max 0 (min (+ (floor (vy corner)) 8) (- (raylib:get-screen-height) height)))
+            width height)))
+
+(defun map-work-buttons (function view)
+  "Call FUNCTION like PLACE-BUTTONS for the buttons of the choice."
+  (when (work-choice view)
+    (multiple-value-bind (x y width) (work-choice-area view)
+      (place-buttons function
+                     (loop for resource in (work-options view (work-choice view))
+                           collect (list :work-on resource))
+                     (+ x +menu-padding+) (+ y +menu-padding+ (menu-line-height))
+                     (- width (* 2 +menu-padding+))))))
+
+(defun mouse-over-work-choice-p (view)
+  "Return true, if the mouse-pointer is over the choice."
+  (and (work-choice view)
+       (multiple-value-call #'mouse-over-area-p (work-choice-area view))))
 
 (defun action-under-pointer (view)
   "Return the action of the button under the mouse-pointer or nil."
@@ -1134,7 +1174,8 @@ ACTIONS. They start at X, Y with a gap. Return a list of the results."
            (when (apply #'mouse-over-area-p area)
              action)))
     (find-if #'identity
-             (append (map-build-buttons #'pointed-action view)
+             (append (map-work-buttons #'pointed-action view)
+                     (map-submenu-buttons #'pointed-action view)
                      (map-buttons #'pointed-action view)))))
 
 (defun jump (location seconds)
@@ -1446,8 +1487,11 @@ that were selected with the rubber band, as long as they are there."
   (when (and (selected-building view)
              (not (alive-p (selected-building view))))
     (setf (selected-building view) nil))
-  (unless (able-actors view :build)
-    (setf (build-menu-open-p view) nil))
+  (unless (submenu-actions view)
+    (setf (submenu view) nil))
+  (unless (and (able-actors view :harvest)
+               (work-options view (work-choice view)))
+    (setf (work-choice view) nil))
   (loop for actor being the hash-keys of (poses view)
         unless (alive-p actor)
           do
@@ -1730,36 +1774,6 @@ are already sent to."
           (send-on view tile)
           (send-to-tile view tile)))))
 
-(defun workplaces (view)
-  "Return the coords, where the selected farmers are harvesting or going to do so.
-The second value is true, if this is the case for all of them."
-  (let* ((farmers (able-actors view :harvest))
-         (harvesting (remove :harvest farmers
-                             :key (lambda (farmer) (first (task farmer)))
-                             :test-not #'eq)))
-    (values (remove-duplicates (mapcar (lambda (farmer) (second (task farmer)))
-                                       harvesting)
-                               :test #'equal)
-            (and farmers (= (length farmers) (length harvesting))))))
-
-(defun change-harvest (view resource)
-  "Let the selected farmers go on with RESOURCE in the buildings, they are working in.
-Return nil and do nothing, if this isn't possible for all of them."
-  (multiple-value-bind (places all-p) (workplaces view)
-    (when (and all-p
-               (every (lambda (coords)
-                        (not (product-problem (player view)
-                                              (get-tile (playfield (world view))
-                                                        coords)
-                                              resource)))
-                      places))
-      (dolist (coords places t)
-        (give-order view :harvest
-                    (loop for farmer in (able-actors view :harvest)
-                          when (equal (second (task farmer)) coords)
-                            collect (id farmer))
-                    coords resource)))))
-
 (defun order-action (view action tile)
   "Let the selected actors, that are able to, do ACTION at TILE."
   (destructuring-bind (name &rest arguments) action
@@ -1767,7 +1781,11 @@ Return nil and do nothing, if this isn't possible for all of them."
       (case name
         (:attack (order-attack view tile (first arguments)))
         (:board (order-boarding view tile))
-        (:harvest (apply #'give-order view :harvest ids (coords tile) arguments))
+        (:harvest
+         (if (and (null arguments) (work-options view tile))
+             ;; the player has to tell first, what
+             (setf (work-choice view) tile)
+             (apply #'give-order view :harvest ids (coords tile) arguments)))
         (t (apply #'give-order view name ids
                   (append arguments (list (coords tile)))))))))
 
@@ -1792,13 +1810,11 @@ Return nil and do nothing, if this isn't possible for all of them."
       action)))
 
 (defun click-action (view action)
-  "Choose ACTION, a second click cancels it. Orders for buildings are given
-immediately. Farmers, that are already harvesting, only change the resource."
+  "Choose ACTION, a second click cancels it. Orders for buildings are given immediately."
   (cond
-    ((and (eq (first action) :harvest)
-          (second action)
-          (change-harvest view (second action)))
-     (setf (chosen-action view) nil))
+    ((eq (first action) :work-on)
+     (order-action view (list :harvest (second action)) (work-choice view))
+     (setf (work-choice view) nil))
     ((eq (first action) :produce)
      (give-order view :produce (coords (selected-building view)) (second action)))
     ((eq (first action) :train)
@@ -1817,13 +1833,14 @@ immediately. Farmers, that are already harvesting, only change the resource."
     ((member (first action) '(:unload :leave))
      (apply #'give-order view :unload (mapcar #'id (selected-ships view))
             (rest action)))
-    ((eq (first action) :build-menu)
+    ((member (first action) '(:build-menu :gather-menu))
      (close-popup view)
-     (setf (build-menu-open-p view) (not (build-menu-open-p view))
+     (setf (submenu view) (unless (eq (submenu view) (first action))
+                            (first action))
            (actors-menu-open-p view) nil))
     (t
      (close-popup view)
-     (setf (build-menu-open-p view) nil)
+     (setf (submenu view) nil)
      (setf (chosen-action view)
            (if (equal action (current-action view)) nil action)))))
 
@@ -1922,7 +1939,7 @@ immediately. Farmers, that are already harvesting, only change the resource."
                                  (finished-p (overlay tile)))
                         (cost-text (kind-property +overlays+ :garbage
                                                   :clearing-cost)))))
-      (:harvest (format nil "Harvest~@[ ~(~A~)~]" (and kind (kind-name kind))))
+      (:harvest (format nil "~:[Work here~;Harvest ~:*~(~A~)~]" (and kind (kind-name kind))))
       (:gather (gather-text kind))
       (:attack (if kind (kind-name kind) "Attack"))
       (:build
@@ -1988,7 +2005,7 @@ ones do something."
        (place-actor-on-selected-tile view kind))
       ((mouse-over-actors-menu-header-p)
        (setf (actors-menu-open-p view) (not (actors-menu-open-p view))
-             (build-menu-open-p view) nil))
+             (submenu view) nil))
       (selected-actor
        (center-map view selected-actor))
       (action
@@ -2091,6 +2108,8 @@ ones do something."
     ;; mouse-button-right
     (when (mouse-button-pressed-p :mouse-button-right)
       (cond
+        ((work-choice view)
+         (setf (work-choice view) nil))
         ((current-action view)
          (setf (chosen-action view) nil
                (area-start view) nil))
@@ -2110,7 +2129,9 @@ ones do something."
        (when (mouse-button-pressed-p :mouse-button-left)
          (handle-menu-click view)))
       ((mouse-button-pressed-p :mouse-button-left)
-       (handle-map-click view)))))
+       (if (work-choice view)
+           (setf (work-choice view) nil)
+           (handle-map-click view))))))
 
 (defun draw-compass ()
   "Draw the compass in the lower right corner of the window."
@@ -2588,9 +2609,11 @@ What others harvest isn't shown, as it would tell, if they have found gold."
   (let* ((name (first (task actor)))
          (product (when (own-p view actor)
                     (actor-product (world view) actor))))
-    (if (assoc product +task-symbols+)
-        product
-        name)))
+    (cond
+      ((assoc product +task-symbols+) product)
+      ;; nobody needs an axe for that
+      ((and (eq name :gather) (eq product :grain)) :harvest)
+      (t name))))
 
 (defun tile-symbols (view tile)
   "Return a list of the symbols to show at TILE: the name, the player and how many
@@ -3186,14 +3209,16 @@ that is harvested in the selected building, or harvested or gathered by all sele
     (cond
       ((eq name :build-menu)
        (eq (first (current-action view)) :build))
+      ((eq name :gather-menu)
+       (eq (first (current-action view)) :gather))
       ((eq name :produce)
        (getf (products-in-work (world view) (selected-building view)) kind))
       ((equal action (current-action view)))
-      ((and (member name '(:harvest :gather)) kind)
+      ((member name '(:work-on :gather))
        (every (lambda (farmer)
-                (and (eq (first (task farmer)) name)
+                (and (eq (first (task farmer)) (if (eq name :gather) :gather :harvest))
                      (eq (actor-product (world view) farmer) kind)))
-              (able-actors view name))))))
+              (able-actors view (if (eq name :gather) :gather :harvest)))))))
 
 (defun product-text (view resource)
   "Return the text to choose RESOURCE in the selected building and as second value,
@@ -3243,18 +3268,18 @@ if there is a problem, f.e. \"Gold: not found yet\"."
     (raylib:draw-rectangle-lines x y width height :darkgray))
   (destructuring-bind (name &optional kind) action
     (ecase name
-      ((:search :harvest :gather :repair :clear :build-menu)
-       (raylib:draw-text (cond
-                           ;; the others beside it, like for harvesting
-                           ((and (eq name :gather) (eq kind (first (gatherable-kinds))))
-                            (gather-text kind))
-                           ((eq name :search) "Search for gold")
-                           ((eq name :repair) "Repair")
-                           ((eq name :clear) "Clear up")
-                           ((eq name :build-menu)
-                            (if (build-menu-open-p view) "Build <" "Build >"))
-                           (kind (kind-name kind))
-                           (t "Harvest"))
+      ((:search :harvest :gather :repair :clear :build-menu :gather-menu :work-on)
+       (raylib:draw-text (ecase name
+                           (:harvest "Work")
+                           (:gather (gather-text kind))
+                           (:work-on (kind-name kind))
+                           (:search "Search for gold")
+                           (:repair "Repair building")
+                           (:clear "Clear garbage")
+                           ((:build-menu :gather-menu)
+                            (format nil "~A ~:[>~;<~]"
+                                    (if (eq name :build-menu) "Build" "Gather")
+                                    (eq (submenu view) name))))
                          (+ x 8) (+ y 5) +menu-font-size+ :black))
       (:load
        (raylib:draw-text (load-text (selected-ships view)) x (+ y 5)
@@ -3341,12 +3366,22 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                   x next-y)
         (draw-row-info (building-activity (world view) building) x next-y))))
 
-(defun draw-build-menu (view)
-  "Draw the unfolded build-menu to the right of the menu."
-  (multiple-value-call #'draw-menu-background (build-menu-area view))
-  (map-build-buttons (lambda (action x y width height)
-                       (draw-button view action x y width height))
-                     view))
+(defun draw-submenu (view)
+  "Draw the unfolded submenu to the right of the menu."
+  (multiple-value-call #'draw-menu-background (submenu-area view))
+  (map-submenu-buttons (lambda (action x y width height)
+                         (draw-button view action x y width height))
+                       view))
+
+(defun draw-work-choice (view)
+  "Draw below the chosen building, what can be harvested there."
+  (multiple-value-bind (x y width height) (work-choice-area view)
+    (draw-box x y width height)
+    (raylib:draw-text "What to harvest?" (+ x +menu-padding+) (+ y +menu-padding+)
+                      +menu-font-size+ :black)
+    (map-work-buttons (lambda (action x y width height)
+                        (draw-button view action x y width height))
+                      view)))
 
 (defun draw-selection-box (view)
   "Draw a box with the selected actors or building and their actions."
@@ -3454,8 +3489,10 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (raylib:end-scissor-mode)
     (when (actors-menu-shown-p view)
       (draw-actors-menu view))
-    (when (build-menu-shown-p view)
-      (draw-build-menu view))
+    (when (submenu-actions view)
+      (draw-submenu view))
+    (when (work-choice view)
+      (draw-work-choice view))
     (when (popup-tile view)
       (draw-popup view))))
 

@@ -230,7 +230,7 @@
              (order world player :gather (list (id actor)) resource (list x 0))))
       (false (gather elf :wood 0) "Only farmers do")
       (false (gather farmer :stone 0) "There is only wood")
-      (false (gather farmer :grain 0) "It isn't possible by hand")
+      (false (gather farmer :gold 0) "It isn't possible by hand")
       (false (gather farmer :wood 3) "There is only water")
       (true (gather farmer :wood 0))
       (advance world 60)
@@ -254,6 +254,18 @@
       (is eq :occupied (gather-problem (tile-at world 1 0) :stone))
       (advance world 1)
       (is eq :harvest (first (task farmer))))))
+
+(define-test gathering-grain
+  :parent economy
+  (let* ((world (draw-world "."))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0))))
+    (set-stock player :grain 0)
+    (true (order world player :gather (list (id farmer)) :grain '(0 0)))
+    (advance world 60)
+    (true (near (- (getf +gathering+ :grain) (the-world::appetite farmer))
+                (resource player :grain)))
+    (true (> (getf +gathering+ :grain) (the-world::appetite farmer)) "Nobody has to starve")))
 
 (define-test gathering-is-enough
   :parent economy

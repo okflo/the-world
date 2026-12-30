@@ -75,14 +75,14 @@ And everybody has to eat: each farm feeds five people, dragons or ships. For mor
 Choose your colour and your opponents, and press **Start**. Then:
 
 1. Click your **farmer** and build a **farm** on a meadow, then a **sawmill** in a forest. Farmers
-   start harvesting there by themselves. If you have run out of wood or stone, they can also
-   gather some by hand, but this takes long.
+   start harvesting there by themselves. If you have run out of wood, stone or grain, they
+   can also gather some by hand, but this takes long.
 2. Click the farm and train more farmers. Each farm feeds five people, so you will need more
    of them soon.
 3. Dig for stone with a **mine** in the hills, build **barracks** and train your first warriors,
    before somebody else does.
 4. Send somebody to explore. Let a farmer search for **gold** in the hills and mountains, and
-   dig it up with another **mine**: elves, amazons and wizards want to be paid.
+   dig it up with another **mine** (click **Work**, the mine and then **Gold**): elves, amazons and wizards want to be paid.
 5. Find your enemies, and leave them neither people nor buildings.
 
 You win some, you lose some: games can be saved at any time in the menu in the upper right

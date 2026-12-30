@@ -362,7 +362,7 @@ own. An order is a method of =perform-order=.
 | =(:search ids coords &optional corner)=    | search for gold on a tile or in an area                |
 | =(:build ids kind coords)=                 | build, or continue an unfinished building              |
 | =(:harvest ids coords &optional resource)= | harvest in a building                                  |
-| =(:gather ids resource coords)=            | gather wood or stone by hand                           |
+| =(:gather ids resource coords)=            | gather wood, stone or grain by hand                    |
 | =(:repair ids coords)=                     | repair a building                                      |
 | =(:clear ids coords)=                      | clear up garbage                                       |
 | =(:train coords kind)=                     | train an actor in a building                           |
@@ -643,6 +643,9 @@ paused or being saved, or before the host leaves the others, =run-dialog= does i
 - /Actions/: buttons and keys use the same lists, f.e. =(:build :farm)=. =actions= returns the
   possible ones for the selection, =action-problem= tells, why one can't be done at a tile. If
   an action needs a target, a frame follows the pointer, until a tile is clicked.
+- /The menu of farmers/: building and gathering have a =submenu=, that unfolds beside their button
+  (=submenu-actions=). "Work" sends them to a building. If there are several resources, f.e. in a mine,
+  where gold was found, a small box below it asks, which one (=work-choice=, =work-options=).
 - /Drawing/: water with its ripples, then tiles, buildings, ways, actors, shots, symbols of
   tasks and fog; above it the menu, the popup and the minimap.
 - /Jumping/: actors move evenly in the model. That they jump, is only drawn.
@@ -913,14 +916,14 @@ In =exploring.lisp=:
 
 In =buildings.lisp=, =tasks.lisp= and =economy.lisp=:
 
-| Variable            | Default               |   | Effect                                                          |
-|---------------------+-----------------------+---+-----------------------------------------------------------------|
-| =+actors-per-farm+= | =5=                   |   | how many actors each farm feeds; =nil= is no limit              |
-| =+queue-max+=       | =5=                   |   | how many actors can wait for their training in a building       |
-| =+tasks+=           | /list/                |   | kinds of tasks, see [[*Properties of the kinds]]                    |
-| =+repair-rate+=     | =10=                  |   | life, a building gets back per second by each actor             |
-| =+repair-cost+=     | =0.5=                 |   | cost of a complete repair as a part of the cost of the building |
-| =+gathering+=       | =(:wood 10 :stone 5)= |   | what a farmer gathers by hand per minute, and which resources   |
+| Variable            | Default                         |   | Effect                                                          |
+|---------------------+---------------------------------+---+-----------------------------------------------------------------|
+| =+actors-per-farm+= | =5=                             |   | how many actors each farm feeds; =nil= is no limit              |
+| =+queue-max+=       | =5=                             |   | how many actors can wait for their training in a building       |
+| =+tasks+=           | /list/                          |   | kinds of tasks, see [[*Properties of the kinds]]                    |
+| =+repair-rate+=     | =10=                            |   | life, a building gets back per second by each actor             |
+| =+repair-cost+=     | =0.5=                           |   | cost of a complete repair as a part of the cost of the building |
+| =+gathering+=       | =(:wood 10 :stone 5 :grain 10)= |   | what a farmer gathers by hand per minute, and which resources   |
 
 *** Fighting
 

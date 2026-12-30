@@ -124,7 +124,7 @@
                 #:ripple-source-area #:seen-p #:clear-fog #:fog #:minimap-color #:minimap-position #:minimap-dots #:+minimap-size+
                 #:+minimap-colors+ #:gold-found-p #:+gold-curl+ #:mirrored-curl
                 #:order-search #:area-start #:target-texts
-                #:actions #:build-actions #:build-menu-open-p #:button-rows #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
+                #:actions #:build-actions #:submenu #:submenu-actions #:work-choice #:work-options #:button-rows #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:+chase-distance+ #:post #:returning-p
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
                 #:+task-symbols+ #:+activities+ #:kind-name #:height-text

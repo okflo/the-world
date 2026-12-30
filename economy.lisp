@@ -88,7 +88,7 @@ more, the one of the building, see CURRENT-PRODUCT."
 ;;; costs nothing, so nobody is stuck without the resources for a sawmill. Its argument is the
 ;;; resource.
 
-(defparameter +gathering+ '(:wood 10 :stone 5)
+(defparameter +gathering+ '(:wood 10 :stone 5 :grain 10)
   "The resources, that can be gathered by hand, and how much of it each actor gets per minute.")
 
 (defun gatherable-kinds ()

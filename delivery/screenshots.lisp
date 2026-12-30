@@ -11,7 +11,7 @@
     "hhhhwwwdwwwhmmmhhhhhmmmmhhhh"
     "hhwwwddddwwhhmmmhhhhhmmhhhhh"
     "wwwdddddddwwhhhhhwwwhhhhhh.."
-    "wdddddddddwwhhhh..ww..hhh..."
+    "wdddddddddwwhhhm..ww..hhh..."
     "wwddwwwwww.....h.......ww..."
     "www....................ww..."
     "ww...........h.......wwdw..."
@@ -34,7 +34,8 @@
     (set-stock own :wood 640 :stone 380 :grain 510 :gold 120)
     (loop for (player . buildings)
             in `((,own (:sawmill 10 5) (:mine 12 4) (:wizards-tower 12 6) (:farm 10 7)
-                       (:barracks 11 9) (:defence-tower 13 8) (:harbour 13 11))
+                       (:barracks 11 9) (:defence-tower 13 8) (:harbour 13 11)
+                       (:eyrie 15 5) (:farm 11 8) (:farm 10 9))
                  (,other (:barracks 20 8) (:defence-tower 19 6) (:farm 20 10)))
           do
              (loop for (kind x y) in buildings
@@ -42,7 +43,7 @@
                       (finished-building world player kind x y)))
     (loop for (player . actors)
             in `((,own (:swordsman 15 7) (:swordsman 15 9) (:orc 15 8) (:orc 15 10)
-                       (:amazon 14 9) (:elf 14 7) (:elf 13 10) (:wizard 14 8)
+                       (:amazon 14 9) (:elf 14 7) (:elf 13 10) (:wizard 14 8) (:dragon 16 6)
                        (:farmer 10 7) (:farmer 10 5) (:farmer 12 4) (:ship 13 12))
                  (,other (:swordsman 17 7) (:swordsman 17 10) (:orc 17 8) (:orc 17 9)
                          (:elf 18 7) (:amazon 18 9) (:wizard 18 8) (:wizard 19 9)

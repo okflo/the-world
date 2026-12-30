@@ -5,7 +5,7 @@
                                 (or *load-truename* *compile-file-truename*)))
 (asdf:defsystem
     :the-world
-  :version "0.2"
+  :version "0.3"
   :license "zlib"
   :depends-on (:cl-raylib :cffi :file-browser :usocket :bordeaux-threads :babel)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
