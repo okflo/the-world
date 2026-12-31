@@ -66,7 +66,8 @@ Sawmills and mines bring in what you need for them, and defence towers watch ove
 
 ## What needs what
 
-A harbour only needs a coast. Everything else begins with a farm:
+A harbour only needs a coast, and a trading outpost some gold and a place near your oldest building.
+Everything else begins with a farm:
 
 | To build | you need |
 |---|---|
