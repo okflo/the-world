@@ -9,7 +9,7 @@
   '((:swordsman (:wink 1.6) (:salute 2.6))
     (:orc       (:fart 2.4) (:shrug 1.8))
     (:amazon    (:raise-spear 2.4) (:wave-spear 3.0))
-    (:elf       (:draw-bow 3.0) (:cower 2.2) (:jump-aside 2.2))
+    (:elf       (:draw-bow 4.5) (:cower 2.2) (:jump-aside 2.2))
     (:wizard    (:raise-hat 2.8))
     (:farmer    (:yawn 3.0) (:lift-fork 2.4))
     (:dragon    (:flap 2.4))
@@ -100,6 +100,10 @@ PASSED (from 0 to 1) of MOTION is over. Each is one of:
 (defun span (passed start end)
   "Return, how much of the time from START to END is over, from 0 to 1."
   (max 0 (min 1 (/ (- passed start) (- end start)))))
+
+(defun smooth (part)
+  "Return PART (from 0 to 1), but starting and ending slowly."
+  (* part part (- 3 (* 2 part))))
 
 (defun arm (shoulder hand)
   "Return parts for a white arm with a black border from SHOULDER to HAND."
@@ -220,38 +224,63 @@ PASSED (from 0 to 1) of MOTION is over. Each is one of:
                         :pivot '(94 78) :angle (* -168 reach)
                         :stretch (list 1 (+ 1 (/ lift 32))))))))
 
+(defun arrow-parts (x y angle)
+  "Return the lines of an arrow, that is held at its end at X, Y and points to the right, turned by
+ANGLE."
+  (loop for (from-x from-y to-x to-y) in '((0 0 36 0) (31 -4 36 0) (31 4 36 0)
+                                           ;; the feathers
+                                           (2 0 -2 -4) (2 0 -2 4) (6 0 2 -4) (6 0 2 4))
+        collect (append '(:line)
+                        (turned (list (+ x from-x) (+ y from-y)) (list x y) angle)
+                        (turned (list (+ x to-x) (+ y to-y)) (list x y) angle)
+                        '(2 (0 0 0)))))
+
 (defmethod glimpse-parts ((motion (eql :draw-bow)) passed)
-  (let* ((raise (fading passed 0.25))
-         (pull (fading (span passed 0.3 0.8) 0.35))
+  ;; One hand fetches an arrow from behind the shoulder and lays it on the string, while the
+  ;; other one raises the bow. Then it is stretched.
+  (let* ((reach (smooth (span passed 0 0.14)))
+         (fetch (smooth (span passed 0.17 0.28)))
+         (lay (smooth (span passed 0.28 0.46)))
+         (back (smooth (span passed 0.87 1)))
+         (raise (- (smooth (span passed 0.24 0.42)) back))
+         (pull (fading (span passed 0.5 0.87) 0.35))
          (dx (* 13 raise))
          (dy (* -10 raise))
          (string-x (+ 101 dx))
          ;; where the string and the end of the arrow are held
-         (held-x (- string-x (* 16 pull)))
-         (held-y (+ 84 dy)))
-    (append (pieces '(0 0 160 42) '(0 42 97 118) '(97 48 3 32) '(97 80 6 80)
+         (held (list (- string-x (* 16 pull)) (+ 84 dy)))
+         (shoulder '(66 78))
+         ;; the arm goes on in the same direction, over the head, until it is at the string
+         (angle (if (plusp back)
+                    (* -97 (- 1 back))
+                    (+ (* 165 reach) (* 98 lay))))
+         ;; the elbow is bent, while the hand is behind the shoulder
+         (stretch (+ 1 (* -0.4 reach) (* 0.4 fetch) (* 0.12 lay) (* -0.12 back) (* -0.1 pull)))
+         (hand (turned (list 66 (+ 78 (* 31 stretch))) shoulder angle))
+         (arrow (when (and (< 0.14 passed) (or (< passed 0.51) (plusp pull)))
+                  (destructuring-bind (x y) (between hand held (expt lay 3))
+                    (arrow-parts x y (* 62 (- 1 lay)))))))
+    (append (unless (plusp lay)
+              ;; it is still behind the back
+              arrow)
+            (pieces '(0 0 160 42) '(0 42 97 118) '(97 48 3 32) '(97 80 6 80)
                     '(103 118 57 42))
+            ;; the cloak, where the arms were
             (when (plusp raise)
-              ;; the cloak, where the arms were
-              '((:piece (92 113 10 26) :dy -36) (:piece (92 113 10 26) :dy -26)
-                (:piece (58 113 10 25) :dy -25)))
+              '((:piece (92 113 10 26) :dy -36) (:piece (92 113 10 26) :dy -26)))
+            (when (< 0 passed 1)
+              '((:piece (58 113 10 25) :dy -25)))
             (list (list :piece '(97 42 63 6) :dx dx :dy dy)
                   (list :piece '(103 48 57 70) :dx dx :dy dy))
             (if (plusp raise)
-                (list (list :line string-x (+ 47 dy) held-x held-y 1.5 '(0 0 0))
-                      (list :line held-x held-y (+ 104 dx) (+ 116 dy) 1.5 '(0 0 0)))
+                (list (append (list :line string-x (+ 47 dy)) held '(1.5 (0 0 0)))
+                      (append '(:line) held (list (+ 104 dx) (+ 116 dy) 1.5 '(0 0 0))))
                 (pieces '(100 48 3 32)))
-            (when (plusp pull)
-              (let ((tip-x (+ held-x 36)))
-                (list (list :line held-x held-y tip-x held-y 2 '(0 0 0))
-                      (list :line (- tip-x 5) (- held-y 4) tip-x held-y 2 '(0 0 0))
-                      (list :line (- tip-x 5) (+ held-y 4) tip-x held-y 2 '(0 0 0)))))
-            (list (list :piece '(92 74 11 39) :pivot '(94 78) :angle (* -95 raise)))
-            (when (plusp raise)
-              (list (list :piece '(58 74 10 39)
-                          :pivot '(66 78) :angle (* -97 raise)
-                          ;; the hand stays at the string
-                          :stretch (list 1 (- 1.12 (* 0.1 pull)))))))))
+            (when (plusp lay)
+              arrow)
+            (list (list :piece '(92 74 11 39) :pivot '(94 78) :angle (* -95 raise))
+                  (list :piece '(58 74 10 39)
+                        :pivot shoulder :angle angle :stretch (list 1 stretch))))))
 
 (defmethod glimpse-parts ((motion (eql :yawn)) passed)
   (let* ((part (fading passed 0.3))

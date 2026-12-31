@@ -60,8 +60,8 @@ the game is running, it is always the one used last.")
 
 (defun choose-in-game-menu (view name)
   "Do, what the entry NAME is for. Pausing and saving begin with the next frame, see
-RUN-DIALOG. In a network game, everybody has to pause, see party-view.lisp. A missing entry does
-nothing."
+RUN-DIALOG. In a network game, everybody has to pause, see party-view.lisp. Before surrendering,
+the player is asked, unless the game is over anyway. A missing entry does nothing."
   (unless (member name +missing-entries+)
     (setf (game-menu-open-p view) nil)
     (ecase name
@@ -69,9 +69,10 @@ nothing."
                   (submit-pause (session (party view)) (player view) t)
                   (setf (dialog view) :pause)))
       ((:save :about) (setf (dialog view) name))
-      (:surrender (if (others-there-p view)
-                      (setf (dialog view) :leave)
-                      (setf (leaving-p view) t))))))
+      (:surrender (cond
+                    ((others-there-p view) (setf (dialog view) :leave))
+                    ((result-text view) (setf (leaving-p view) t))
+                    (t (setf (dialog view) :surrender)))))))
 
 (defun toggle-pause (view)
   "Pause the game of VIEW, or let a paused network game go on. Without a network, the dialog
@@ -268,6 +269,12 @@ of the button, or nil, if the window was closed."
 pressed."
   (wait-for-click background (list "Resume") :escape "Resume"))
 
+(defun ask-to-surrender (view background)
+  "Ask the player, if the game of VIEW should really end."
+  (when (equal "Yes" (wait-for-click background '("Yes" "No") :escape "No"
+                                     :text "Are you sure you want to surrender?"))
+    (setf (leaving-p view) t)))
+
 (defun save-view (view file)
   "Save the game of VIEW to FILE."
   (save-game (world view) (player view) file (view-state view)))
@@ -281,9 +288,11 @@ pressed."
                 background))
 
 (defun run-dialog (view)
-  "Do the dialog of VIEW: pause or save the game, tell about it, or ask the host, before it leaves. Meanwhile, no
-time passes, except in a network game."
-  (let ((dialog (dialog view)))
+  "Do the dialog of VIEW: pause or save the game, tell about it, or ask, before the player leaves.
+Meanwhile, no time passes, except in a network game. There, who is asked still sees, what happens."
+  (let ((dialog (dialog view))
+        ;; the host may send the whole world again
+        (shown view))
     (setf (dialog view) nil
           ;; the button may be released somewhere else
           (press view) nil
@@ -293,9 +302,17 @@ time passes, except in a network game."
                ;; the others don't wait
                (when (party view)
                  (advance-party (party view) (raylib:get-frame-time)))
-               (funcall picture)))
+               (cond
+                 ((and (party view) (member dialog '(:leave :surrender)))
+                  (setf shown (current-view shown))
+                  (draw-game shown))
+                 (t
+                  (funcall picture)))))
         (ecase dialog
           (:pause (pause-game #'background))
           (:save (browse-to-save view #'background))
           (:about (show-about #'background))
-          (:leave (leave-as-host view #'background)))))))
+          (:surrender (ask-to-surrender view #'background))
+          (:leave (leave-as-host view #'background)))))
+    (unless (eq shown view)
+      (forget-textures shown))))

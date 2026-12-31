@@ -150,7 +150,7 @@ of the text, how often it has happened, the time and the color.")
                :documentation "Number of the latest news of the player, that was shown.")
    (dialog :initform nil :accessor dialog
            :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE,
-:ABOUT or :LEAVE, or nil.")
+:ABOUT, :SURRENDER or :LEAVE, or nil.")
    (resting :initform (make-hash-table :test 'eq) :accessor resting
             :documentation "Actor -> time, since when it is idle, see SHOWN-GLIMPSE.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
@@ -329,9 +329,10 @@ For others it isn't shown, as it would tell, if the owner has found gold."
        (exhausted-p world building)))
 
 (defun shown-building-glimpse (view building time)
-  "Return the values of CURRENT-GLIMPSE for the finished BUILDING at TIME, if the player sees it."
+  "Return the values of CURRENT-GLIMPSE for the finished BUILDING at TIME, if the player sees it
+now. In the mist, it stands still."
   (when (and (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
-             (seen-p view (coords building)))
+             (visible-p (player view) (coords building)))
     (current-glimpse (kind building) (building-number building) time 0 +building-glimpses+)))
 
 (defun draw-building (view building x y)
@@ -377,8 +378,10 @@ So the waves pass from one tile to the next without an edge."
 
 (defun visible-sight (view tile time)
   "Return the values of CURRENT-SIGHT for TILE at TIME.
-Animals are shy, so there are none near buildings and actors."
+Animals are shy, so there are none near buildings and actors. The player only sees them, where
+somebody is looking, not in the mist."
   (when (and (>= (raylib:camera2d-zoom (camera view)) +sight-zoom+)
+             (visible-p (player view) (coords tile))
              (null (overlay tile))
              (null (get-actors (world view) (coords tile))))
     (current-sight (kind tile) (coords tile) time)))
@@ -2411,6 +2414,13 @@ one or a short move."
           (raylib:draw-texture-ex texture (vec left top) 0.0 (float scale 1.0) tint)))
     (draw-rider actor left top scale)))
 
+(defparameter +spot-opacity+ 200
+  "How visible the spot below a selected actor is, from 0 to 255.")
+
+(defun spot-color (actor)
+  "Return the color of the spot below ACTOR, if it is selected: the one of its owner."
+  (append (color (owner actor)) (list +spot-opacity+)))
+
 (defun draw-actor (view actor selected-p)
   "Draw ACTOR in its pose and return x and y of its upper left corner as values."
   (multiple-value-bind (center-x center-y height) (actor-center view actor)
@@ -2423,7 +2433,7 @@ one or a short move."
            (top (- center-y half)))
       (when selected-p
         (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
-                             (raylib:make-rgba 255 190 0 200)))
+                             (part-color (spot-color actor))))
       (when (plusp height)
         (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
                              (raylib:make-rgba 0 0 0 90)))
@@ -2601,6 +2611,21 @@ Each is a list of its end and its start. Actors on the same way share them."
 
 ;;; Symbols at the tiles, where actors are working or trained
 
+(defparameter +symbol-style+ :tools
+  "How the symbols of the tasks look. One of +SYMBOL-SHEETS+, :TOOLS: tools like in an old
+woodcut, :HANDS: the same in armoured hands, :FOLK: dwarfs, knights, and wizards at work, or
+:LINES: the simple ones of +TASK-SYMBOLS+.")
+(defparameter +symbol-pictures+
+  '((:build) (:train) (:stone) (:gold) (:fight) (:gather) (:harvest) (:search) (:repair) (:clear)
+    (:anchor) (:board) (:mount :pick-up) (:exhausted))
+  "The rows in the sheets of the symbols in their order, each with the names of the symbols, it is
+used for.")
+(defparameter +symbol-frames+ '(:number 12 :seconds 1.1)
+  "The NUMBER of pictures in a row of the sheets, and how many SECONDS they take together.")
+(defparameter +harvest-pictures+ '(:wood :gather :stone :stone :gold :stone)
+  "Resource a building is made for -> the picture for :HARVEST there, instead of the sickle. A
+mine looks the same with stone and gold, as others mustn't know, what is found.")
+
 (defparameter +task-symbols+
   '((:search
      (0.2 (-0.15 -0.6) (0.17 -0.47) (0.3 -0.15) (0.17 0.17) (-0.15 0.3)
@@ -2667,7 +2692,7 @@ Each is a list of its end and its start. Actors on the same way share them."
      (0.17 (0.0 -0.5) (0.35 -0.35) (0.5 0.0) (0.35 0.35) (0.0 0.5)
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
-  "Kind of task -> the lines of its symbol: magnifier, hammer, wrench, shovel,
+  "Kind of task -> the lines of its symbol in the style :LINES: magnifier, hammer, wrench, shovel,
 anchor, an arrow into a boat, pitchfork and axe, an arrow up from a back, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
@@ -2678,14 +2703,47 @@ in both directions.")
 (defparameter +symbol-grounds+ '((:gold 255 203 0) (:stone 200 200 200))
   "Name of a symbol -> its background color (red, green, blue), white if missing.")
 (defparameter +still-symbols+ '(:exhausted)
-  "The symbols, that don't swing, as nobody is working.")
+  "The symbols, that don't move, as nobody is working.")
 (defparameter +symbol-radius+ 38
   "Size of the symbols on the map.")
 (defparameter +symbol-pixels+ 19
   "The symbols don't get smaller than this at the screen.")
 
-(defun draw-task-symbol (name x y radius color)
-  "Draw the symbol of the task NAME with its center at X, Y in a ring of COLOR.
+(defun symbol-row (name &optional building)
+  "Return the number of the row with the pictures for the symbol NAME at BUILDING, or nil."
+  (let ((picture (or (when (and building (eq name :harvest))
+                       (getf +harvest-pictures+
+                             (first (kind-property +overlays+ (kind building) :harvests))))
+                     name)))
+    (position-if (lambda (names) (member picture names)) +symbol-pictures+)))
+
+(defun symbol-frame (name time)
+  "Return the number of the picture of the symbol NAME at TIME. The still ones only have one."
+  (destructuring-bind (&key number seconds) +symbol-frames+
+    (if (member name +still-symbols+)
+        0
+        (mod (floor (* number time) seconds) number))))
+
+(defun draw-task-symbol (name x y radius color &optional building)
+  "Draw the symbol of the task NAME at BUILDING with its center at X, Y in a ring of COLOR.
+It is a moving picture, or, if +SYMBOL-STYLE+ has none, it is drawn with lines."
+  (let ((texture (symbol-texture +symbol-style+))
+        (row (symbol-row name building)))
+    (cond
+      ((and texture row)
+       (raylib:draw-circle-v (vec x y) (float radius 1.0) color)
+       (raylib:draw-texture-pro
+        texture
+        (raylib:make-rectangle :x (* +symbol-width+ (symbol-frame name (raylib:get-time)))
+                               :y (* +symbol-width+ row)
+                               :width +symbol-width+ :height +symbol-width+)
+        (raylib:make-rectangle :x (- x radius) :y (- y radius)
+                               :width (* 2 radius) :height (* 2 radius))
+        (vec 0 0) 0.0 :white))
+      (t (draw-symbol-lines name x y radius color)))))
+
+(defun draw-symbol-lines (name x y radius color)
+  "Draw the lines of the symbol NAME with its center at X, Y in a ring of COLOR.
 It swings, as somebody is working, unless it is one of +STILL-SYMBOLS+."
   (raylib:draw-circle-v (vec x y) (float radius 1.0) color)
   (raylib:draw-circle-v (vec x y) (* radius 0.86)
@@ -2761,11 +2819,12 @@ is training or exhausted."
 than 2, they cover each other partly.")
 
 (defun draw-symbol-count (count x y radius)
-  "Draw COUNT at the lower left edge of the symbol with its center at X, Y."
+  "Draw COUNT at the lower right edge of the symbol with its center at X, Y.
+The left side is needed to see, what is hit there."
   (let* ((text (format nil "~D" count))
          (font-size (round radius))
          (badge (* radius 0.6))
-         (badge-x (- x (* 0.62 radius)))
+         (badge-x (+ x (* 0.5 radius)))
          (badge-y (+ y (* 0.75 radius))))
     (raylib:draw-circle-v (vec badge-x badge-y) (float badge 1.0) :black)
     (raylib:draw-circle-v (vec badge-x badge-y) (* badge 0.86) :white)
@@ -2795,7 +2854,8 @@ part of the next one."
                    for center-y = (+ (* y +tile-height+) 6 radius)
                    do
                       (draw-task-symbol name center-x center-y radius
-                                        (player-color player))
+                                        (player-color player)
+                                        (shown-building view tile))
                       (when (> count 1)
                         (draw-symbol-count count center-x center-y radius))))))
 

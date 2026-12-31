@@ -46,7 +46,7 @@
                 #:+directions+ #:distance #:accessible-p #:legal-step-p
                 #:find-way #:send-actors #:advance-actors
                 ;; exploring
-                #:known-p #:visible-p #:object-known-p #:watch #:visible-number
+                #:known-p #:visible-p #:visible #:object-known-p #:watch #:visible-number
                 #:think-of-exploring #:scouts #:unknown-place #:warrior-steps
                 #:groups #:remember-group #:select-group #:group-numbers
                 #:handle-number #:show-actors #:best-center #:in-view-p #:home-building #:show-home #:group-pace #:move-together
@@ -93,7 +93,7 @@
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
                 #:+glimpses+ #:+glimpse-pause+ #:current-glimpse #:glimpse-parts
-                #:shown-glimpse #:turned #:span
+                #:shown-glimpse #:visible-sight #:shown-building-glimpse #:spot-color #:turned #:span
                 #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; game
                 #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers
@@ -127,7 +127,8 @@
                 #:actions #:build-actions #:submenu #:submenu-actions #:work-choice #:work-options #:button-rows #:active-action-p #:product-text #:attack-target #:send-to-tile #:forget-dead
                 #:+chase-distance+ #:post #:returning-p
                 #:strike-offset #:+attack-looks+ #:result-text #:shot-position
-                #:+task-symbols+ #:+activities+ #:kind-name #:height-text
+                #:+task-symbols+ #:+symbol-style+ #:+symbol-sheets+ #:+symbol-width+
+                #:+symbol-pictures+ #:+symbol-frames+ #:symbol-row #:symbol-frame #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text #:health-text
                 #:building-activity
                 ;; saving

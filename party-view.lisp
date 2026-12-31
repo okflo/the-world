@@ -138,8 +138,8 @@ window was closed."
 
 (defun leave-as-host (view background)
   "Ask the host, if the game of VIEW should really end for everybody."
-  (when (equal "Leave" (offer-saving view background "Leave" "The game ends for everybody"
-                                     "Stay"))
+  (when (equal "Yes" (offer-saving view background "Yes"
+                                   "Surrender? The game ends for everybody" "No"))
     (setf (leaving-p view) t)))
 
 (defun others-there-p (view)

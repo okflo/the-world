@@ -33,6 +33,8 @@
   "Image of +SIGHT-IMAGES+ -> texture.")
 (defparameter +front-textures+ (make-hash-table)
   "Kind of tile -> texture with only the hills or trees, without the ground.")
+(defparameter +symbol-textures+ (make-hash-table)
+  "Style of the symbols of the tasks -> texture of its sheet, see SYMBOL-TEXTURE.")
 (defparameter +compass+ nil)
 
 (defparameter +ink+ '(203 55 60)
@@ -88,6 +90,34 @@ are COLORS, the keys are lists of kind and color (nil for the original one)."
                               (load-colored-texture img width color)))
                (raylib:unload-image img)))
     (raylib:unload-image sheet)))
+
+;;; The symbols of the tasks. Their sheets are drawn by assets/draw-symbols.py: a row for each
+;;; symbol, see +SYMBOL-PICTURES+, with the pictures of its movement.
+
+(defparameter +symbol-sheets+
+  '((:tools "symbols-tools.png") (:hands "symbols-hands.png") (:folk "symbols-folk.png"))
+  "Style of the symbols of the tasks -> the file with its pictures.")
+(defparameter +symbol-width+ 128
+  "Width and height of a picture in the sheets of the symbols.")
+
+(defun load-smooth-texture (filename)
+  "Return the texture of FILENAME, that also looks fine, when it is drawn much smaller."
+  (let ((texture (raylib:load-texture (assets-file filename)))
+        (type '(:struct raylib::%texture)))
+    (cffi:with-foreign-object (pointer type)
+      (setf (cffi:mem-ref pointer type) texture)
+      (raylib:gen-texture-mipmaps pointer)
+      (let ((texture (cffi:mem-ref pointer type)))
+        (raylib:set-texture-filter texture 2) ; trilinear
+        texture))))
+
+(defun symbol-texture (style)
+  "Return the texture with the symbols of STYLE, or nil, if they are drawn with lines.
+It is loaded, when it is needed for the first time, so the style can be changed at any time."
+  (or (gethash style +symbol-textures+)
+      (let ((filename (second (assoc style +symbol-sheets+))))
+        (when filename
+          (setf (gethash style +symbol-textures+) (load-smooth-texture filename))))))
 
 ;;; Animals peek out from behind hills and trees. So these are needed without the
 ;;; ground, to draw them once more in front of the animals.
@@ -413,6 +443,7 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
   (unload-sheet +overlay-textures+)
   (unload-sheet +sight-textures+)
   (unload-sheet +front-textures+)
+  (unload-sheet +symbol-textures+)
   (raylib:unload-texture +compass+)
   (setf +compass+ nil))
 

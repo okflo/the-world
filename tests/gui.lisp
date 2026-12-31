@@ -21,6 +21,48 @@
            (true (assoc name +task-symbols+) "~S has a symbol" name)
            (true (assoc name +activities+) "~S has a text" name)))
 
+(define-test symbol-styles
+  :parent gui
+  (is eq :tools +symbol-style+)
+  (loop for (name) in +task-symbols+
+        do
+           (true (symbol-row name) "~S has pictures" name))
+  (loop for (style filename) in +symbol-sheets+
+        do
+           (with-open-file (sheet (assets-file filename) :element-type '(unsigned-byte 8))
+             ;; width and height are at the beginning of a png-file
+             (flet ((read-number ()
+                      (loop with number = 0
+                            repeat 4
+                            do
+                               (setf number (+ (* 256 number) (read-byte sheet)))
+                            finally
+                               (return number))))
+               (file-position sheet 16)
+               (is = (* +symbol-width+ (getf +symbol-frames+ :number)) (read-number)
+                   "~S has all pictures" style)
+               (is = (* +symbol-width+ (length +symbol-pictures+)) (read-number)
+                   "~S has all rows" style)))))
+
+(define-test symbol-rows
+  :parent gui
+  (let* ((world (draw-world "wh."))
+         (anna (anna world)))
+    (flet ((row (kind x)
+             (symbol-row :harvest (finished-building world anna kind x 0))))
+      (is eql (symbol-row :gather) (row :sawmill 0) "Trees need an axe")
+      (is eql (symbol-row :stone) (row :mine 1) "It doesn't tell, if there is gold")
+      (is eql (symbol-row :harvest) (row :farm 2)))
+    (is eql (symbol-row :mount) (symbol-row :pick-up))
+    (false (symbol-row :nonsense))))
+
+(define-test symbol-frames
+  :parent gui
+  (let ((+symbol-frames+ '(:number 4 :seconds 2)))
+    (is equal '(0 0 1 3 0)
+        (mapcar (lambda (time) (symbol-frame :build time)) '(0 0.4 0.6 1.9 2.1)))
+    (is = 0 (symbol-frame :exhausted 1.9) "Nobody is working there")))
+
 (define-test activities
   :parent gui
   (without-needs

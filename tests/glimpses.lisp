@@ -201,3 +201,63 @@
                    (true nil "A cow has left the yard: ~A ~A" dx dy)))))
         finally
            (true t)))
+
+(define-test only-where-somebody-looks
+  :parent glimpses
+  (let* ((world (draw-world "...................."))
+         (anna (anna world))
+         (view (make-view world))
+         (farm (finished-building world anna :farm 0 0))
+         (tile (tile-at world 19 0)))
+    (flet ((moves-p ()
+             (loop for time from 0 to 2000
+                   thereis (shown-building-glimpse view farm time)))
+           (animals-p ()
+             (loop for time from 0 to 5000
+                   thereis (visible-sight view tile time)))
+           (look (number)
+             ;; everything is explored, but only seen now, if NUMBER isn't 0
+             (setf (visible anna) (make-array '(20 1) :initial-element number))))
+      (look 1)
+      (true (moves-p))
+      (true (animals-p))
+      (look 0)
+      (false (moves-p) "The cows stand still in the mist")
+      (false (animals-p) "There are no animals in the mist")
+      (without-fog
+        (true (moves-p))
+        (true (animals-p))))))
+
+(define-test elf-fetches-an-arrow
+  :parent glimpses
+  (flet ((arrow (passed)
+           ;; its shaft is the only line of that length and width
+           (find-if (lambda (part)
+                      (and (eq (first part) :line)
+                           (destructuring-bind (x1 y1 x2 y2 width color) (rest part)
+                             (declare (ignore color))
+                             (and (= 2 width)
+                                  (< 35 (sqrt (+ (expt (- x2 x1) 2) (expt (- y2 y1) 2))))))))
+                    (glimpse-parts :draw-bow passed)))
+         (bow (passed)
+           (getf (cddr (find '(103 48 57 70) (glimpse-parts :draw-bow passed)
+                             :key #'second :test #'equal))
+                 :dx)))
+    (false (arrow 0.1) "The hand is still empty")
+    (is = 0 (bow 0.2) "First the arrow, then the bow")
+    (destructuring-bind (x1 y1 x2 y2 &rest rest) (rest (arrow 0.2))
+      (declare (ignore rest))
+      (true (and (< x1 80) (< y1 78)) "Its end is above the shoulder")
+      (true (and (< x2 80) (> y2 y1)) "The rest is behind the back"))
+    (destructuring-bind (x1 y1 x2 y2 &rest rest) (rest (arrow 0.68))
+      (declare (ignore rest))
+      (true (< (abs (- y1 y2)) 0.01) "It lies on the bow")
+      (true (< 90 x1 x2)))
+    (false (arrow 0.95))))
+
+(define-test spot-has-the-color-of-the-owner
+  :parent glimpses
+  (let ((world (draw-world "..")))
+    (dolist (player (list (anna world) (bert world)))
+      (is equal (append (color player) '(200))
+          (spot-color (place-actor world player :elf '(0 0)))))))

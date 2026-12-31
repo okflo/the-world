@@ -254,7 +254,7 @@
     (start-party host)
     (let ((view (make-party-view host)))
       (choose-in-game-menu view :surrender)
-      (true (leaving-p view) "Nobody else is there")))
+      (is eq :surrender (dialog view) "Nobody else is there")))
   (with-party (host address)
     (let ((eva (join-party address "Eva")))
       (until (host eva) (own-index eva))
@@ -266,7 +266,7 @@
         (false (leaving-p view))
         (is eq :leave (dialog view) "It is asked before")
         (choose-in-game-menu guest-view :surrender)
-        (true (leaving-p guest-view))))))
+        (is eq :surrender (dialog guest-view) "It goes on without a guest")))))
 
 (define-test no-party
   :parent lobby

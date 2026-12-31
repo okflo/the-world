@@ -389,7 +389,49 @@ CLOSED: [2026-12-30 Wed]
 dwarfs can also build mines, 1.5times faster than farmers.
 -> their build-menu only shows the mine. Afterwards they begin to dig there. Computer players use
 idle dwarfs for it, too.
+*** DONE Surrender asks "Are you sure you want to surrender? Yes/No"
+CLOSED: [2026-12-30 Wed]
+- yes -> start screen
+- no -> resume playing
+- in multiplayer, this doesn't pause the game.
+-> Escape means "No". The host of a network game also gets "Save", as the game ends for everybody.
+When the game is over, it leaves without a question.
+*** SUGGESTED don't attack at first automatically?
+*** SUGGESTED add additionall to faction "neutral" for computer players
+*** Trade with cities/villages
+*** have neutral on map units that attach anyone
+*** TODO compass
+- compass in the right bottom corner, has to be tinted in the color of the team
+- clicking with the left mouse button at the compass and dragging it, rotates the map.
+- compass adjusts accordingly
 ** Eye candy / UX stuff
+*** DONE eyecandy on tiles only in visible areas
+CLOSED: [2026-12-31 Thu]
+- eyecandy of tiles is only allowed to happen in full visible areas (so, NOT in the light grey fog of war)
+-> the animals, what surfaces in the water, and the cows of the farms. The waves still move everywhere.
+*** DONE  make color of selected units (the spot at the bottom) in the color of the team 
+CLOSED: [2026-12-31 Thu]
+-> how strong it is: =+spot-opacity+=.
+*** left side - make legend of all symbols
+*** TODO farmer: additional eyecandy: puts the fork into the ground and puts his hands on his hips, and looks arround.
+*** DONE elves: before  streching the bow, the should fetch the arrow from behind.
+CLOSED: [2026-12-31 Thu]
+-> the arm reaches over the shoulder, takes an arrow out and lays it on the string; it takes 4.5 seconds now.
+*** DONE improve the symbols of "working", "training", "mining stones", "mining gold", and "fighting"
+CLOSED: [2026-12-30 Wed]
+- in case, I missed one add it
+- create at least 5 images with suggestions how they would look
+- don't make them as vector graphics
+- try, among others
+  - old-styled gothic symbols
+  - nordic runes
+  - cartoon like symbols
+  - alchemistic, sorcery like images
+- they have to be animated, at least as currently
+- make them in pure black and white
+-> each in a circle, no weights for training. The style is set with =+symbol-style+=: =:tools= (woodcut
+tools, the default), =:hands= (armoured hands), =:folk= (dwarfs, knights, and wizards) or =:lines= (the old
+ones). For going on board the ship of the game is shown.
 
 *** improve the action menue of actors
 **** DONE farmer
@@ -409,7 +451,6 @@ CLOSED: [2026-12-30 Wed]
 -> "Build >", "Work", "Gather >", "Search for gold", "Repair building", "Clear garbage", "Attack".
 "Work" and a click at a mine with gold and stone asks there, which one. Grain can be gathered by hand
 now, too: 10 per minute (=+gathering+= in economy.lisp).
-
 *** eyecandy for buildings
 **** DONE Farm
 CLOSED: [2026-12-30 Wed]
@@ -602,6 +643,10 @@ parts of the code were written by Claude under my direction.
 -> near the top of the readme and in "about", see +confession+.
 
 * bugs
+** TODO selecting multiple units puts white box wrong
+- selecting multiple units draws the white box at the right of the
+  former rubberband drawn for selection. this is wrong
+- instead the white box has to be drawn left of the most right unit.
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]
 windows 10 without opengl 3.3 (no driver of the graphics card, or a
