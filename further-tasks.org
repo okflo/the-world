@@ -399,10 +399,26 @@ When the game is over, it leaves without a question.
 *** SUGGESTED don't attack at first automatically?
 *** SUGGESTED add additionall to faction "neutral" for computer players
 *** Trade with cities/villages
+- new building: a trading outpost (generate a
+  building in the general style of the game).
+- building it costs gold!
+- you can only build trading outpost in the area of about 10 tiles
+  from your oldest building
+- trading outposts offer to train caravans
+- You can establish trading routes with villages and cities on the
+  map
+- for that you send the caravan to a village or a city.
+- following the caravan will travel between the villa and the city or village.
+- each time the caravan returns, you get some gold (approx. half of,
+  what a goldmine would produce)
+
 *** have neutral on map units that attach anyone
-*** TODO rearrange the order of the build menue of the farmer
+*** DONE rearrange the order of the build menue of the farmer
+CLOSED: [2026-12-31 Thu]
 rearrange the order of the build menue in the order of the techtree,
 starting from the farm at first, then sawmill, then mine, etc
+-> then barracks, defence tower, wizards' tower, honey tree, eyrie; the harbour, that needs nothing, is
+the last one. It can be changed with =+build-order+=.
 *** DONE compass
 CLOSED: [2026-12-31 Thu]
 - compass in the right bottom corner, has to be tinted in the color of the team
@@ -410,17 +426,26 @@ CLOSED: [2026-12-31 Thu]
 - compass adjusts accordingly
 -> the ground turns to any angle, buildings, actors and symbols stay upright. Close to north, east, south
 or west it snaps there (=+compass-snap+=). The minimap doesn't turn. The angle is saved with the game.
-**** TODO left doubleclick at the compass make the map back to straight north
-**** TODO compass: change tinting, what is black has to stay black.
+**** DONE left doubleclick at the compass make the map back to straight north
+CLOSED: [2026-12-31 Thu]
+**** DONE compass: change tinting, what is black has to stay black.
+CLOSED: [2026-12-31 Thu]
+-> the needle and letters are black, the ground has the color of the player, stronger than before
+(=+compass-tint+=).
 
-*** TODO touching the edge of the window with the mousepointer moves the map into that direction in a slow way.
+*** DONE touching the edge of the window with the mousepointer moves the map into that direction in a slow way.
+CLOSED: [2026-12-31 Thu]
+-> 300 pixels per second (=+edge-speed+=, 0 switches it off), until the edge of the map is in the middle of
+the window. Corners move it diagonally.
 ** Eye candy / UX stuff
 
 *** DONE eyecandy on tiles only in visible areas
 CLOSED: [2026-12-31 Thu]
 - eyecandy of tiles is only allowed to happen in full visible areas (so, NOT in the light grey fog of war)
 -> the animals, what surfaces in the water, and the cows of the farms. The waves still move everywhere.
-**** TODO eyecandy: water should also only be animated in the visible area.
+**** DONE eyecandy: water should also only be animated in the visible area.
+CLOSED: [2026-12-31 Thu]
+-> in the mist it stands still.
 
 *** DONE  make color of selected units (the spot at the bottom) in the color of the team 
 CLOSED: [2026-12-31 Thu]

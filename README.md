@@ -104,7 +104,8 @@ corner.
 | **Shift + right click** | go there afterwards: set as many stops on the way as you like |
 | **Middle drag**, or **Space** | move the map |
 | **Wheel** | zoom |
-| **Left drag** at the **compass** | turn the map |
+| Pointer at the **edge** of the window | move the map slowly |
+| **Left drag** at the **compass** | turn the map, a double click turns it back to north |
 | **Ctrl** and **1** to **9** | remember a group, the number alone selects and shows it again |
 | **H** | home, to your oldest building |
 | **C** | back to your people |

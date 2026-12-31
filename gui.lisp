@@ -109,6 +109,8 @@ rightmost one and at the left of the leftmost one, where the popup may be.")
    (turning :initform nil :accessor turning
             :documentation "While the compass is dragged: the angle between the rotation of the map
 and the direction of the pointer. Otherwise nil.")
+   (compass-click :initform nil :accessor compass-click
+                  :documentation "The time of the last click at the compass or nil, see DOUBLE-CLICK-P.")
    (press :initform nil :accessor press
           :documentation "While the mouse-button is pressed on the map: list of the
 position there, the tile and the moving actor or nil. Otherwise nil.")
@@ -495,11 +497,27 @@ Sometimes, something surfaces there."
                     in (sight-poses :surface sight passed seed)
                   collect (list (find-texture kind +tile-textures+) visible))))))
 
+(defun moving-and-still-water (view tiles)
+  "Return two lists of those of TILES, that ripple: the ones in sight of the player, and the others."
+  (loop for tile in (remove-if-not #'rippling-p tiles)
+        if (visible-p (player view) (coords tile))
+          collect tile into moving
+        else
+          collect tile into still
+        finally
+           (return (list moving still))))
+
 (defun draw-water (view tiles)
-  "Draw those of TILES, that ripple."
-  (set-shader-time +ripple-shader+ +ripple-time+ (raylib:get-time))
+  "Draw those of TILES, that ripple. The water only moves, where the player sees it."
+  (destructuring-bind (moving still) (moving-and-still-water view tiles)
+    (draw-water-at view still 0)
+    (draw-water-at view moving (raylib:get-time))))
+
+(defun draw-water-at (view tiles time)
+  "Draw the waters TILES with the ripples, they have at TIME."
+  (set-shader-time +ripple-shader+ +ripple-time+ time)
   (raylib:with-shader-mode (+ripple-shader+)
-    (loop for tile in (remove-if-not #'rippling-p tiles)
+    (loop for tile in tiles
           for (x y) = (coords tile)
           do
              (multiple-value-bind (source-x source-y) (ripple-source-area tile)
@@ -1057,11 +1075,19 @@ An action is a list of its name and arguments."
             (list '(:dismount)))
           (ship-actions view)))
 
+(defparameter +build-order+
+  '(:farm :sawmill :mine :barracks :defence-tower :wizards-tower :honey-tree :eyrie :harbour)
+  "The order of the buildings in the build-menu: what is needed comes before what needs it. Others
+follow at the end.")
+
 (defun build-actions (view)
   "Return the actions to build something, that are listed in the build-menu. These are all
 buildings, that the selected actors can build, also the ones, that aren't possible yet, see
-MISSING-NEEDS."
-  (loop for kind in (buildable-kinds)
+MISSING-NEEDS. Their order is +BUILD-ORDER+."
+  (loop for kind in (stable-sort (buildable-kinds) #'<
+                                 :key (lambda (kind)
+                                        (or (position kind +build-order+)
+                                            (length +build-order+))))
         when (able-for-action view (list :build kind))
           collect (list :build kind)))
 
@@ -2204,7 +2230,7 @@ ones do something."
          (let ((mouse (raylib:get-mouse-position)))
            (click-minimap view (- (vx mouse) x) (- (vy mouse) y)))))
       ((mouse-over-compass-p)
-       (setf (turning view) (- (rotation view) (compass-direction (raylib:get-mouse-position)))))
+       (click-compass view (raylib:get-time) (raylib:get-mouse-position)))
       (kind
        (place-actor-on-selected-tile view kind))
       ((mouse-over-actors-menu-header-p)
@@ -2312,6 +2338,7 @@ ones do something."
         (setf (raylib:camera2d-target (camera view))
               (v+ (raylib:camera2d-target (camera view))
                   delta))))
+    (scroll-at-edge view)
     ;; mouse-button-right
     (when (mouse-button-pressed-p :mouse-button-right)
       (cond
@@ -2344,7 +2371,7 @@ ones do something."
            (setf (work-choice view) nil)
            (handle-map-click view))))))
 
-;;; The compass: it has the color of the player, dragging it turns the map
+;;; The compass: its ground has the color of the player, dragging it turns the map
 
 (defparameter +compass-radius+ 75
   "Radius of the compass in pixels.")
@@ -2384,14 +2411,41 @@ ones do something."
           (raylib:camera2d-target camera) place
           (raylib:camera2d-rotation camera) (float (snapped-rotation angle) 1.0))))
 
+(defparameter +double-click-seconds+ 0.4
+  "Two clicks within that many seconds are a double click.")
+
+(defun double-click-p (last now)
+  "Return true, if a click at the time NOW is the second one of a double click. LAST is the time of the
+one before or nil."
+  (and last (<= (- now last) +double-click-seconds+)))
+
+(defun click-compass (view now mouse &optional (width (raylib:get-screen-width))
+                                       (height (raylib:get-screen-height)))
+  "Begin to turn the map with the pointer at MOUSE. A double click turns it back to north. NOW is the
+time, WIDTH and HEIGHT are the ones of the window."
+  (cond
+    ((double-click-p (compass-click view) now)
+     (setf (compass-click view) nil
+           (turning view) nil)
+     (turn-map view 0 width height))
+    (t
+     (setf (compass-click view) now
+           (turning view) (- (rotation view)
+                             (compass-direction mouse (compass-center width height)))))))
+
+(defparameter +compass-tint+ 0.45
+  "How strong the color of the player is on the ground of the compass, from 0 (white) to 1.")
+
 (defun compass-ground (player)
-  "Return the color of the ground of the compass for PLAYER: a pale one, partly transparent."
-  (append (mapcar (lambda (part) (round (+ (* 0.18 part) (* 0.82 255)))) (color player))
-          '(215)))
+  "Return the color of the ground of the compass for PLAYER, partly transparent. See +COMPASS-TINT+."
+  (append (mapcar (lambda (part)
+                    (round (+ (* +compass-tint+ part) (* (- 1 +compass-tint+) 255))))
+                  (color player))
+          '(225)))
 
 (defun draw-compass (view)
-  "Draw the compass in the lower right corner of the window in the color of the player. It shows, how
-the map is turned."
+  "Draw the compass in the lower right corner of the window, black on the color of the player. It shows,
+how the map is turned."
   (destructuring-bind (x y) (compass-center)
     (let ((width (raylib:texture-width +compass+))
           (height (raylib:texture-height +compass+)))
@@ -2399,14 +2453,63 @@ the map is turned."
                           (part-color (compass-ground (player view))))
       (when (or (turning view) (mouse-over-compass-p))
         (raylib:draw-circle-lines x y (float +compass-radius+ 1.0) (player-color (player view))))
-      (loop for (shift color) in (list (list 1 :white) (list 0 (player-color (player view))))
-            do
-               (raylib:draw-texture-pro
-                +compass+
-                (raylib:make-rectangle :x 0 :y 0 :width width :height height)
-                (raylib:make-rectangle :x (+ x shift) :y (+ y shift) :width width :height height)
-                (vec (/ width 2) (/ height 2))
-                (float (rotation view) 1.0) color)))))
+      ;; with white, the texture keeps its own color: black
+      (raylib:draw-texture-pro
+       +compass+
+       (raylib:make-rectangle :x 0 :y 0 :width width :height height)
+       (raylib:make-rectangle :x x :y y :width width :height height)
+       (vec (/ width 2) (/ height 2))
+       (float (rotation view) 1.0) :white))))
+
+;;; The pointer at the edge of the window moves the map
+
+(defparameter +edge-width+ 6
+  "If the pointer is closer to the edge of the window than that many pixels, the map moves.")
+(defparameter +edge-speed+ 300
+  "How many pixels per second the map moves then. With 0, it doesn't.")
+
+(defun edge-direction (mouse width height)
+  "Return, which edges of a window of WIDTH and HEIGHT the position MOUSE touches, as list: -1 for the
+left one, 1 for the right one, else 0, and the same for the upper and the lower one."
+  (flet ((side (place size)
+           (cond
+             ((< place +edge-width+) -1)
+             ((>= place (- size +edge-width+)) 1)
+             (t 0))))
+    (list (side (vx mouse) width) (side (vy mouse) height))))
+
+(defun scroll-map (view direction seconds &optional (width (raylib:get-screen-width))
+                                            (height (raylib:get-screen-height)))
+  "Move the map for SECONDS to DIRECTION, see EDGE-DIRECTION. The center of the window of WIDTH and
+HEIGHT doesn't leave the map."
+  (let* ((camera (camera view))
+         (center (raylib:get-screen-to-world-2d (vec (/ width 2) (/ height 2)) camera))
+         (way (/ (* +edge-speed+ seconds) (raylib:camera2d-zoom camera))))
+    (flet ((shift (place step size)
+             ;; somebody may have dragged it beyond the edge: then it only comes back
+             (- (clamp (+ place step) (min place 0) (max place size)) place)))
+      (destructuring-bind ((right down) (columns rows))
+          (list (map-place view (* way (first direction)) (* way (second direction)))
+                (size (playfield (world view))))
+        (setf (raylib:camera2d-target camera)
+              (v+ (raylib:camera2d-target camera)
+                  (vec (shift (vx center) right (* +tile-width+ columns))
+                       (shift (vy center) down (* +tile-height+ rows)))))))))
+
+(defun scroll-at-edge (view)
+  "Move the map, if the pointer touches the edge of the window. It doesn't, while the map is dragged or
+turned, the pointer is somewhere else, or above a list."
+  (when (and (raylib:is-cursor-on-screen)
+             (raylib:is-window-focused)
+             (not (turning view))
+             (not (mouse-button-down-p :mouse-button-middle))
+             (not (raylib:is-key-down :key-space))
+             (not (mouse-over-menu-p view)))
+    (let ((direction (edge-direction (raylib:get-mouse-position) (raylib:get-screen-width)
+                                     (raylib:get-screen-height))))
+      (unless (equal direction '(0 0))
+        ;; a long pause between two pictures isn't a jump
+        (scroll-map view direction (min 0.1 (raylib:get-frame-time)))))))
 
 (defun group-by (key actors)
   "Return a list of lists of the ACTORS, for which KEY returns EQUAL values."

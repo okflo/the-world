@@ -746,9 +746,8 @@ She has already explored everything."
          (view (make-view world)))
     (setf (selected-actors view)
           (list (place-actor world player :farmer '(0 0))))
-    (is equal (loop for (kind . properties) in +overlays+
-                    when (getf properties :cost)
-                      collect (list :build kind))
+    (is equal (loop for kind in +build-order+
+                    collect (list :build kind))
         (build-actions view) "All of them, also the ones, that aren't possible yet")
     (is string= "Only at the coast or a river"
         (action-problem view '(:build :harbour) (tile-at world 0 1)))
@@ -1388,7 +1387,7 @@ She has already explored everything."
   (let ((world (draw-world ".")))
     (isnt equal (compass-ground (anna world)) (compass-ground (bert world)))
     (dolist (part (compass-ground (anna world)))
-      (true (<= 200 part 255) "It is pale")))
+      (true (<= 130 part 255) "It is pale enough for the black needle")))
   ;; the angle is saved
   (let* ((world (draw-world "."))
          (view (make-view world))
@@ -1400,6 +1399,99 @@ She has already explored everything."
     ;; an older game doesn't know it
     (restore-view other '(:zoom 1.0))
     (is = 120 (rotation other))))
+
+(define-test compass-double-click
+  :parent gui
+  (false (double-click-p nil 10))
+  (true (double-click-p 10 10.2))
+  (false (double-click-p 10 11))
+  (let* ((view (make-view (draw-world ".")))
+         (mouse (3d-vectors:vec 950 900)))
+    (turn-map view 120 1000 1000)
+    (click-compass view 10 mouse 1000 1000)
+    (is = 120 (rotation view) "A single click doesn't turn it")
+    (true (turning view))
+    (click-compass view 12 mouse 1000 1000)
+    (is = 120 (rotation view) "That was too late")
+    (click-compass view 12.2 mouse 1000 1000)
+    (is = 0 (rotation view))
+    (false (turning view))
+    (false (compass-click view) "A third click isn't one more double click")))
+
+(define-test edge-of-window
+  :parent gui
+  (flet ((direction (x y)
+           (edge-direction (3d-vectors:vec x y) 1000 800)))
+    (is equal '(0 0) (direction 500 400))
+    (is equal '(-1 0) (direction 0 400))
+    (is equal '(1 0) (direction 999 400))
+    (is equal '(0 -1) (direction 500 2))
+    (is equal '(1 1) (direction 998 799))
+    (is equal '(0 0) (direction 30 770)))
+  (let* ((view (make-view (draw-world "....." "....." ".....")))
+         (camera (the-world::camera view)))
+    (flet ((center ()
+             (let ((place (raylib:get-screen-to-world-2d (3d-vectors:vec 500 400) camera)))
+               (list (round (the-world::vx place)) (round (the-world::vy place)))))
+           (start (x y angle)
+             (setf (raylib:camera2d-zoom camera) 0.5
+                   (raylib:camera2d-rotation camera) angle
+                   (raylib:camera2d-offset camera) (3d-vectors:vec 500 400)
+                   (raylib:camera2d-target camera) (3d-vectors:vec x y)))
+           (scroll (direction seconds)
+             (scroll-map view direction seconds 1000 800)))
+      (let ((+edge-speed+ 100))
+        (start 600 400 0.0)
+        (scroll '(1 0) 1)
+        (is equal '(800 400) (center) "100 pixels of the window")
+        (scroll '(-1 -1) 1/2)
+        (is equal '(700 300) (center))
+        (scroll '(1 1) 100)
+        (is equal '(1280 768) (center) "It stops at the edge of the map")
+        (start -500 400 0.0)
+        (scroll '(-1 0) 1)
+        (is equal '(-500 400) (center) "Not further away")
+        (scroll '(1 0) 1)
+        (is equal '(-300 400) (center) "But back")
+        ;; east is at the bottom: the right edge shows, what is in the north
+        (start 600 400 90.0)
+        (scroll '(1 0) 1)
+        (is equal '(600 200) (center)))
+      (let ((+edge-speed+ 0))
+        (start 600 400 0.0)
+        (scroll '(1 0) 1)
+        (is equal '(600 400) (center))))))
+
+(define-test build-order
+  :parent gui
+  (false (set-exclusive-or +build-order+ (buildable-kinds)) "Each building has its place")
+  (loop for (kind . before) on (reverse +build-order+)
+        do
+           (dolist (need (kind-property +overlays+ kind :needs))
+             (when (assoc need +overlays+)
+               (true (member need before) "~A is after ~A" kind need))))
+  (let* ((world (draw-world "."))
+         (view (make-view world)))
+    (setf (selected-actors view) (list (place-actor world (anna world) :farmer '(0 0))))
+    (is equal +build-order+ (mapcar #'second (build-actions view)))
+    (let ((+build-order+ '(:mine :farm)))
+      (is equal '(:mine :farm) (subseq (mapcar #'second (build-actions view)) 0 2))
+      (is = (length (buildable-kinds)) (length (build-actions view)) "The others follow"))))
+
+(define-test still-water
+  :parent gui
+  (let* ((world (draw-world "~~~~~~~~~~~~~~~~~~~~~~~~." "........................."))
+         (view (make-view world))
+         (tiles (loop for x from 0 to 24 collect (tile-at world x 0)))
+         (+features+ (list* :fog-of-war t +features+)))
+    (place-actor world (anna world) :farmer '(0 1))
+    (advance world 0.1)
+    (destructuring-bind (moving still) (moving-and-still-water view tiles)
+      (true (member (tile-at world 0 0) moving))
+      (true (member (tile-at world 23 0) still) "Nobody is there")
+      (is = 24 (+ (length moving) (length still)) "The meadow isn't water"))
+    (let ((+features+ (list* :fog-of-war nil +features+)))
+      (is equal '(24 0) (mapcar #'length (moving-and-still-water view tiles))))))
 
 (define-test upright-keeps-variables
   :parent gui

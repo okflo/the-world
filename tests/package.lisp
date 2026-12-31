@@ -95,7 +95,8 @@
                 #:+glimpses+ #:+glimpse-pause+ #:current-glimpse #:glimpse-parts
                 #:shown-glimpse #:visible-sight #:shown-building-glimpse #:spot-color #:rotation #:upright #:upright-at-tile #:upright-place #:map-place #:screen-place
                 #:tile-corner #:turn-map #:center-map-at #:actor-place #:popup-sides #:snapped-rotation #:tiles-currently-visible
-                #:compass-center #:compass-direction #:compass-ground #:turned #:span
+                #:compass-center #:compass-direction #:compass-ground #:click-compass #:compass-click #:turning #:double-click-p
+                #:edge-direction #:scroll-map #:+edge-speed+ #:+build-order+ #:build-actions #:moving-and-still-water #:turned #:span
                 #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; game
                 #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers

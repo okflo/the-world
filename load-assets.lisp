@@ -100,20 +100,6 @@ are COLORS, the keys are lists of kind and color (nil for the original one)."
 (defparameter +symbol-width+ 128
   "Width and height of a picture in the sheets of the symbols.")
 
-(defun load-white-texture (filename)
-  "Return the texture of FILENAME with white instead of any other color, so it can be drawn in each one."
-  (let* ((image (raylib:load-image (assets-file filename)))
-         (texture (raylib:load-texture-from-image image))
-         (pixels (raylib:load-image-colors image)))
-    (dotimes (i (* (raylib:texture-width texture) (raylib:texture-height texture)))
-      (dotimes (part 3)
-        (setf (cffi:mem-ref pixels :unsigned-char (+ (* 4 i) part)) 255)))
-    (raylib:update-texture texture pixels)
-    (raylib:unload-image-colors pixels)
-    (raylib:unload-image image)
-    (raylib:set-texture-filter texture 1) ; bilinear
-    texture))
-
 (defun load-smooth-texture (filename)
   "Return the texture of FILENAME, that also looks fine, when it is drawn much smaller."
   (let ((texture (raylib:load-texture (assets-file filename)))
@@ -438,7 +424,8 @@ This happens in each frame, while the fog is clearing, so it has to be fast."
   (load-sights)
   (load-fog)
   (load-gray)
-  (setf +compass+ (load-white-texture "compass-small.png")))
+  (setf +compass+ (raylib:load-texture (assets-file "compass-small.png")))
+  (raylib:set-texture-filter +compass+ 1)) ; bilinear
 
 (defun unload-sheet (textures)
   "Unload all textures of the hash-table TEXTURES and remove them from it."

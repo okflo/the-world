@@ -111,7 +111,9 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 | Shift and right click                | let them go there after the places, they are already sent to |
 | right click, while choosing a target | cancel it                                                    |
 | middle drag, or Space                | move the map                                                 |
+| pointer at the edge of the window    | move the map slowly into this direction                      |
 | left drag at the compass             | turn the map                                                 |
+| double click at the compass          | turn it back, north is at the top                            |
 | wheel                                | zoom, or scroll the list, if the pointer is above it         |
 
 ** Keys
@@ -464,7 +466,8 @@ harbour
 | =:harbour=       |                              | paper ship, ship            | at the coast or a river              |
 
 The needed buildings have to be finished, own ones, and still there (=missing-needs=). If one is lost
-later, what was built with it stays. The menu to build shows all buildings. The ones, that aren't
+later, what was built with it stays. The menu to build shows all buildings in the order of this tree
+(=+build-order+=). The ones, that aren't
 possible yet, are gray and show, what they need, instead of what they cost. Clicking on them
 shows it as a message, too.
 
@@ -677,7 +680,7 @@ paused or being saved, or before the host leaves the others, =run-dialog= does i
 - /The menu of farmers/: building and gathering have a =submenu=, that unfolds beside their button
   (=submenu-actions=). "Work" sends them to a building. If there are several resources, f.e. in a mine,
   where gold was found, a small box below it asks, which one (=work-choice=, =work-options=).
-- /Drawing/: water with its ripples, then tiles, buildings, ways, actors, shots, symbols of
+- /Drawing/: water, whose ripples only move in sight of the player (=moving-and-still-water=), then tiles, buildings, ways, actors, shots, symbols of
   tasks and fog; above it the menu, the popup and the minimap.
 - /Turning/: dragging the compass sets the rotation of the camera (=turn-map=), raylib then turns all
   that is drawn. The ground turns, but buildings, actors and symbols are drawn within =upright=, that
@@ -1204,11 +1207,30 @@ In =gui.lisp=:
 
 In =gui.lisp=:
 
-| Variable             | Default |   | Effect                                                                                      |
-|----------------------+---------+---+---------------------------------------------------------------------------------------------|
-| =+compass-radius+=   | =75=    |   | its radius in pixels                                                                        |
-| =+compass-distance+= | =100=   |   | from its center to the edges of the window                                                  |
-| =+compass-snap+=     | =5=     |   | the map turns to exactly north, east, south or west, if it is closer than that many degrees |
+| Variable                 | Default |   | Effect                                                                                      |
+|--------------------------+---------+---+---------------------------------------------------------------------------------------------|
+| =+compass-radius+=       | =75=    |   | its radius in pixels                                                                        |
+| =+compass-distance+=     | =100=   |   | from its center to the edges of the window                                                  |
+| =+compass-tint+=         | =0.45=  |   | how strong the color of the player is on its ground, from 0 (white) to 1                    |
+| =+double-click-seconds+= | =0.4=   |   | two clicks within that time turn the map back to north                                      |
+| =+compass-snap+=         | =5=     |   | the map turns to exactly north, east, south or west, if it is closer than that many degrees |
+
+*** Edge of the window
+
+In =gui.lisp=:
+
+| Variable       | Default |   | Effect                                                                    |
+|----------------+---------+---+---------------------------------------------------------------------------|
+| =+edge-width+= | =6=     |   | if the pointer is closer to the edge than that many pixels, the map moves |
+| =+edge-speed+= | =300=   |   | how many pixels per second, 0 for not at all                              |
+
+*** Order of the menu to build
+
+In =gui.lisp=:
+
+| Variable        | Default |   | Effect                                                           |
+|-----------------+---------+---+------------------------------------------------------------------|
+| =+build-order+= | /list/  |   | the order of the buildings in the menu, others follow at the end |
 
 *** Symbols and words for tasks
 
@@ -1405,7 +1427,7 @@ themselves. Dwarfs are both, warriors and miners: with nothing to do, they fight
 2. Add its image (256 x 256) to the end of =overlays_sheet.png=.
 3. If computer players should build it, add it to =+computer-plan+=.
 
-The menu finds it by itself.
+The menu finds it by itself and shows it at the end, its place there is part of =+build-order+=.
 
 ** A new attack
 
