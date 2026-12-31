@@ -34,7 +34,7 @@
     +start-actors+ +seconds-per-step+ +directions+
     +sight-distance+ +watch-seconds+ +queue-max+ +actors-per-farm+ +news-size+
     +attacks+ +alert-distance+ +chase-distance+ +healing-rate+ +spell-need+ +shot-rest+ +building-top+
-    +ways-per-step+ +tasks+ +repair-rate+ +repair-cost+ +gathering+
+    +ways-per-step+ +tasks+ +trading-places+ +trade-rate+ +repair-rate+ +repair-cost+ +gathering+
     +thinking-seconds+ +computer-plan+ +computer-stock+ +computer-savings+
     +computer-farmers+ +computer-searchers+ +computer-workers+ +computer-reserve+
     +computer-guards+ +computer-army+ +computer-home+ +computer-scouts+

@@ -39,6 +39,8 @@ it still exists."
           (shown-news new) (shown-news view)
           (turning new) (turning view)
           (compass-click new) (compass-click view)
+          (legend-first new) (legend-first view)
+          (legend-grip new) (legend-grip view)
           (game-menu-open-p new) (game-menu-open-p view)
           (dialog new) (dialog view)
           (leaving-p new) (leaving-p view))

@@ -31,6 +31,8 @@ computer players, or **with your friends via network**.
 - **Dwarfs.** Nobody digs faster for stone and gold, and nobody swears more.
 - **Ships.** Build a harbour, take your army on board, and land where nobody expects you.
   Or bring cannons.
+- **Trade.** Send caravans to villages, cities and allies, and they come home with gold. If nobody
+  robs them on their way.
 - **Opponents who play fair.** The computer players follow the same rules as you, and only
   know what they have seen themselves. Ally with some of them, or take on all five.
 - **Friends and rivals.** Up to six people play together via network, on Linux and Windows, with
@@ -52,12 +54,14 @@ computer players, or **with your friends via network**.
 | **Amazon** | fast, with a strong crossbow, and a dagger for those who come too close |
 | **Wizard** | fireball, lightning, frost and healing; fragile, so protect them |
 | **Dwarf** | digs and builds mines 1.5 times as fast as a farmer, hits nearly as hard as an orc, and is quick between stones; can't stand the sky |
+| **Caravan** | three donkeys, that bring gold from villages and cities; nice, but helpless |
 | **Dragon** | flies over everything, sees far and burns groups with its fiery breath; ruinously expensive |
 | **Colibri** | the fastest of all, but weak and not made for mountains; with an amazon on its back, its bolts shatter even buildings from afar |
 | **Paper ship** | cheap and quick to fold, carries one or two people |
 | **Ship** | carries a whole crew and has cannons |
 
-They are trained in farms, barracks, mines, the wizards' tower, eyries, honey trees and harbours.
+They are trained in farms, barracks, mines, the wizards' tower, eyries, honey trees, harbours
+and trading outposts.
 Sawmills and mines bring in what you need for them, and defence towers watch over it all.
 
 ## What needs what

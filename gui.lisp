@@ -38,7 +38,7 @@ it rests between the jumps, if it is faster, the jumps are shorter.")
     ;; they stay on the water
     (:swan . 0.05) (:ship . 0.04) (:paper-ship . 0.04)
     ;; short legs
-    (:dwarf . 0.2))
+    (:dwarf . 0.2) (:caravan . 0.08))
   "Kind of actor -> height of its jumps, if it isn't +JUMP-HEIGHT+.")
 
 (defparameter +path-color+ nil
@@ -109,6 +109,16 @@ rightmost one and at the left of the leftmost one, where the popup may be.")
    (turning :initform nil :accessor turning
             :documentation "While the compass is dragged: the angle between the rotation of the map
 and the direction of the pointer. Otherwise nil.")
+   (routes :initform (make-hash-table :test 'equal) :reader routes
+           :documentation "List of the coords of a trading partner and an outpost -> the coords on the way
+between them, see ROUTE-WAY.")
+   (legend-open-p :initform t :accessor legend-open-p
+                  :documentation "True, if the legend of the symbols is unfolded.")
+   (legend-first :initform 0 :accessor legend-first
+                 :documentation "The number of the symbol, the legend is scrolled to.")
+   (legend-grip :initform nil :accessor legend-grip
+                :documentation "While the scrollbar of the legend is dragged: where the pointer holds
+the part to drag, in pixels from its upper end. Otherwise nil.")
    (compass-click :initform nil :accessor compass-click
                   :documentation "The time of the last click at the compass or nil, see DOUBLE-CLICK-P.")
    (press :initform nil :accessor press
@@ -859,6 +869,7 @@ Moving actors may reach into the window from the tiles around."
       (mouse-over-minimap-p view)
       (mouse-over-compass-p)
       (mouse-over-player-list-p view)
+      (mouse-over-legend-p view)
       (mouse-over-result-p view)
       (mouse-over-pause-p view)
       (mouse-over-actors-menu-p view)
@@ -1063,6 +1074,8 @@ An action is a list of its name and arguments."
             (list '(:repair)))
           (when (able-actors view :clear)
             (list '(:clear)))
+          (when (able-actors view :trade)
+            (list '(:trade)))
           (when (able-actors view :attack)
             (list '(:attack)))
           (loop for attack in (choosable-attacks view)
@@ -1076,7 +1089,8 @@ An action is a list of its name and arguments."
           (ship-actions view)))
 
 (defparameter +build-order+
-  '(:farm :sawmill :mine :barracks :defence-tower :wizards-tower :honey-tree :eyrie :harbour)
+  '(:farm :sawmill :mine :barracks :defence-tower :wizards-tower :honey-tree :eyrie :harbour
+    :trading-outpost)
   "The order of the buildings in the build-menu: what is needed comes before what needs it. Others
 follow at the end.")
 
@@ -1165,7 +1179,7 @@ mine\", or nil, if there is everything."
   "Return the height of the button for ACTION."
   (ecase (first action)
     ((:search :harvest :gather :attack :produce :repair :clear :build-menu :gather-menu :work-on
-      :board :mount :dismount :load :anchor
+      :board :mount :dismount :load :anchor :trade
       :unload :leave :stop-training)
      30)
     ;; with an image and the cost
@@ -1478,11 +1492,8 @@ already are, it stays. Instead of somebody on board, the ship is shown, instead 
           (apply #'center-map-at view (map-place view (- x (/ covered 2 zoom)) y)))))))
 
 (defun home-building (view)
-  "Return the oldest building of the player, that still stands, or nil. Unfinished ones only count, if
-there is no other."
-  (let ((buildings (reverse (player-buildings (world view) (player view)))))
-    (or (find-if #'finished-p buildings)
-        (first buildings))))
+  "Return the oldest building of the player, that still stands, or nil, see OLDEST-BUILDING."
+  (oldest-building (world view) (player view)))
 
 (defun show-home (view)
   "Center the map at the home of the player: the oldest building, or, without any, the first actor."
@@ -1961,16 +1972,24 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
     (when (and mounts riders)
       (give-order view :mount (mapcar #'id riders) (mapcar #'id mounts)))))
 
+(defun order-trading (view tile)
+  "Let the selected caravans trade with TILE. Return true, if they do."
+  (let ((caravans (able-actors view :trade)))
+    (when (and caravans (seen-p view (coords tile)))
+      (give-order view :trade (mapcar #'id caravans) (coords tile)))))
+
 (defun send-to-tile (view tile)
   "Send the selected actors to TILE or let them attack, if an enemy is there. If it is
 an own anchored ship, they get on board, unless ships are selected as well. If all of them can
-ride on somebody there, they do so."
+ride on somebody there, they do so, and caravans trade with villages and cities."
   (setf (chosen-action view) nil)
   (or (order-attack view tile)
       (and (null (selected-ships view))
            (order-boarding view tile))
       (and (every (lambda (actor) (able-p actor :mount)) (selected-actors view))
            (order-mounting view tile))
+      (and (every (lambda (actor) (able-p actor :trade)) (selected-actors view))
+           (order-trading view tile))
       (give-order view :move (mapcar #'id (selected-actors view)) (coords tile))))
 
 (defun send-on (view tile)
@@ -2073,6 +2092,15 @@ are already sent to."
       ((every (lambda (weight) (> weight (free-capacity ship))) weights)
        "No space left"))))
 
+(defun trading-problem (view tile)
+  "Return, why none of the selected caravans can trade with TILE, or nil."
+  (let ((problems (loop for actor in (able-actors view :trade)
+                        collect (trade-problem (world view) (player view) actor (coords tile)))))
+    (unless (member nil problems)
+      (ecase (first problems)
+        (:impossible "Only with villages, cities and allies")
+        (:outpost "No trading outpost can be reached")))))
+
 (defun action-problem (view action tile)
   "Return, why the selected actors can't do ACTION on TILE, as text or nil."
   (destructuring-bind (name &optional kind) action
@@ -2091,6 +2119,8 @@ are already sent to."
       ((eq name :mount)
        (unless (mounts-at view tile)
          "Nobody to ride on"))
+      ((eq name :trade)
+       (trading-problem view tile))
       ((and (eq name :harvest) (overlay tile) (harvestable-kinds (overlay tile))
             (notany (lambda (actor) (useful-in-p actor (overlay tile)))
                     (able-actors view :harvest)))
@@ -2112,6 +2142,8 @@ are already sent to."
                         "There is a building"))
          (:ground "Not on this ground")
          (:beside "Only at the coast or a river")
+         (:far (format nil "Only up to ~D tiles from your oldest building"
+                       (kind-property +overlays+ kind :near-home)))
          (:needs (needs-text view kind))
          (:cost "Too expensive")
          (:impossible "Not possible")))
@@ -2161,6 +2193,11 @@ are already sent to."
                 (format nil "Go on board~@[  ~A~]"
                         (when ship (load-text (list ship))))))
       (:mount "Ride")
+      (:trade (format nil "Trade~@[ with this ~(~A~)~]"
+                      (when (trading-partner-p (player view) tile)
+                        (kind-name (if (trading-outpost-p (overlay tile))
+                                       :trading-outpost
+                                       (kind tile))))))
       (:clear (format nil "Clear up~@[  ~A~]"
                       ;; the first one pays
                       (when (and (garbage-p (overlay tile))
@@ -2225,6 +2262,8 @@ ones do something."
        (when (multiple-value-call #'mouse-over-area-p (new-game-area view))
          (choose-in-game-menu view :surrender)))
       ((mouse-over-player-list-p view))
+      ((mouse-over-legend-p view)
+       (click-legend view))
       ((mouse-over-minimap-p view)
        (multiple-value-bind (x y) (minimap-area view)
          (let ((mouse (raylib:get-mouse-position)))
@@ -2317,6 +2356,11 @@ ones do something."
     (when (and (/= wheel 0) (mouse-over-popup-p view))
       (scroll-popup view (if (plusp wheel) -1 1))
       (setf wheel 0))
+    (when (and (/= wheel 0) (mouse-over-legend-p view))
+      (let ((rows (nth-value 4 (legend-area view))))
+        (when rows
+          (scroll-legend view rows (+ (legend-start view rows) (if (plusp wheel) -1 1)))))
+      (setf wheel 0))
     (when (/= wheel 0 )
       (let ((mouse-world-pos
               (raylib:get-screen-to-world-2d (raylib:get-mouse-position)
@@ -2356,6 +2400,7 @@ ones do something."
       (if (mouse-button-down-p :mouse-button-left)
           (turn-map view (+ (turning view) (compass-direction (raylib:get-mouse-position))))
           (setf (turning view) nil)))
+    (drag-legend view)
     (finish-area view)
     (finish-press view)
     (when (and (mouse-button-pressed-p :mouse-button-left)
@@ -2502,6 +2547,7 @@ turned, the pointer is somewhere else, or above a list."
   (when (and (raylib:is-cursor-on-screen)
              (raylib:is-window-focused)
              (not (turning view))
+             (not (legend-grip view))
              (not (mouse-button-down-p :mouse-button-middle))
              (not (raylib:is-key-down :key-space))
              (not (mouse-over-menu-p view)))
@@ -2864,15 +2910,15 @@ It starts at the tile and not at the actor, so the dashes don't move with it."
              (raylib:draw-circle-v center (* radius width) ink))))
 
 (defun path-parts (view tiles)
-  "Return a list of the parts of the ways of all own moving actors on TILES.
-Each is a list of its end and its start. Actors on the same way share them."
+  "Return a list of the parts of the ways of all own moving actors on TILES, but for the ones, who
+trade, see ROUTE-PARTS. Each is a list of its end and its start. Actors on the same way share them."
   (let ((visible (make-hash-table :test 'equal))
         (known (make-hash-table :test 'equal))
         (parts nil))
     (dolist (tile tiles)
       (setf (gethash (coords tile) visible) t))
     (loop for actor in (moving-actors (world view))
-          when (and (way actor) (own-p view actor))
+          when (and (way actor) (own-p view actor) (not (trade-route actor)))
             do
                (loop for (from to) on (path-points view actor)
                      while to
@@ -2886,13 +2932,68 @@ Each is a list of its end and its start. Actors on the same way share them."
 (defun path-targets (view)
   "Return the coords of the targets of all own moving actors."
   (remove-duplicates (loop for actor in (moving-actors (world view))
-                           when (and (way actor) (own-p view actor))
+                           when (and (way actor) (own-p view actor) (not (trade-route actor)))
                              collect (first (last (way actor))))
                      :test #'equal))
+
+;;; The routes of the own caravans: smaller dots in another tint
+
+(defparameter +route-tint+ '((215 140 0) 0.85)
+  "The dots of trading routes: a color, red, green and blue, and how much of it is mixed with the one
+of the other ways, from 0 to 1.")
+(defparameter +route-width+ 0.8
+  "How many times as wide as the ones of other ways the dots of trading routes are.")
+
+(defun route-way (view partner outpost)
+  "Return the coords on the way from OUTPOST to PARTNER, including both. They are only searched once."
+  (let ((key (list partner outpost)))
+    (or (gethash key (routes view))
+        (setf (gethash key (routes view))
+              (cons outpost
+                    (find-way (world view)
+                              (make-instance 'actor :kind :caravan :coords outpost
+                                                    :owner (player view))
+                              partner))))))
+
+(defun trade-routes (view)
+  "Return the routes of all own caravans, each a list of the coords of the partner and the outpost."
+  (remove-duplicates (loop for actor in (all-actors (world view))
+                           for route = (when (own-p view actor)
+                                         (trade-route actor))
+                           when route
+                             collect route)
+                     :test #'equal))
+
+(defun route-parts (view tiles)
+  "Return a list of the parts of all TRADE-ROUTES on TILES, like PATH-PARTS."
+  (let ((visible (make-hash-table :test 'equal)))
+    (dolist (tile tiles)
+      (setf (gethash (coords tile) visible) t))
+    (remove-duplicates (loop for route in (trade-routes view)
+                             append (loop for (from to) on (apply #'route-way view route)
+                                          when (and to (gethash to visible))
+                                            collect (list to from)))
+                       :test #'equal)))
+
+(defun mixed-color (color other part)
+  "Return COLOR, a list of numbers, with PART (0 to 1) of OTHER mixed into it."
+  (mapcar (lambda (a b) (round (+ (* (- 1 part) a) (* part b)))) color other))
+
+(defun draw-routes (view)
+  "Draw the routes of all own caravans."
+  (let ((parts (route-parts view (tiles-currently-visible view 1)))
+        (color (part-color (mixed-color (or +path-color+ (color (player view)))
+                                        (first +route-tint+) (second +route-tint+)))))
+    (loop for (factor ink) in (list (list 1.8 :white) (list 1 color))
+          do
+             (loop for (from to) in parts
+                   do
+                      (draw-path-part view from to (* factor +route-width+) ink)))))
 
 (defun draw-paths (view)
   "Draw the ways of all own moving actors."
   (when +path-width+
+    (draw-routes view)
     (let ((parts (path-parts view (tiles-currently-visible view 1)))
           (color (if +path-color+
                      (apply #'raylib:make-rgba (append +path-color+ '(255)))
@@ -2915,7 +3016,7 @@ woodcut, :HANDS: the same in armoured hands, :FOLK: dwarfs, knights, and wizards
 :LINES: the simple ones of +TASK-SYMBOLS+.")
 (defparameter +symbol-pictures+
   '((:build) (:train) (:stone) (:gold) (:fight) (:gather) (:harvest) (:search) (:repair) (:clear)
-    (:anchor) (:board) (:mount :pick-up) (:exhausted))
+    (:anchor) (:board) (:mount :pick-up) (:exhausted) (:trade))
   "The rows in the sheets of the symbols in their order, each with the names of the symbols, it is
 used for.")
 (defparameter +symbol-frames+ '(:number 12 :seconds 1.1)
@@ -2976,6 +3077,11 @@ mine looks the same with stone and gold, as others mustn't know, what is found."
     (:pick-up
      (0.18 (0.0 0.2) (0.0 -0.7))
      (0.18 (-0.65 0.2) (-0.4 0.45) (0.0 0.55) (0.4 0.45) (0.65 0.2)))
+    (:trade
+     (0.17 (-0.6 -0.25) (0.6 -0.25))
+     (0.17 (0.3 -0.55) (0.6 -0.25) (0.3 0.05))
+     (0.17 (0.6 0.35) (-0.6 0.35))
+     (0.17 (-0.3 0.05) (-0.6 0.35) (-0.3 0.65)))
     (:train
      (0.3 (0.0 -0.52) (0.08 -0.44) (0.0 -0.36) (-0.08 -0.44) (0.0 -0.52))
      (0.18 (-0.5 -0.5) (-0.3 -0.12) (0.3 -0.12) (0.5 -0.5))
@@ -2991,7 +3097,7 @@ mine looks the same with stone and gold, as others mustn't know, what is found."
       (-0.35 0.35) (-0.5 0.0) (-0.35 -0.35) (0.0 -0.5))
      (0.17 (-0.6 0.6) (0.6 -0.6))))
   "Kind of task -> the lines of its symbol in the style :LINES: magnifier, hammer, wrench, shovel,
-anchor, an arrow into a boat, pitchfork and axe, an arrow up from a back, and
+anchor, an arrow into a boat, pitchfork and axe, an arrow up from a back, arrows to and fro, and
 :TRAIN for buildings: somebody doing exercises, :FIGHT: crossed swords, and
 :EXHAUSTED for buildings with nothing left to harvest: the sign for empty.
 There may be symbols for resources as well, :STONE: a rock, and :GOLD: the sign of
@@ -3398,6 +3504,162 @@ A building to build is already shown palely."
                                    :gray
                                    :black)))))
 
+;;; The legend: what the symbols at the tiles mean, below the list of the players
+
+(defparameter +legend+
+  '((:build "Building") (:repair "Repairing") (:gather "Logging") (:harvest "Harvesting")
+    (:stone "Mining") (:gold "Gold") (:search "Searching") (:clear "Clearing up")
+    (:train "Training") (:fight "Fighting") (:mount "Mounting") (:board "Boarding")
+    (:anchor "Anchored") (:trade "Trading") (:exhausted "Exhausted"))
+  "The symbols in the legend, one of +TASK-SYMBOLS+, and what they mean.")
+(defparameter +legend-row-height+ 41
+  "Height of a symbol in the legend with the gap below it.")
+(defparameter +legend-least-rows+ 2
+  "If there isn't even space for that many rows, the legend stays folded.")
+(defparameter +legend-width+ 200
+  "Width of the legend.")
+(defparameter +scrollbar-width+ 14
+  "Width of its scrollbar.")
+
+(defun legend-header-height ()
+  "Return the height of the line to fold the legend."
+  (+ (menu-line-height) 8))
+
+(defun legend-rows (top bottom)
+  "Return, how many rows of the legend fit between TOP and BOTTOM, or nil, if it has to be folded."
+  (let ((rows (min (length +legend+)
+                   (floor (- bottom top (legend-header-height) +menu-padding+)
+                          +legend-row-height+))))
+    (when (>= rows +legend-least-rows+)
+      rows)))
+
+(defun legend-area (view)
+  "Return x, y, width and height of the legend and the number of its rows as values. The last one is
+nil, if it is folded. It is between the list of the players and the compass."
+  (multiple-value-bind (x y width height) (player-list-area view)
+    (let* ((top (+ y height +menu-padding+))
+           (rows (when (legend-open-p view)
+                   (legend-rows top (- (second (compass-center)) +compass-radius+ +menu-padding+)))))
+      (values (- (+ x width) +legend-width+) top +legend-width+
+              (+ (legend-header-height)
+                 (if rows
+                     (+ +menu-padding+ (* rows +legend-row-height+))
+                     0))
+              rows))))
+
+(defun mouse-over-legend-p (view)
+  "Return true, if the mouse-pointer is over the legend."
+  (multiple-value-bind (x y width height) (legend-area view)
+    (mouse-over-area-p x y width height)))
+
+(defun mouse-over-legend-header-p (view)
+  "Return true, if the mouse-pointer is over the line, that folds the legend."
+  (multiple-value-bind (x y width) (legend-area view)
+    (mouse-over-area-p x y width (legend-header-height))))
+
+;;; Scrolling: with the wheel, or by dragging the scrollbar
+
+(defun legend-start (view rows)
+  "Return the number of the first symbol shown in the legend with ROWS. At its end, it stays full."
+  (clamp (legend-first view) 0 (- (length +legend+) rows)))
+
+(defun scroll-legend (view rows number)
+  "Scroll the legend with ROWS, so that the symbol with NUMBER is the first one, if possible."
+  (setf (legend-first view) (clamp number 0 (- (length +legend+) rows))))
+
+(defun scrollbar-thumb (track-height rows first)
+  "Return the place of the part to drag in a scrollbar of TRACK-HEIGHT and its height as values, if ROWS
+of the legend are shown from the one with the number FIRST."
+  (let ((height (floor (* track-height rows) (length +legend+)))
+        (hidden (- (length +legend+) rows)))
+    (values (if (plusp hidden)
+                (floor (* first (- track-height height)) hidden)
+                0)
+            height)))
+
+(defun scrollbar-first (track-height rows place)
+  "Return the number of the first symbol to show, if the part to drag is moved to PLACE, the reverse of
+SCROLLBAR-THUMB."
+  (let ((way (- track-height (nth-value 1 (scrollbar-thumb track-height rows 0)))))
+    (if (plusp way)
+        (clamp (round (* place (- (length +legend+) rows)) way)
+               0 (- (length +legend+) rows))
+        0)))
+
+(defun legend-scrollbar (view)
+  "Return x, y and height of the scrollbar and the number of rows as values, or nil, if there is none."
+  (multiple-value-bind (x y width height rows) (legend-area view)
+    (declare (ignore height))
+    (when (and rows (< rows (length +legend+)))
+      (values (- (+ x width) +scrollbar-width+ 6)
+              (+ y (legend-header-height))
+              (- (* rows +legend-row-height+) 2)
+              rows))))
+
+(defun click-legend (view)
+  "Fold or unfold the legend, or begin to drag its scrollbar. A click beside the part to drag moves it
+there."
+  (if (mouse-over-legend-header-p view)
+      (setf (legend-open-p view) (not (legend-open-p view)))
+      (multiple-value-bind (x y height rows) (legend-scrollbar view)
+        (when (and x (mouse-over-area-p (- x 3) y (+ +scrollbar-width+ 6) height))
+          (multiple-value-bind (thumb thumb-height)
+              (scrollbar-thumb height rows (legend-start view rows))
+            (let ((place (- (vy (raylib:get-mouse-position)) y thumb)))
+              (setf (legend-grip view) (if (<= 0 place thumb-height)
+                                           place
+                                           (/ thumb-height 2)))
+              (drag-legend view)))))))
+
+(defun drag-legend (view)
+  "Scroll the legend, while its scrollbar is dragged."
+  (when (legend-grip view)
+    (multiple-value-bind (x y height rows) (legend-scrollbar view)
+      (if (and x (mouse-button-down-p :mouse-button-left))
+          (scroll-legend view rows
+                         (scrollbar-first height rows (- (vy (raylib:get-mouse-position))
+                                                         y (legend-grip view))))
+          (setf (legend-grip view) nil)))))
+
+(defun legend-places (x y width rows first)
+  "Return a list of lists for the ROWS of the legend at X, Y from the symbol with the number FIRST: the
+symbol, its text, and x, y, width and height of its white box."
+  (loop for (name text) in (nthcdr first +legend+)
+        repeat rows
+        for box-y from (+ y (legend-header-height)) by +legend-row-height+
+        collect (list name text (+ x +menu-padding+) box-y
+                      (- width +menu-padding+ +scrollbar-width+ 12)
+                      (- +legend-row-height+ 2))))
+
+(defun draw-legend (view)
+  "Draw the legend of the symbols, or only the line to unfold it."
+  (multiple-value-bind (x y width height rows) (legend-area view)
+    (draw-menu-background x y width height)
+    (raylib:draw-text (if rows "Symbols -" "Symbols +")
+                      (+ x +menu-padding+) (+ y 5) +menu-font-size+ :black)
+    (when rows
+      (loop for (name text box-x box-y box-width box-height)
+              in (legend-places x y width rows (legend-start view rows))
+            for radius = (/ box-height 2)
+            for text-x = (+ box-x box-height 6)
+            for size = (fitting-font-size text (- (+ box-x box-width) text-x 4))
+            do
+               (draw-box box-x box-y box-width box-height)
+               (draw-task-symbol name (+ box-x radius) (+ box-y radius) radius
+                                 (player-color (player view)))
+               (raylib:draw-text text text-x (+ box-y (floor (- box-height size) 2)) size :black))
+      (draw-legend-scrollbar view))))
+
+(defun draw-legend-scrollbar (view)
+  "Draw the scrollbar of the legend, if there is one."
+  (multiple-value-bind (x y height rows) (legend-scrollbar view)
+    (when x
+      (multiple-value-bind (thumb thumb-height)
+          (scrollbar-thumb height rows (legend-start view rows))
+        (draw-box x y +scrollbar-width+ height)
+        (raylib:draw-rectangle (+ x 3) (+ y thumb 3) (- +scrollbar-width+ 6) (- thumb-height 6)
+                               (if (legend-grip view) :black :darkgray))))))
+
 (defun draw-menu-background (x y width height)
   "Draw the transparent gray background of a menu."
   (raylib:draw-rectangle x y width height
@@ -3422,7 +3684,7 @@ A building to build is already shown palely."
   '((:search . "searching") (:build . "building") (:harvest . "harvesting") (:gather . "gathering")
     (:repair . "repairing") (:clear . "clearing up")
     (:anchor . "anchoring") (:board . "boarding")
-    (:mount . "waiting") (:pick-up . "mounting"))
+    (:mount . "waiting") (:pick-up . "mounting") (:trade . "trading"))
   "Kind of task -> how to call it, while an actor is doing it.")
 
 (defun harvest-text (world actor)
@@ -3436,6 +3698,7 @@ A building to build is already shown palely."
   (cond
     ((eq (status actor) :fighting) "fighting")
     ((and (way actor) (target actor)) "attacking")
+    ((trade-route actor) (cdr (assoc :trade +activities+)))
     ((way actor) "moving")
     ((eq (first (task actor)) :mount) (cdr (assoc :mount +activities+)))
     ((member (first (task actor)) '(:harvest :gather))
@@ -3770,8 +4033,9 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                          +menu-font-size+ :black))
       (:stop-training
        (raylib:draw-text "Stop training" (+ x 8) (+ y 5) +menu-font-size+ :black))
-      ((:anchor :board :mount :dismount)
+      ((:anchor :board :mount :dismount :trade)
        (raylib:draw-text (ecase name
+                           (:trade "Trade")
                            (:anchor "Anchor")
                            (:board "Go on board")
                            (:mount "Ride")
@@ -3833,6 +4097,8 @@ if there is a problem, f.e. \"Gold: not found yet\"."
      (if (some (lambda (shot) (eq (attacker shot) building)) (shots world))
          "Firing"
          "On guard"))
+    ((trading-outpost-p building)
+     (format nil "Caravans: ~D" (length (caravans-of world building))))
     (t "Nothing to do")))
 
 (defun draw-selected-building (view x y)
@@ -4035,6 +4301,7 @@ building is selected."
   (draw-compass view)
   (draw-minimap view)
   (draw-player-list view)
+  (draw-legend view)
   (when (target-tile view)
     (draw-target-label view (current-action view) (target-tile view)))
   (draw-menu view)

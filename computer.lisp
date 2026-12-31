@@ -10,7 +10,7 @@
 
 (defparameter +computer-plan+
   '((:farm :grain) (:sawmill :wood) (:mine :stone) (:barracks) (:mine :gold)
-    (:farm :grain) (:wizards-tower) (:defence-tower) (:honey-tree)
+    (:farm :grain) (:wizards-tower) (:trading-outpost) (:defence-tower) (:honey-tree)
     (:eyrie))
   "The buildings, a computer player wants to have, the most important one first.
 Each is a list of the kind and the resource, it is built for. As soon as there is
@@ -22,7 +22,7 @@ actors, more farms are built, see WANTED-BUILDINGS.")
 (defparameter +computer-dragons+ 2
   "For how many dragons a computer player saves gold, as soon as it has an eyrie.")
 
-(defparameter +computer-limits+ '(:dwarf 5 :colibri 3)
+(defparameter +computer-limits+ '(:dwarf 5 :colibri 3 :caravan 2)
   "Kinds of actors and how many of them a computer player trains at most.")
 (defparameter +computer-miners+ 3
   "How many dwarfs dig in one mine, the others fight.")
@@ -212,13 +212,19 @@ is for the gold."
                     (not (product-problem player tile resource)))
             collect (list :produce (coords building) resource))))
 
-(defun find-site (computer kind resource)
-  "Return the best tile to build a building of KIND for RESOURCE or nil."
-  (let ((ground (kind-property +overlays+ kind :ground)))
+(defun find-site (world computer kind resource)
+  "Return the best tile to build a building of KIND for RESOURCE or nil. A trading outpost is useless
+without anybody to trade with."
+  (let ((ground (kind-property +overlays+ kind :ground))
+        (partner (when (eq kind :trading-outpost)
+                   (find-partner world computer (home computer)))))
     (best-tile computer
                (lambda (tile)
                  (when (and (member (kind tile) ground)
-                            (null (overlay tile)))
+                            (not (member (kind tile) +trading-places+))
+                            (null (overlay tile))
+                            (near-home-p world (player computer) kind (coords tile))
+                            (or (not (eq kind :trading-outpost)) partner))
                    (if resource
                        (known-resource (player computer) tile resource)
                        1))))))
@@ -322,7 +328,7 @@ do build mines, too."
         (t
          (loop for (kind resource) in (missing-buildings world player)
                for site = (unless (missing-needs world player kind)
-                            (find-site computer kind resource))
+                            (find-site world computer kind resource))
                when site
                  ;; if it is too expensive, save the resources for it
                  return (when (worth-it-p player kind)
@@ -365,7 +371,7 @@ As it is expensive, it is only done, if there is no other place for a building."
             for ground = (kind-property +overlays+ kind :ground)
             unless (missing-needs world player kind)
               return
-              (unless (find-site computer kind resource)
+              (unless (find-site world computer kind resource)
                 (let ((tile (best-tile
                              computer
                              (lambda (tile)
@@ -387,7 +393,7 @@ That's only needed, if the next building can't be built without."
       (when (and free
                  (member resource +hidden-resources+)
                  (< (length searching) +computer-searchers+)
-                 (not (find-site computer kind resource)))
+                 (not (find-site world computer kind resource)))
         (let ((tile (best-tile
                      computer
                      (lambda (tile)
@@ -504,16 +510,39 @@ BUSY are the ids of the ones, who have just got an order."
           when rider
             return (list :mount (list (id rider)) (list (id mount))))))
 
+;;; Trading
+
+(defun find-partner (world computer coords)
+  "Return the tile, COMPUTER knows, to trade with from COORDS or nil. It takes the closest one, as it is
+safer."
+  (let ((land (land-at world coords)))
+    (best-tile computer
+               (lambda (tile)
+                 (when (and (trading-partner-p (player computer) tile)
+                            (eql land (land-at world (coords tile))))
+                   1)))))
+
+(defun think-of-trading (world computer actors)
+  "Return an order for one of the caravans in ACTORS, that has nothing to do, or nil."
+  (let* ((caravan (find-if (lambda (actor)
+                             (and (able-p actor :trade) (idle-p actor)))
+                           actors))
+         (partner (when caravan
+                    (find-partner world computer (coords caravan)))))
+    (when (and partner
+               (not (trade-problem world (player computer) caravan (coords partner))))
+      (list :trade (list (id caravan)) (coords partner)))))
+
 ;;; Training
 
 (defun saved-for-building (world computer)
-  "Return the cost of the next building, COMPUTER needs and may build, as plist. Eyries and honey
-trees only count, if there is a place for them."
+  "Return the cost of the next building, COMPUTER needs and may build, as plist. Eyries, honey
+trees and trading outposts only count, if there is a place for them."
   (loop with player = (player computer)
         for (kind resource) in (missing-buildings world player)
         unless (or (missing-needs world player kind)
-                   (and (member kind '(:eyrie :honey-tree))
-                        (not (find-site computer kind resource))))
+                   (and (member kind '(:eyrie :honey-tree :trading-outpost))
+                        (not (find-site world computer kind resource))))
           return (kind-property +overlays+ kind :cost)))
 
 (defun saved-for-dragons (world player actors)
@@ -560,12 +589,12 @@ It is only one, as each of them has to be paid."
              (wanted-p (kind)
                (let ((appetite (kind-property +actors+ kind :eats))
                      (limit (getf +computer-limits+ kind)))
-                 (if appetite
+                 (if (or appetite limit)
                      (and (or (null limit) (< (number kind) limit))
                           (>= (resource player :grain)
                               (+ (getf (kind-property +actors+ kind :cost) :grain 0)
                                  (* +computer-reserve+
-                                    (+ appetite (reduce #'+ actors :key #'appetite)))
+                                    (+ (or appetite 0) (reduce #'+ actors :key #'appetite)))
                                  ;; farmers are more important
                                  (if more-farmers-p
                                      (getf (kind-property +actors+ :farmer :cost)
@@ -652,7 +681,7 @@ decides."
   (loop with player = (player computer)
         for (kind resource) in (missing-buildings world player)
         unless (missing-needs world player kind)
-          return (not (find-site computer kind resource))))
+          return (not (find-site world computer kind resource))))
 
 (defun think-of-exploring (world computer actors farmers)
   "Return an order for somebody without anything to do to explore the land or nil.
@@ -770,6 +799,7 @@ farmers, the next one follows, when it thinks again."
                                   exploring)
                                 mining
                                 (think-of-riding actors (append (second exploring) busy))
+                                (think-of-trading world computer actors)
                                 (think-of-sailing world computer actors)
                                 (think-of-expedition world computer actors)
                                 (think-of-ship world computer actors)

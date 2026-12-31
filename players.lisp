@@ -43,8 +43,9 @@ the coords.")
              :documentation "Coords -> true, if the tile has been searched.")))
 
 (defparameter +player-colors+
-  '((0 140 255) (210 40 40) (30 150 60) (150 60 180) (240 130 20) (0 160 170))
-  "The colors of the players in the order of their creation.")
+  '((0 140 255) (210 40 40) (30 150 60) (150 60 180) (130 80 35) (0 160 170))
+  "The colors of the players in the order of their creation. There is no orange, as it is the color of
+everything selected.")
 
 (defun make-players (descriptions)
   "Return a list of players, one for each of DESCRIPTIONS.

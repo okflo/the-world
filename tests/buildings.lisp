@@ -163,7 +163,7 @@
                                       (:eyrie 0 1))
             for before = (possible)
             initially
-               (is equal '() (set-exclusive-or '(:farm :harbour) (possible)))
+               (is equal '() (set-exclusive-or '(:farm :harbour :trading-outpost) (possible)))
             do
                (true (member kind before) "~A is possible" kind)
                (finished-building world player kind x y)

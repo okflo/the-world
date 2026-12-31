@@ -56,7 +56,11 @@
                 #:explored-number
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
-                #:find-crew
+                #:find-crew #:remove-dead
+                #:trading-partner-p #:trade-problem #:trade-route #:caravans-of #:+trade-rate+ #:oldest-building
+                #:trade-routes #:route-way #:route-parts #:mixed-color #:building-activity
+                #:+legend+ #:legend-places #:legend-rows #:legend-start #:scroll-legend #:scrollbar-thumb
+                #:scrollbar-first #:legend-open-p
                 #:+tasks+ #:buildable-kinds #:build-problem #:missing-needs #:harvested #:repair-problem #:repair-cost
                 #:weight #:capacity #:carried-weight #:free-capacity #:boardable-p
                 #:passengers #:carrier #:rider #:useful-in-p #:can-build-p #:with-mounts #:mounts-at #:+seats+ #:+constant-motions+ #:constant-motion #:anchored-p #:anchor-problem #:board
@@ -99,7 +103,7 @@
                 #:edge-direction #:scroll-map #:+edge-speed+ #:+build-order+ #:build-actions #:moving-and-still-water #:turned #:span
                 #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; game
-                #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers
+                #:+player-colors+ #:+band-color+ #:allied-p #:faction #:enemy-p #:computers
                 #:default-participants #:change-number #:change-color
                 #:switch-faction #:opponents-p #:max-computers #:start-game
                 ;; start screen

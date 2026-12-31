@@ -83,7 +83,12 @@
     (:honey-tree :cost (:wood 200 :stone 50 :grain 150) :seconds 45 :life 900
                  :ground (:dense-wood)
                  :needs (:barracks :wizards-tower)
-                 :trains (:colibri)))
+                 :trains (:colibri))
+    (:trading-outpost :cost (:wood 150 :stone 50 :gold 50) :seconds 30 :life 800
+                      :ground (:meadow :hills :desert :light-wood :dense-wood :stony-plain
+                               :swamp :village :city)
+                      :near-home 10
+                      :trains (:caravan)))
   "All kinds of buildings with their properties:
 :COST     resources needed to build it. Without, it can't be built.
 :SECONDS  time one actor needs to build it, or to clear it up.
@@ -91,6 +96,7 @@
 :GROUND   list of the kinds of tiles, it can be built on.
 :BESIDE   list of names of +TERRAINS+ and/or kinds of tiles: one of the four
           neighbours has to be one of them.
+:NEAR-HOME  how many tiles it may be away from the oldest building of the player.
 :NEEDS    what the player must have, before it can be built: finished buildings
           and resources, that have been harvested at least once.
 :ADMITS   list like :BESIDE: the owner's actors, that can move there, can enter

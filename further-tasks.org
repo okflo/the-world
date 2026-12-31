@@ -398,21 +398,30 @@ CLOSED: [2026-12-30 Wed]
 When the game is over, it leaves without a question.
 *** SUGGESTED don't attack at first automatically?
 *** SUGGESTED add additionall to faction "neutral" for computer players
-*** Trade with cities/villages
-- new building: a trading outpost (generate a
-  building in the general style of the game).
+*** DONE Trade with cities/villages
+CLOSED: [2026-12-31 Thu]
+- new building: a trading outpost (generate a image for that building
+  in the general style of the game, as you would expect a postal
+  office or trading outpost in a fantasy setting).
 - building it costs gold!
 - you can only build trading outpost in the area of about 10 tiles
-  from your oldest building
-- trading outposts offer to train caravans
-- You can establish trading routes with villages and cities on the
-  map
+  from your oldest building, but on every tile except mountains.
+- trading outposts offer to train caravans (generate a new image of a
+  trail of donkies with big packages)
+- You can establish trading routes with villages, cities ore other
+  trading outposts of friendly parties on the map.
 - for that you send the caravan to a village or a city.
-- following the caravan will travel between the villa and the city or village.
+- following, the caravan will travel between the city or village and
+  your trading office.
+- the route is shown like the moving path of units, but tinted and
+  smaller dots.
 - each time the caravan returns, you get some gold (approx. half of,
-  what a goldmine would produce)
+  what a goldmine would produce in that time)
+-> outpost: 150 wood, 50 stone, 50 gold. caravan: 40 wood, 60 grain, unarmed. Select it and right click a
+village, a city or the outpost of an ally. It brings 5 gold for each minute it was away (=+trade-rate+=), a
+farmer in a mine digs 10. Caravans can't cross mountains or water. Computer players trade, too.
 
-*** have neutral on map units that attach anyone
+*** have neutral on map units that attack anyone
 *** DONE rearrange the order of the build menue of the farmer
 CLOSED: [2026-12-31 Thu]
 rearrange the order of the build menue in the order of the techtree,
@@ -450,7 +459,16 @@ CLOSED: [2026-12-31 Thu]
 *** DONE  make color of selected units (the spot at the bottom) in the color of the team 
 CLOSED: [2026-12-31 Thu]
 -> how strong it is: =+spot-opacity+=.
-*** left side - make legend of all symbols
+*** DONE left side - make legend of all symbols
+CLOSED: [2026-12-31 Thu]
+- on the right side, above the compass show a legend in a grey box,
+  same transparency as the menue box.
+- the legend shows all the symbol (like working, harvesting, etc) with
+  minimal explanation in white boxes inside the grey box.
+- the legend can be minimized/folded, but is default fully shown.
+-> a click at "Symbols" folds it, that is saved with the game. The wheel or the
+scrollbar scrolls it.
+The words are in =+legend+=.
 *** DONE farmer: additional eyecandy: puts the fork into the ground and puts his hands on his hips, and looks arround.
 CLOSED: [2026-12-31 Thu]
 -> it takes 7 seconds, one of the three moves of idle farmers.
@@ -723,6 +741,11 @@ and make it orange
 ** DONE  clicking on a plain tile deselects everything else
 CLOSED: [2026-12-29 Tue]
 
+** DONE remove orange as a color for a player/computer on starting substitute
+CLOSED: [2026-12-31 Thu]
+- this interferes with selection.
+- screen it with the next fitting color
+-> brown, the most distinct one from all others.
 * suggestions
 Found by Claude. Change SUGGESTED to TODO, if it should be done.
 
@@ -859,3 +882,6 @@ has no picture and no rules for dragons and eyries. the version of the
 format (see +save-version+) is only increased by hand, and it is still
 2. idea: refuse a file with unknown kinds of actors or buildings, with
 a message, or increase the version with each release, that adds some.
+since 2026-12-31 only games of the same version have to be loaded.
+simpler idea: write the version of the game (see +version+) into the
+file, and refuse each other one with a message, like the network does.

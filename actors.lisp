@@ -50,7 +50,11 @@
                  :at-home (:mountain :hills :stony-plain)
                  :attacks (:pickaxe) :warrior-p t
                  :tasks (:harvest :build) :harvests (:stone 1.5 :gold 1.5) :builds (:mine 1.5)
-                 :cost (:grain 40 :stone 20) :training-seconds 18 :eats 2))
+                 :cost (:grain 40 :stone 20) :training-seconds 18 :eats 2)
+    ;; donkeys with packages
+    (:caravan    :weight 40 :seconds-per-tile 2.0 :terrain (:land) :life 80
+                 :tasks (:trade)
+                 :cost (:wood 40 :grain 60) :training-seconds 20))
   "All kinds of actors with their properties:
 :SECONDS-PER-TILE  time needed to move through a normal tile (:COST 1).
 :TERRAIN           list of names of +TERRAINS+ and/or kinds of tiles, the actor

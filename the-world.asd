@@ -5,7 +5,7 @@
                                 (or *load-truename* *compile-file-truename*)))
 (asdf:defsystem
     :the-world
-  :version "0.3"
+  :version "0.4"
   :license "zlib"
   :depends-on (:cl-raylib :cffi :file-browser :usocket :bordeaux-threads :babel)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
@@ -47,10 +47,13 @@
                (:file "economy"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "the-world" "buildings" "tasks"))
+               (:file "trade"
+                :depends-on ("packages" "resources" "map" "players" "actors" "the-world"
+                             "attacks" "tasks" "geography" "economy"))
                (:file "orders"
                 :depends-on ("packages" "features" "map" "players" "actors"
                              "the-world" "movement" "buildings" "attacks" "tasks"
-                             "ships"))
+                             "ships" "trade"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "chance" "the-world" "movement" "exploring" "buildings"
@@ -111,6 +114,7 @@
                (:file "ships" :depends-on ("package" "helpers"))
                (:file "riding" :depends-on ("package" "helpers"))
                (:file "economy")
+               (:file "trade" :depends-on ("package" "helpers"))
                (:file "attacks")
                (:file "world")
                (:file "computer")

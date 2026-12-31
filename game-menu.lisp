@@ -125,13 +125,14 @@ PAUSE-GAME waits for the end of the pause."
                     (list (vx position) (vy position)))
           :zoom (raylib:camera2d-zoom (camera view))
           :rotation (rotation view)
+          :legend-folded-p (not (legend-open-p view))
           :groups (groups view)
           :selected-actors (selected-actors view)
           :selected-building (selected-building view))))
 
 (defun restore-view (view state)
   "Let VIEW show the same as in STATE, see VIEW-STATE."
-  (destructuring-bind (&key center zoom rotation groups selected-actors selected-building
+  (destructuring-bind (&key center zoom rotation legend-folded-p groups selected-actors selected-building
                        &allow-other-keys)
       state
     (when zoom
@@ -140,7 +141,8 @@ PAUSE-GAME waits for the end of the pause."
       (setf (raylib:camera2d-rotation (camera view)) rotation))
     (when center
       (center-map-at view (first center) (second center)))
-    (setf (groups view) groups
+    (setf (legend-open-p view) (not legend-folded-p)
+          (groups view) groups
           (selected-actors view) selected-actors
           (selected-building view) selected-building)))
 

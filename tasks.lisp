@@ -12,7 +12,8 @@
     (:anchor)
     (:board)
     (:mount)
-    (:pick-up))
+    (:pick-up)
+    (:trade :seconds 4))
   "All kinds of tasks with their properties:
 :SECONDS  time needed, when having arrived, if it is always the same.
 Which actors are able to do them is defined by :TASKS in +ACTORS+, only :BOARD is for
@@ -54,9 +55,11 @@ Return true, if it is finished."))
 
 (defun next-task (world actor name coords arguments)
   "Return the task to do for ACTOR after the task NAME at COORDS or nil.
-If it is searching in an area, it is the next tile there. Otherwise, after building,
+If it is searching in an area, it is the next tile there, if it is trading, the way back. Otherwise, after building,
 searching, repairing or gathering it goes on with the own building there: finish it or harvest in it."
-  (or (when (and (eq name :search) arguments)
+  (or (when (eq name :trade)
+        (next-trade world actor coords arguments))
+      (when (and (eq name :search) arguments)
         (next-search world actor (first arguments)
                      ;; it may be, that the tile wasn't reachable
                      (cons coords (second arguments))))
@@ -219,7 +222,7 @@ it, see :BUILDS in +ACTORS+."
 
 (defun build-problem (world player kind coords)
   "Return, why PLAYER can't build a building of KIND at COORDS, or nil.
-It is one of :impossible, :occupied, :needs, :ground, :beside and :cost."
+It is one of :impossible, :occupied, :needs, :ground, :beside, :far and :cost."
   (let ((tile (get-tile (playfield world) coords)))
     (cond
       ((not (and tile (member kind (buildable-kinds)))) :impossible)
@@ -236,6 +239,7 @@ It is one of :impossible, :occupied, :needs, :ground, :beside and :cost."
       ((let ((terrain (kind-property +overlays+ kind :beside)))
          (and terrain (not (beside-p world coords terrain))))
        :beside)
+      ((not (near-home-p world player kind coords)) :far)
       ((not (affordable-p player (kind-property +overlays+ kind :cost)))
        :cost))))
 

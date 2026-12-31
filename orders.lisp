@@ -135,6 +135,15 @@ MOUNT-IDS come and pick them up."
     (some #'identity (mapcar (lambda (mount) (dismount world mount))
                              (own-actors world player ids)))))
 
+(defmethod perform-order (world player (name (eql :trade)) &rest arguments)
+  "(:trade ids coords) Let the own caravans with IDS go to and fro between the closest own trading outpost
+and COORDS, where there is a village, a city or the trading outpost of an ally."
+  (destructuring-bind (ids coords) arguments
+    (send-caravans world player
+                   (remove-if-not (lambda (actor) (able-p actor :trade))
+                                  (own-actors world player ids))
+                   coords)))
+
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
   "(:build ids kind coords) Let the own actors with IDS, that are able to, build a building of KIND."
   (destructuring-bind (ids kind coords) arguments

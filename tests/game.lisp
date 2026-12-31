@@ -37,6 +37,15 @@
           "A new one gets a free color")
       (is equal (list blue red) (colors two) "The old list is unchanged"))))
 
+(define-test distinct-colors
+  :parent game
+  ;; nobody looks like the frame of what is selected, or like somebody else
+  (loop for (color . others) on (cons +band-color+ +player-colors+)
+        do
+           (dolist (other others)
+             (true (< 100 (reduce #'+ (mapcar (lambda (a b) (abs (- a b))) color other)))
+                   "~A and ~A" color other))))
+
 (define-test choose-factions
   :parent game
   (let ((two (default-participants 1)))

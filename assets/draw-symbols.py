@@ -226,7 +226,17 @@ def dust(c,x,y,t,n=3):
 OUR_SHIP=our_ship()
 # --- the pictures
 # the rows of the sheets, the same order as +SYMBOL-PICTURES+ in gui.lisp
-NAMES=['build','train','stone','gold','fight','wood','grain','search','repair','clear','anchor','board','mount','exhausted']
+NAMES=['build','train','stone','gold','fight','wood','grain','search','repair','clear','anchor','board','mount','exhausted','trade']
+def sack(c,T):
+    c.part(T(curve([(-.1,-.3),(.1,-.3),(.36,.06),(.38,.4),(0,.5),(-.38,.4),(-.36,.06)])),'round',.22); c.part(T([(-.17,-.52),(0,-.44),(.17,-.52),(.1,-.3),(-.1,-.3)]),'flat',tone=1); c.line(T([(-.12,-.3),(.12,-.3)]),.07)
+def scales(c,a,hand=False): # a merchant's scales: a sack against gold
+    c.part(box(-.05,-.62,.05,.74),'round',.05,.9); c.part(curve([(-.36,.86),(-.2,.72),(.2,.72),(.36,.86)],False),'edge',.06)
+    p=[(z*.66*cos(a),-.6+z*.66*sin(a)) for z in(-1,1)]; c.line(p,.12); c.line(p,.045,False); c.part(ell(0,-.62,.11),'round',.1,1.1)
+    for i,(x,y) in enumerate(p):
+        for z in(-.27,.27): c.line([(x,y),(x+z,y+.74)],.03)
+        sack(c,tf(x,y+.52,0,.42)) if i==0 else coins(c,x,y+.68,3,.2)
+        c.part(ell(x,y+.74,.33,.17,0,180),'round',.12)
+    if hand: gauntlet(c,tf(-.02,-.02,0,.62))
 def twinkle(c,t,ps):
     for i,(x,y,r) in enumerate(ps):
         q=(t+i/len(ps))%1; c.spark(x,y,r*max(0,sin(q*2*pi)))
@@ -258,6 +268,7 @@ def tools(c,n,t,hand=False):
     if n=='board': ship(c,-.02,-.02+.03*w,.07*w,1.72); waves(c,t,.5)
     if n=='mount': horse(c,tf(.0,.04-.07*abs(w),.1*w,.86))
     if n=='exhausted': c.k*=.86; hourglass(c)
+    if n=='trade': scales(c,.2*w,hand); twinkle(c,t,((.62,-.28,.18),(-.2,.36,.15)))
 def folk(c,n,t):
     s=swing(t); w=sin(2*pi*t); up=.03*s
     def strike(f,x,y,k,a0,a1,h=.8): a=a0+(a1-a0)*s; T=tf(x+k*sin(a),y-k*cos(a),a,k); f(c,T); fist(c,T,h)
@@ -279,6 +290,7 @@ def folk(c,n,t):
     if n=='exhausted': dwarf(c,tf(0,.02,.22,.88)); 
     if n=='exhausted':
         for i,(x,y) in enumerate(((.42,-.56),(.66,-.3))): c.line([(x-.1,y-.1),(x+.1,y-.1),(x-.1,y+.1),(x+.1,y+.1)],.12,False); c.line([(x-.1,y-.1),(x+.1,y-.1),(x-.1,y+.1),(x+.1,y+.1)],.05)
+    if n=='trade': farmer(c,tf(.0,-.3,.05*w,.82)); sack(c,tf(-.52,.5+.05*w,0,.76)); coins(c,.52,.8,3,.26); coin(c,.5,.3-.08*abs(w),.24); twinkle(c,t,((.76,.1,.2),(.24,.42,.18)))
 def ship_hull(c,T):
     c.part(T(curve([(-.9,-.5),(-.72,-.52),(-.66,.0),(-.4,.22),(0,.27),(.4,.22),(.68,.0),(.76,-.46),(.92,-.42),(.82,.2),(.5,.62),(0,.7),(-.5,.62),(-.82,.2)])),'round',.2,a=0)
     c.part(T(curve([(-.76,-.4),(-.72,-.66),(-.94,-.74),(-1.08,-.54),(-.9,-.5),(-.86,-.34)])),'round',.08)

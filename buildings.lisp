@@ -20,6 +20,22 @@ is no limit.")
     (push building (buildings world))
     (setf (overlay tile) building)))
 
+(defun oldest-building (world player)
+  "Return the oldest building of PLAYER, that still stands, or nil. Unfinished ones only count, if there
+is no other."
+  (let ((buildings (reverse (player-buildings world player))))
+    (or (find-if #'finished-p buildings)
+        (first buildings))))
+
+(defun near-home-p (world player kind coords)
+  "Return true, if COORDS are close enough to the oldest building of PLAYER for a building of KIND, see
+:NEAR-HOME in +OVERLAYS+."
+  (let ((limit (kind-property +overlays+ kind :near-home))
+        (oldest (oldest-building world player)))
+    (or (null limit)
+        (and oldest
+             (<= (distance coords (coords oldest)) limit)))))
+
 (defun trainable-kinds (building)
   "Return the kinds of actors, that can be trained in BUILDING."
   (kind-property +overlays+ (kind building) :trains))

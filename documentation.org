@@ -101,20 +101,20 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 
 ** Mouse
 
-| Input                                | Effect                                                       |
-|--------------------------------------+--------------------------------------------------------------|
-| left click                           | select the actor or building, a list appears for several     |
-| left click, nothing there            | deselect everything                                          |
-| left drag                            | rubber band: select all own actors in it                     |
-| Shift and left                       | add to the selection, or remove from it                      |
-| right click                          | send the selected actors: move, attack, go on board or ride  |
-| Shift and right click                | let them go there after the places, they are already sent to |
-| right click, while choosing a target | cancel it                                                    |
-| middle drag, or Space                | move the map                                                 |
-| pointer at the edge of the window    | move the map slowly into this direction                      |
-| left drag at the compass             | turn the map                                                 |
-| double click at the compass          | turn it back, north is at the top                            |
-| wheel                                | zoom, or scroll the list, if the pointer is above it         |
+| Input                                | Effect                                                             |
+|--------------------------------------+--------------------------------------------------------------------|
+| left click                           | select the actor or building, a list appears for several           |
+| left click, nothing there            | deselect everything                                                |
+| left drag                            | rubber band: select all own actors in it                           |
+| Shift and left                       | add to the selection, or remove from it                            |
+| right click                          | send the selected actors: move, attack, go on board or ride        |
+| Shift and right click                | let them go there after the places, they are already sent to       |
+| right click, while choosing a target | cancel it                                                          |
+| middle drag, or Space                | move the map                                                       |
+| pointer at the edge of the window    | move the map slowly into this direction                            |
+| left drag at the compass             | turn the map                                                       |
+| double click at the compass          | turn it back, north is at the top                                  |
+| wheel                                | zoom, or scroll the list or the legend, if the pointer is above it |
 
 ** Keys
 
@@ -186,6 +186,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =riding.lisp=         | riding on dragons and colibris                                |
 | =geography.lisp=      | which tiles are connected: lands, seas and coasts             |
 | =economy.lisp=        | harvesting, growing and eating                                |
+| =trade.lisp=          | caravans between trading outposts, villages and cities        |
 | =orders.lisp=         | all orders                                                    |
 | =computer.lisp=       | computer players                                              |
 | =computer-ships.lisp= | how they cross the sea                                        |
@@ -380,6 +381,7 @@ own. An order is a method of =perform-order=.
 | =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind     |
 | =(:mount ids mount-ids)=                   | ride: the closest of the mounts come and pick them up  |
 | =(:dismount ids)=                          | let the riders of these mounts get off                 |
+| =(:trade ids coords)=                      | let caravans trade with a village, a city or an ally   |
 | =(:place-actor kind coords)=               | only with =:testing=: create an actor                  |
 | =(:change-tile kind coords)=               | only with =:testing=: change a tile                    |
 
@@ -423,13 +425,14 @@ methods:
 | =:board=   | get on board of a ship                                                  |
 | =:mount=   | wait for the mount, that is on its way                                  |
 | =:pick-up= | the mount flies to its rider and carries it from then on                |
+| =:trade=   | go to and fro between an outpost and a partner, for gold                |
 
 After building, repairing, searching or gathering, a farmer goes on with the own building there and
 begins to harvest (=next-task=).
 
 ** Buildings
 
-Where a building can stand is defined by =:ground= and =:beside=, what the player has to have
+Where a building can stand is defined by =:ground=, =:beside= and =:near-home=, what the player has to have
 before by =:needs=. An unfinished building has =seconds-left=, that several farmers
 work off together.
 
@@ -442,7 +445,7 @@ the tile has new resources.
 *** The tree of buildings
 
 Not every building is possible from the beginning. The farm is the root of everything, but for the
-harbour, that needs only a coast:
+harbour, that needs only a coast, and the trading outpost, that has to be paid with gold:
 
 #+begin_example
 farm -+- mine ----+
@@ -451,19 +454,22 @@ farm -+- mine ----+
       +- sawmill -+            +- defence tower
 
 harbour
+
+trading outpost
 #+end_example
 
-| Building         | Needs before                 | Trains                      | Where                                |
-|------------------+------------------------------+-----------------------------+--------------------------------------|
-| =:farm=          |                              | farmer                      | meadow                               |
-| =:mine=          | =(:farm)=                    | dwarf                       | mountain, hills, desert, stony plain |
-| =:sawmill=       | =(:farm)=                    |                             | light and dense wood                 |
-| =:barracks=      | =(:farm :mine :sawmill)=     | swordsman, orc, elf, amazon | meadow, hills, desert, stony plain   |
-| =:wizards-tower= | =(:barracks)=                | wizard                      | meadow, hills, desert, stony plain   |
-| =:defence-tower= | =(:barracks)=                |                             | meadow, hills, desert, stony plain   |
-| =:eyrie=         | =(:wizards-tower)=           | dragon                      | only on mountains                    |
-| =:honey-tree=    | =(:barracks :wizards-tower)= | colibri                     | only in dense wood                   |
-| =:harbour=       |                              | paper ship, ship            | at the coast or a river              |
+| Building           | Needs before                 | Trains                      | Where                                                                |
+|--------------------+------------------------------+-----------------------------+----------------------------------------------------------------------|
+| =:farm=            |                              | farmer                      | meadow                                                               |
+| =:mine=            | =(:farm)=                    | dwarf                       | mountain, hills, desert, stony plain                                 |
+| =:sawmill=         | =(:farm)=                    |                             | light and dense wood                                                 |
+| =:barracks=        | =(:farm :mine :sawmill)=     | swordsman, orc, elf, amazon | meadow, hills, desert, stony plain                                   |
+| =:wizards-tower=   | =(:barracks)=                | wizard                      | meadow, hills, desert, stony plain                                   |
+| =:defence-tower=   | =(:barracks)=                |                             | meadow, hills, desert, stony plain                                   |
+| =:eyrie=           | =(:wizards-tower)=           | dragon                      | only on mountains                                                    |
+| =:honey-tree=      | =(:barracks :wizards-tower)= | colibri                     | only in dense wood                                                   |
+| =:harbour=         |                              | paper ship, ship            | at the coast or a river                                              |
+| =:trading-outpost= |                              | caravan                     | everywhere but on mountains, up to 10 tiles from the oldest building |
 
 The needed buildings have to be finished, own ones, and still there (=missing-needs=). If one is lost
 later, what was built with it stays. The menu to build shows all buildings in the order of this tree
@@ -542,6 +548,24 @@ meanwhile. To get off, she needs ground to stand on, there or beside it (=dismou
 killed, she lands on her feet, but not above water.
 
 A colibri with its rider can board a ship. Its weight is the one of both.
+
+** Trade
+
+Trading outposts train caravans. A caravan goes to and fro between the closest own outpost and a partner
+(=trading-partner-p=): a village, a city, or the trading outpost of an ally. Select it and right click
+the partner, or use the button "Trade". There has to be a way on land without mountains
+(=trade-problem=).
+
+Both directions are one task, =:trade=, after each the next one follows (=next-trade=). Its arguments
+are the partner, the outpost, and the step of time, when the caravan has left the outpost. When it is
+back, it brings =+trade-rate+= gold for each minute since then: half of what a farmer digs in a mine. So a
+long way brings as much per minute as a short one, but it is more dangerous: caravans can't defend
+themselves. Without the partner or the outpost, the trade ends. The caravan goes on by itself in a loaded
+game, as all of this is part of its task.
+
+The routes (=trade-routes=) are drawn with smaller dots in another tint than the other ways.
+Computer players build an outpost, if they know somebody to trade with, and train up to two caravans
+(=find-partner=, =think-of-trading=).
 
 ** Geography
 
@@ -633,8 +657,8 @@ editor:
   (a test reminds of it).
 - What can be computed again, belongs to =+unsaved-slots+=, and is computed at the end of
   =restore-game=.
-- If the meaning of a slot changes, increase =+save-version+= and convert older data in
-  =restore-game=.
+- Saved games of other versions don't have to be loaded for now, so nothing is converted or tested
+  for them.
 
 ** The file browser
 
@@ -914,10 +938,10 @@ In =game.lisp=:
 
 In =players.lisp=:
 
-| Variable          | Default |   | Effect                                                                              |
-|-------------------+---------+---+-------------------------------------------------------------------------------------|
-| =+news-size+=     | =20=    |   | how many of the latest news of a player are kept                                    |
-| =+player-colors+= | /list/  | W | colors of the players; one less than that is the highest number of computer players |
+| Variable          | Default |   | Effect                                                                                                               |
+|-------------------+---------+---+----------------------------------------------------------------------------------------------------------------------|
+| =+news-size+=     | =20=    |   | how many of the latest news of a player are kept                                                                     |
+| =+player-colors+= | /list/  | W | colors of the players, not too close to =+band-color+=; one less than that is the highest number of computer players |
 
 *** Resources
 
@@ -981,6 +1005,15 @@ In =buildings.lisp=, =tasks.lisp= and =economy.lisp=:
 | =+repair-cost+=     | =0.5=                           |   | cost of a complete repair as a part of the cost of the building |
 | =+gathering+=       | =(:wood 10 :stone 5 :grain 10)= |   | what a farmer gathers by hand per minute, and which resources   |
 
+*** Trade
+
+In =trade.lisp=:
+
+| Variable           | Default            |   | Effect                                       |
+|--------------------+--------------------+---+----------------------------------------------|
+| =+trading-places+= | =(:village :city)= |   | the kinds of tiles, everybody can trade with |
+| =+trade-rate+=     | =5=                |   | gold for each minute, a caravan was away     |
+
 *** Fighting
 
 In =attacks.lisp=:
@@ -1000,27 +1033,27 @@ In =attacks.lisp=:
 
 In =computer.lisp=:
 
-| Variable                  | Default                 |   | Effect                                                                      |
-|---------------------------+-------------------------+---+-----------------------------------------------------------------------------|
-| =+thinking-seconds+=      | =1=                     |   | how often they think; more makes them easier to beat                        |
-| =+computer-plan+=         | /list/                  |   | the buildings, they want to have, the most important one first              |
-| =+computer-stock+=        | /list/                  |   | resources, they want to have in stock                                       |
-| =+computer-savings+=      | =(:wood 50 :stone 20)=  |   | what is left after building anything but a sawmill                          |
-| =+computer-farms+=        | =8=                     |   | how many farms they want at most, also if they have more actors             |
-| =+computer-dragons+=      | =2=                     |   | how many dragons they save for, as soon as they have an eyrie               |
-| =+computer-limits+=       | =(:dwarf 5 :colibri 3)= |   | how many actors of these kinds they train at most                           |
-| =+computer-miners+=       | =3=                     |   | how many dwarfs dig in one mine, the others fight                           |
-| =+computer-farmers+=      | =7=                     |   | how many farmers they want                                                  |
-| =+computer-searchers+=    | =2=                     |   | how many farmers search for gold at once                                    |
-| =+computer-workers+=      | =3=                     |   | how many farmers harvest in one building                                    |
-| =+computer-reserve+=      | =5=                     |   | for how many minutes there has to be grain, before warriors are trained     |
-| =+computer-guards+=       | =4=                     |   | how many warriors stay at home                                              |
-| =+computer-army+=         | =10=                    |   | how many more are needed for an attack                                      |
-| =+computer-home+=         | =12=                    |   | up to this distance the home is defended                                    |
-| =+computer-scouts+=       | =2=                     |   | how many of the guards explore the land                                     |
-| =+computer-surroundings+= | =24=                    |   | up to this number of steps from home, they explore the closest places first |
-| =+computer-tiles+=        | =5000=                  | G | how many tiles around the home are taken into account                       |
-| =+computer-repair+=       | =0.7=                   |   | buildings with less than this part of their life are repaired               |
+| Variable                  | Default                            |   | Effect                                                                      |
+|---------------------------+------------------------------------+---+-----------------------------------------------------------------------------|
+| =+thinking-seconds+=      | =1=                                |   | how often they think; more makes them easier to beat                        |
+| =+computer-plan+=         | /list/                             |   | the buildings, they want to have, the most important one first              |
+| =+computer-stock+=        | /list/                             |   | resources, they want to have in stock                                       |
+| =+computer-savings+=      | =(:wood 50 :stone 20)=             |   | what is left after building anything but a sawmill                          |
+| =+computer-farms+=        | =8=                                |   | how many farms they want at most, also if they have more actors             |
+| =+computer-dragons+=      | =2=                                |   | how many dragons they save for, as soon as they have an eyrie               |
+| =+computer-limits+=       | =(:dwarf 5 :colibri 3 :caravan 2)= |   | how many actors of these kinds they train at most                           |
+| =+computer-miners+=       | =3=                                |   | how many dwarfs dig in one mine, the others fight                           |
+| =+computer-farmers+=      | =7=                                |   | how many farmers they want                                                  |
+| =+computer-searchers+=    | =2=                                |   | how many farmers search for gold at once                                    |
+| =+computer-workers+=      | =3=                                |   | how many farmers harvest in one building                                    |
+| =+computer-reserve+=      | =5=                                |   | for how many minutes there has to be grain, before warriors are trained     |
+| =+computer-guards+=       | =4=                                |   | how many warriors stay at home                                              |
+| =+computer-army+=         | =10=                               |   | how many more are needed for an attack                                      |
+| =+computer-home+=         | =12=                               |   | up to this distance the home is defended                                    |
+| =+computer-scouts+=       | =2=                                |   | how many of the guards explore the land                                     |
+| =+computer-surroundings+= | =24=                               |   | up to this number of steps from home, they explore the closest places first |
+| =+computer-tiles+=        | =5000=                             | G | how many tiles around the home are taken into account                       |
+| =+computer-repair+=       | =0.7=                              |   | buildings with less than this part of their life are repaired               |
 
 *** Computer players at sea
 
@@ -1154,20 +1187,22 @@ In =gui.lisp=:
 
 In =gui.lisp=:
 
-| Variable             | Default  |   | Effect                                                                                    |
-|----------------------+----------+---+-------------------------------------------------------------------------------------------|
-| =+actor-size+=       | =160=    | W | width and height of the images of actors                                                  |
-| =+spot-opacity+=     | =200=    |   | how visible the spot below a selected actor is, up to 255. It has the color of the player |
-| =+actor-stack-step+= | =12=     |   | shift between several actors of the same kind on a tile                                   |
-| =+actor-stack-max+=  | =5=      |   | how many of them are drawn at most                                                        |
-| =+jump-seconds+=     | =1.2=    |   | time of a jump to the next tile                                                           |
-| =+jump-height+=      | =0.35=   |   | height of a jump in tiles                                                                 |
-| =+jump-heights+=     | /list/   |   | other heights for some kinds of actors                                                    |
-| =+seats+=            | /list/   |   | where the riders sit in the image of the mount, and how large they are                    |
-| =+sitting-height+=   | =118=    | W | how much of the image of a rider is drawn, without the legs                               |
-| =+path-color+=       | =nil=    |   | color of the line to the target, nil is the color of the player                           |
-| =+path-pattern+=     | =(0 14)= |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line                |
-| =+path-width+=       | =6=      |   | its width, nil hides it                                                                   |
+| Variable             | Default              |   | Effect                                                                                    |
+|----------------------+----------------------+---+-------------------------------------------------------------------------------------------|
+| =+actor-size+=       | =160=                | W | width and height of the images of actors                                                  |
+| =+spot-opacity+=     | =200=                |   | how visible the spot below a selected actor is, up to 255. It has the color of the player |
+| =+actor-stack-step+= | =12=                 |   | shift between several actors of the same kind on a tile                                   |
+| =+actor-stack-max+=  | =5=                  |   | how many of them are drawn at most                                                        |
+| =+jump-seconds+=     | =1.2=                |   | time of a jump to the next tile                                                           |
+| =+jump-height+=      | =0.35=               |   | height of a jump in tiles                                                                 |
+| =+jump-heights+=     | /list/               |   | other heights for some kinds of actors                                                    |
+| =+seats+=            | /list/               |   | where the riders sit in the image of the mount, and how large they are                    |
+| =+sitting-height+=   | =118=                | W | how much of the image of a rider is drawn, without the legs                               |
+| =+path-color+=       | =nil=                |   | color of the line to the target, nil is the color of the player                           |
+| =+path-pattern+=     | =(0 14)=             |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line                |
+| =+path-width+=       | =6=                  |   | its width, nil hides it                                                                   |
+| =+route-tint+=       | =((215 140 0) 0.85)= |   | the color of trading routes and how much of it is mixed with the one of other ways        |
+| =+route-width+=      | =0.8=                |   | how many times as wide as the ones of other ways their dots are                           |
 
 *** Fighting, fog and buildings
 
@@ -1214,6 +1249,20 @@ In =gui.lisp=:
 | =+compass-tint+=         | =0.45=  |   | how strong the color of the player is on its ground, from 0 (white) to 1                    |
 | =+double-click-seconds+= | =0.4=   |   | two clicks within that time turn the map back to north                                      |
 | =+compass-snap+=         | =5=     |   | the map turns to exactly north, east, south or west, if it is closer than that many degrees |
+
+*** Legend of the symbols
+
+It is between the list of the players and the compass, and shows as many symbols as there is space for.
+The wheel scrolls it, or its scrollbar, that can be dragged (=scroll-legend=, =drag-legend=). A click at
+its first line folds it, that is saved with the game. In =gui.lisp=:
+
+| Variable              | Default |   | Effect                                         |
+|-----------------------+---------+---+------------------------------------------------|
+| =+legend+=            | /list/  |   | the symbols and what they mean, in this order  |
+| =+legend-row-height+= | =41=    |   | height of a symbol with the gap below it       |
+| =+legend-least-rows+= | =2=     |   | without space for that many rows, it is folded |
+| =+legend-width+=      | =200=   |   | its width                                      |
+| =+scrollbar-width+=   | =14=    |   | width of its scrollbar                         |
 
 *** Edge of the window
 
@@ -1345,6 +1394,7 @@ something.
 | =:clearing-cost= | resources needed to clear it up                                |
 | =:ground=        | kinds of tiles, it can be built on                             |
 | =:beside=        | terrains or kinds of tiles, one of which has to be a neighbour |
+| =:near-home=     | how many tiles it may be away from the oldest building         |
 | =:needs=         | finished buildings and harvested resources needed before       |
 | =:admits=        | terrains; own actors of these can enter the building           |
 | =:sight=         | how far it sees, otherwise =+sight-distance+=                  |
@@ -1440,7 +1490,7 @@ The menu finds it by itself and shows it at the end, its place there is part of 
 2. Write methods for =task-possible-p= and =work-on-task=.
 3. Write a method for =perform-order=, usually with =order-task=.
 4. Add a symbol to =+task-symbols+=, a row to =+symbol-pictures+= and to =assets/draw-symbols.py=
-   (without it, the lines are drawn), a word to =+activities+= and an action to the menu
+   (without it, the lines are drawn), a word to =+activities+=, a line to =+legend+= and an action to the menu
    (=actions=, =action-problem= and =action-text= in =gui.lisp=).
 
 ** After each of them
