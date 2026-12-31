@@ -400,20 +400,35 @@ When the game is over, it leaves without a question.
 *** SUGGESTED add additionall to faction "neutral" for computer players
 *** Trade with cities/villages
 *** have neutral on map units that attach anyone
-*** TODO compass
+*** TODO rearrange the order of the build menue of the farmer
+rearrange the order of the build menue in the order of the techtree,
+starting from the farm at first, then sawmill, then mine, etc
+*** DONE compass
+CLOSED: [2026-12-31 Thu]
 - compass in the right bottom corner, has to be tinted in the color of the team
 - clicking with the left mouse button at the compass and dragging it, rotates the map.
 - compass adjusts accordingly
+-> the ground turns to any angle, buildings, actors and symbols stay upright. Close to north, east, south
+or west it snaps there (=+compass-snap+=). The minimap doesn't turn. The angle is saved with the game.
+**** TODO left doubleclick at the compass make the map back to straight north
+**** TODO compass: change tinting, what is black has to stay black.
+
+*** TODO touching the edge of the window with the mousepointer moves the map into that direction in a slow way.
 ** Eye candy / UX stuff
+
 *** DONE eyecandy on tiles only in visible areas
 CLOSED: [2026-12-31 Thu]
 - eyecandy of tiles is only allowed to happen in full visible areas (so, NOT in the light grey fog of war)
 -> the animals, what surfaces in the water, and the cows of the farms. The waves still move everywhere.
+**** TODO eyecandy: water should also only be animated in the visible area.
+
 *** DONE  make color of selected units (the spot at the bottom) in the color of the team 
 CLOSED: [2026-12-31 Thu]
 -> how strong it is: =+spot-opacity+=.
 *** left side - make legend of all symbols
-*** TODO farmer: additional eyecandy: puts the fork into the ground and puts his hands on his hips, and looks arround.
+*** DONE farmer: additional eyecandy: puts the fork into the ground and puts his hands on his hips, and looks arround.
+CLOSED: [2026-12-31 Thu]
+-> it takes 7 seconds, one of the three moves of idle farmers.
 *** DONE elves: before  streching the bow, the should fetch the arrow from behind.
 CLOSED: [2026-12-31 Thu]
 -> the arm reaches over the shoulder, takes an arrow out and lays it on the string; it takes 4.5 seconds now.
@@ -643,10 +658,12 @@ parts of the code were written by Claude under my direction.
 -> near the top of the readme and in "about", see +confession+.
 
 * bugs
-** TODO selecting multiple units puts white box wrong
+** DONE selecting multiple units puts white box wrong
+CLOSED: [2026-12-31 Thu]
 - selecting multiple units draws the white box at the right of the
   former rubberband drawn for selection. this is wrong
 - instead the white box has to be drawn left of the most right unit.
+-> it is directly at the right of the rightmost unit now, or, without space there, at the left of the leftmost one.
 ** DONE memory fault at the start on windows
 CLOSED: [2026-12-29 Tue]
 windows 10 without opengl 3.3 (no driver of the graphics card, or a

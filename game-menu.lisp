@@ -120,20 +120,24 @@ PAUSE-GAME waits for the end of the pause."
                              (/ (raylib:get-screen-height) 2))
                         (raylib:camera2d-offset (camera view)))
                     (raylib:camera2d-zoom (camera view)))))
-    (list :center (let ((position (v+ (raylib:camera2d-target (camera view)) center)))
+    (list :center (let ((position (v+ (raylib:camera2d-target (camera view))
+                                      (apply #'vec (map-place view (vx center) (vy center))))))
                     (list (vx position) (vy position)))
           :zoom (raylib:camera2d-zoom (camera view))
+          :rotation (rotation view)
           :groups (groups view)
           :selected-actors (selected-actors view)
           :selected-building (selected-building view))))
 
 (defun restore-view (view state)
   "Let VIEW show the same as in STATE, see VIEW-STATE."
-  (destructuring-bind (&key center zoom groups selected-actors selected-building
+  (destructuring-bind (&key center zoom rotation groups selected-actors selected-building
                        &allow-other-keys)
       state
     (when zoom
       (setf (raylib:camera2d-zoom (camera view)) zoom))
+    (when rotation
+      (setf (raylib:camera2d-rotation (camera view)) rotation))
     (when center
       (center-map-at view (first center) (second center)))
     (setf (groups view) groups

@@ -37,6 +37,7 @@ it still exists."
                      (view-state view))))
     (setf (messages new) (messages view)
           (shown-news new) (shown-news view)
+          (turning new) (turning view)
           (game-menu-open-p new) (game-menu-open-p view)
           (dialog new) (dialog view)
           (leaving-p new) (leaving-p view))

@@ -103,6 +103,12 @@ nil, if it is closed.")
    (popup-actors :initform nil :accessor popup-actors
                  :documentation "The actors selected with the rubber band, that are
 listed in the popup, or nil, if it is for the tile.")
+   (popup-sides :initform nil :accessor popup-sides
+                :documentation "For these actors: list of the places on the map at the right of the
+rightmost one and at the left of the leftmost one, where the popup may be.")
+   (turning :initform nil :accessor turning
+            :documentation "While the compass is dragged: the angle between the rotation of the map
+and the direction of the pointer. Otherwise nil.")
    (press :initform nil :accessor press
           :documentation "While the mouse-button is pressed on the map: list of the
 position there, the tile and the moving actor or nil. Otherwise nil.")
@@ -164,6 +170,67 @@ a network game doesn't know it at once, see SUBMIT-ORDER."
   (if (party view)
       (submit-order (session (party view)) (player view) order)
       (execute-order (world view) (player view) order)))
+
+;;; The map can be turned with the compass, by the rotation of the camera (in degrees, clockwise).
+;;; The ground turns with it. Whatever stands there is drawn upright: buildings, actors, symbols.
+;;; So there are two kinds of coordinates: the ones on the map, and the ones, whose axes are
+;;; parallel to the window.
+
+(defun rotation (view)
+  "Return, how far the map is turned, in degrees, clockwise. It is 0, if north is at the top."
+  (raylib:camera2d-rotation (camera view)))
+
+(defun upright-place (view x y)
+  "Return the place X, Y on the map [x, y], as if the map was turned around its corner, so the axes
+are parallel to the window."
+  (if (zerop (rotation view))
+      (list x y)
+      (turned (list x y) '(0 0) (rotation view))))
+
+(defun map-place (view x y)
+  "Return the place on the map, that belongs to X, Y of UPRIGHT-PLACE."
+  (if (zerop (rotation view))
+      (list x y)
+      (turned (list x y) '(0 0) (- (rotation view)))))
+
+(defun screen-place (view x y)
+  "Return, where the place X, Y on the map is in the window, as list."
+  (let ((place (raylib:get-world-to-screen-2d (vec x y) (camera view))))
+    (list (vx place) (vy place))))
+
+(defun tile-center (tile)
+  "Return the center of TILE on the map as list."
+  (destructuring-bind (x y) (coords tile)
+    (list (* (+ x 1/2) +tile-width+) (* (+ y 1/2) +tile-height+))))
+
+(defun tile-corner (view tile right down)
+  "Return, where in the window a corner of the upright TILE is, as list. RIGHT and DOWN are 0 or 1."
+  (apply #'screen-place view
+         (mapcar #'+ (tile-center tile)
+                 (map-place view (* (- right 1/2) +tile-width+) (* (- down 1/2) +tile-height+)))))
+
+(defun call-upright (function view x y)
+  "Call FUNCTION, while everything is drawn upright, turned around the place X, Y on the map."
+  (cond
+    ((zerop (rotation view))
+     (funcall function))
+    (t
+     (rlgl:push-matrix)
+     (unwind-protect
+          (progn
+            (rlgl:translate-f (float x 1.0) (float y 1.0) 0.0)
+            (rlgl:rotate-f (float (- (rotation view)) 1.0) 0.0 0.0 1.0)
+            (rlgl:translate-f (float (- x) 1.0) (float (- y) 1.0) 0.0)
+            (funcall function))
+       (rlgl:pop-matrix)))))
+
+(defmacro upright ((view x y) &body body)
+  "Evaluate BODY, while everything is drawn upright, see CALL-UPRIGHT."
+  `(call-upright (lambda () ,@body) ,view ,x ,y))
+
+(defmacro upright-at-tile ((view tile) &body body)
+  "Evaluate BODY, while everything is drawn upright, turned around the center of TILE."
+  `(apply #'call-upright (lambda () ,@body) ,view (tile-center ,tile)))
 
 ;;; What the player has explored, see exploring.lisp
 
@@ -400,15 +467,20 @@ somebody is looking, not in the mist."
                 in (sight-poses motion sight passed seed)
               for shown = (or part 1)
               do
-                 (raylib:draw-texture-pro
-                  (find-texture image +sight-textures+)
-                  (raylib:make-rectangle :x 0 :y 0 :width (if mirrored-p -64 64)
-                                         :height (* 64 shown))
-                  (raylib:make-rectangle :x (+ left x (/ size -2))
-                                         :y (+ top y (* shown (/ size -2)))
-                                         :width size :height (* shown size))
-                  (vec 0 0) 0.0
-                  (raylib:make-rgba 255 255 255 (round (* 255 visible)))))
+                 (flet ((draw ()
+                          (raylib:draw-texture-pro
+                           (find-texture image +sight-textures+)
+                           (raylib:make-rectangle :x 0 :y 0 :width (if mirrored-p -64 64)
+                                                  :height (* 64 shown))
+                           (raylib:make-rectangle :x (+ left x (/ size -2))
+                                                  :y (+ top y (* shown (/ size -2)))
+                                                  :width size :height (* shown size))
+                           (vec 0 0) 0.0
+                           (raylib:make-rgba 255 255 255 (round (* 255 visible))))))
+                   ;; the hill, they are behind, isn't upright
+                   (if (eq motion :peek)
+                       (draw)
+                       (call-upright #'draw view (+ left x) (+ top y)))))
         (when (eq motion :peek)
           (raylib:draw-texture (find-texture (kind tile) +front-textures+)
                                left top :white))))))
@@ -470,16 +542,14 @@ and the WIDTH of the line in pixels of the tile, its COLOR and its OPACITY from 
          (float width 1.0)
          (part-color (append color (list opacity))))))))
 
-(defun repaint-tile (view tile)
-  "Draw TILE, its frame and its animals or building. Water is already there, see DRAW-WATER."
+(defun repaint-ground (view tile)
+  "Draw the ground of TILE, its frame and its animals. Water is already there, see DRAW-WATER."
   (let ((x (* (first (coords tile)) +tile-width+))
         (y (* (second (coords tile)) +tile-height+)))
     (unless (rippling-p tile)
       (raylib:draw-texture (texture-of tile) x y :white)
       (draw-sight view tile))
-    (draw-tile-frame view x y)
-    (when (shown-building view tile)
-      (draw-building view (overlay tile) x y))))
+    (draw-tile-frame view x y)))
 
 (defparameter +gold-curl+
   '((0.39 -0.39 0.11) (0.49 -0.52 0.10) (0.53 -0.67 0.09) (0.51 -0.82 0.08)
@@ -547,7 +617,7 @@ It has a white edge, to be visible on every ground."
       (disc 0 0 (third +gold-ring+) :black))))
 
 (defun draw-known-gold (view tile)
-  "Mark TILE at its upper left corner, if the player has found gold there."
+  "Mark TILE at its upper left corner, if the player has found gold there. See UPRIGHT."
   (when (gold-found-p view tile)
     (draw-gold-symbol (+ (* (first (coords tile)) +tile-width+) 6)
                       ;; below the bar with the life of a building
@@ -565,31 +635,61 @@ It has a white edge, to be visible on every ground."
                   (raylib:get-mouse-position) (camera view))
                  256))) )
 
-(defun tiles-currently-visible (view &optional (margin 0))
-  "Return the visible tiles and MARGIN more tiles in each direction."
-  (let ((left-upper
-          (vec2list-floor
-           (v/ (raylib:get-screen-to-world-2d
-                (vec 0 0)
-                (camera view))
-               +tile-width+)))
-        (right-bottom
-          (vec2list-floor
-           (v/ (raylib:get-screen-to-world-2d
-                (vec (raylib:get-screen-width)
-                     (raylib:get-screen-height))
-                (camera view))
-               +tile-width+)))
-        (result))
-    (loop for ix from (- (first left-upper) margin)
-            to (+ (first right-bottom) margin)
+(defun near-window-test (view margin width height)
+  "Return a function, that tells, if the tile at X, Y or one of the MARGIN tiles around it may be in
+the window of WIDTH and HEIGHT. It is called for thousands of tiles, so it doesn't use raylib."
+  (let* ((size (* +tile-width+ (raylib:camera2d-zoom (camera view))))
+         (angle (* (rotation view) (/ pi 180)))
+         (cosine (coerce (cos angle) 'single-float))
+         (sine (coerce (sin angle) 'single-float))
+         (center (raylib:get-screen-to-world-2d (vec (/ width 2) (/ height 2)) (camera view)))
+         (center-x (- (/ (vx center) +tile-width+) 0.5))
+         (center-y (- (/ (vy center) +tile-height+) 0.5))
+         ;; a turned tile reaches as far as half of its diagonal
+         (reach (+ margin 0.71))
+         (right (float (+ (/ width 2 size) reach) 1.0))
+         (down (float (+ (/ height 2 size) reach) 1.0)))
+    (declare (single-float cosine sine center-x center-y right down))
+    (lambda (x y)
+      (declare (fixnum x y))
+      (let ((dx (- x center-x))
+            (dy (- y center-y)))
+        (and (< (abs (- (* cosine dx) (* sine dy))) right)
+             (< (abs (+ (* sine dx) (* cosine dy))) down))))))
+
+(defun from-back-to-front (view objects place)
+  "Return OBJECTS sorted for drawing on a turned map: the upper ones in the window come first. PLACE
+returns the place of an object on the map as list."
+  (if (zerop (rotation view))
+      objects
+      (sort (copy-list objects) #'<
+            :key (lambda (object)
+                   (second (apply #'upright-place view (funcall place object)))))))
+
+(defun tiles-currently-visible (view &optional (margin 0) (width (raylib:get-screen-width))
+                                       (height (raylib:get-screen-height)))
+  "Return the visible tiles and MARGIN more tiles in each direction in a window of WIDTH and HEIGHT."
+  (let* ((corners (loop for (x y) in (list '(0 0) (list width 0) (list 0 height)
+                                           (list width height))
+                        collect (vec2list-floor
+                                 (v/ (raylib:get-screen-to-world-2d (vec x y) (camera view))
+                                     +tile-width+))))
+         (columns (mapcar #'first corners))
+         (rows (mapcar #'second corners))
+         ;; the corners of a turned map aren't in the window
+         (near-p (if (zerop (rotation view))
+                     (constantly t)
+                     (near-window-test view margin width height)))
+         (result nil))
+    (loop for ix from (- (reduce #'min columns) margin) to (+ (reduce #'max columns) margin)
           do
-             (loop for iy from (- (second left-upper) margin)
-                     to (+ (second right-bottom) margin)
-                   do
-                      (push (get-tile (playfield (world view)) (list ix iy))
-                            result)))
-    (remove nil result)))
+             (loop for iy from (- (reduce #'min rows) margin) to (+ (reduce #'max rows) margin)
+                   for tile = (when (funcall near-p ix iy)
+                                (get-tile (playfield (world view)) (list ix iy)))
+                   when tile
+                     do
+                        (push tile result)))
+    result))
 
 (defun actors-currently-visible (view)
   "Return a list with the list of the known actors of each visible, occupied tile.
@@ -710,16 +810,19 @@ Moving actors may reach into the window from the tiles around."
     (flet ((corner (x y)
              (let ((position (raylib:get-screen-to-world-2d (vec x y)
                                                             (camera view))))
-               (minimap-position view
-                                 (/ (vx position) +tile-width+)
-                                 (/ (vy position) +tile-height+)))))
-      (destructuring-bind ((x1 y1) (x2 y2))
-          (list (corner 0 0)
-                (corner (raylib:get-screen-width) (raylib:get-screen-height)))
-        (raylib:draw-rectangle-lines-ex
-         (raylib:make-rectangle :x (+ left x1) :y (+ top y1)
-                                :width (- x2 x1) :height (- y2 y1))
-         2.0 :red)))
+               (destructuring-bind (x y) (minimap-position view
+                                                           (/ (vx position) +tile-width+)
+                                                           (/ (vy position) +tile-height+))
+                 (vec (+ left x) (+ top y))))))
+      ;; the minimap itself doesn't turn, north is always at its top
+      (let* ((right (raylib:get-screen-width))
+             (bottom (raylib:get-screen-height))
+             (corners (list (corner 0 0) (corner right 0) (corner right bottom)
+                            (corner 0 bottom))))
+        (loop for from in corners
+              for to in (append (rest corners) corners)
+              do
+                 (raylib:draw-line-ex from to 2.0 :red))))
     (loop for (x y) in (minimap-dots view)
           for position = (vec (+ left x) (+ top y))
           do
@@ -736,6 +839,7 @@ Moving actors may reach into the window from the tiles around."
   (or (multiple-value-call #'mouse-over-area-p (menu-area))
       (mouse-over-game-menu-p view)
       (mouse-over-minimap-p view)
+      (mouse-over-compass-p)
       (mouse-over-player-list-p view)
       (mouse-over-result-p view)
       (mouse-over-pause-p view)
@@ -1174,12 +1278,9 @@ nil, if there is no choice."
   "Return x, y, width and height of the box with the choice as values."
   (let ((width 240)
         (height (+ (menu-line-height) 36 (* 2 +menu-padding+)))
-        (corner (raylib:get-world-to-screen-2d
-                 (destructuring-bind (x y) (coords (work-choice view))
-                   (vec (* x +tile-width+) (* (1+ y) +tile-height+)))
-                 (camera view))))
-    (values (max 0 (min (floor (vx corner)) (- (raylib:get-screen-width) width)))
-            (max 0 (min (+ (floor (vy corner)) 8) (- (raylib:get-screen-height) height)))
+        (corner (tile-corner view (work-choice view) 0 1)))
+    (values (max 0 (min (floor (first corner)) (- (raylib:get-screen-width) width)))
+            (max 0 (min (+ (floor (second corner)) 8) (- (raylib:get-screen-height) height)))
             width height)))
 
 (defun map-work-buttons (function view)
@@ -1265,9 +1366,11 @@ The third value is, how high it is above the ground."
     (multiple-value-bind (location height) (drawn-location view actor)
       (destructuring-bind (x y) (mapcar #'+ location (strike-offset actor))
         (let ((height (* height +tile-height+)))
-          (values (+ (* (+ x 0.5) +tile-width+) dx)
-                  (- (+ (* (+ y 0.5) +tile-height+) dy) height)
-                  height))))))
+          ;; the place on its tile and the height are seen from the window
+          (destructuring-bind (right down) (map-place view dx (- dy height))
+            (values (+ (* (+ x 0.5) +tile-width+) right)
+                    (+ (* (+ y 0.5) +tile-height+) down)
+                    height)))))))
 
 (defun moving-actor-under-pointer (view)
   "Return the own moving actor under the mouse-pointer or nil.
@@ -1281,16 +1384,16 @@ If there are several, it is the one, whose center is the closest."
           when (and pose (way actor) (own-p view actor))
             do
                (multiple-value-bind (x y) (actor-center view actor)
-                 (let ((dx (abs (- (vx pointer) x)))
-                       (dy (abs (- (vy pointer) y)))
-                       ;; the images have an empty border
-                       (reach (* 0.4 +actor-size+ (third pose))))
-                   (when (and (<= dx reach)
-                              (<= dy reach)
-                              (or (null closest)
-                                  (< (+ dx dy) closest-distance)))
-                     (setf closest actor
-                           closest-distance (+ dx dy))))))
+                 (destructuring-bind (dx dy)
+                     (mapcar #'abs (upright-place view (- (vx pointer) x) (- (vy pointer) y)))
+                   (let (;; the images have an empty border
+                         (reach (* 0.4 +actor-size+ (third pose))))
+                     (when (and (<= dx reach)
+                                (<= dy reach)
+                                (or (null closest)
+                                    (< (+ dx dy) closest-distance)))
+                       (setf closest actor
+                             closest-distance (+ dx dy)))))))
     closest))
 
 (defun center-map-at (view x y)
@@ -1325,14 +1428,10 @@ PLACES: their middle, or, if none of them can be seen from there, the one closes
 (defun in-view-p (view place width height)
   "Return true, if PLACE [x, y] on the map can be seen in a window of WIDTH and HEIGHT, beside the
 menu and not only at the border."
-  (let* ((zoom (raylib:camera2d-zoom (camera view)))
-         (offset (raylib:camera2d-offset (camera view)))
-         (target (raylib:camera2d-target (camera view)))
-         (x (+ (* (- (first place) (vx target)) zoom) (vx offset)))
-         (y (+ (* (- (second place) (vy target)) zoom) (vy offset)))
-         (border (* zoom 0.4 +tile-width+)))
-    (and (<= (+ +menu-margin+ +menu-width+ border) x (- width border))
-         (<= border y (- height border)))))
+  (let ((border (* (raylib:camera2d-zoom (camera view)) 0.4 +tile-width+)))
+    (destructuring-bind (x y) (apply #'screen-place view place)
+      (and (<= (+ +menu-margin+ +menu-width+ border) x (- width border))
+           (<= border y (- height border))))))
 
 (defun show-actors (view actors &optional (width (raylib:get-screen-width))
                                   (height (raylib:get-screen-height)))
@@ -1347,8 +1446,10 @@ already are, it stays. Instead of somebody on board, the ship is shown, instead 
       ;; in the middle of what the menu on the left doesn't cover
       (let ((covered (+ +menu-margin+ +menu-width+)))
         (destructuring-bind (x y)
-            (best-center places (/ (- width covered) zoom) (/ height zoom))
-          (center-map-at view (- x (/ covered 2 zoom)) y))))))
+            (best-center (loop for (x y) in places
+                               collect (upright-place view x y))
+                         (/ (- width covered) zoom) (/ height zoom))
+          (apply #'center-map-at view (map-place view (- x (/ covered 2 zoom)) y)))))))
 
 (defun home-building (view)
   "Return the oldest building of the player, that still stands, or nil. Unfinished ones only count, if
@@ -1547,6 +1648,7 @@ that were selected with the rubber band, as long as they are there."
   "Close the popup and forget, what it has listed."
   (setf (popup-tile view) nil
         (popup-actors view) nil
+        (popup-sides view) nil
         (popup-first view) 0))
 
 (defun click-tile (view tile extend-p)
@@ -1583,17 +1685,44 @@ nil outside of the map, nothing is selected any more, unless EXTEND-P."
   "The color of the rubber band as red, green and blue.")
 
 (defun actors-in-area (view x1 y1 x2 y2)
-  "Return the own actors between two corners on the map, the oldest first."
-  (sort (remove-if-not (lambda (actor)
-                         (multiple-value-bind (x y) (actor-center view actor)
-                           (and (<= (min x1 x2) x (max x1 x2))
-                                (<= (min y1 y2) y (max y1 y2)))))
-                       (player-actors (world view) (player view)))
-        #'< :key #'id))
+  "Return the own actors between two corners on the map, the oldest first. The sides of the area are
+parallel to the window."
+  (destructuring-bind ((x1 y1) (x2 y2))
+      (list (upright-place view x1 y1) (upright-place view x2 y2))
+    (sort (remove-if-not (lambda (actor)
+                           (destructuring-bind (x y)
+                               (multiple-value-call #'upright-place view
+                                 (actor-place view actor))
+                             (and (<= (min x1 x2) x (max x1 x2))
+                                  (<= (min y1 y2) y (max y1 y2)))))
+                         (player-actors (world view) (player view)))
+          #'< :key #'id)))
+
+(defun actor-place (view actor)
+  "Return x and y of ACTOR-CENTER as values, without the height."
+  (multiple-value-bind (x y) (actor-center view actor)
+    (values x y)))
+
+(defun sides-of-actors (view actors)
+  "Return a list of two places on the map: the upper right corner of the rightmost one of ACTORS, and the
+upper left corner of the leftmost one, as they are seen in the window."
+  (let ((places (loop for actor in actors
+                      for reach = (* 0.5 +actor-size+
+                                     (third (gethash actor (poses view) '(0 0 1.0))))
+                      collect (append (multiple-value-call #'upright-place view
+                                        (actor-place view actor))
+                                      (list reach)))))
+    (flet ((corner (side better)
+             (destructuring-bind (x y reach)
+                 (first (sort (copy-list places) better
+                              :key (lambda (place)
+                                     (+ (first place) (* side (third place))))))
+               (map-place view (+ x (* side reach)) (- y reach)))))
+      (list (corner 1 #'>) (corner -1 #'<)))))
 
 (defun select-area (view x1 y1 x2 y2 extend-p)
   "Select all own actors between two corners on the map, additionally to the others, if
-EXTEND-P. If there are several, the popup lists them beside the area."
+EXTEND-P. If there are several, the popup lists them beside the rightmost one."
   (let ((actors (actors-in-area view x1 y1 x2 y2)))
     (close-popup view)
     (setf (selected-tile view) nil
@@ -1604,13 +1733,10 @@ EXTEND-P. If there are several, the popup lists them beside the area."
           (append (reverse (set-difference actors (selected-actors view)))
                   (selected-actors view)))
     (when (rest actors)
-      (destructuring-bind (width height) (size (playfield (world view)))
-        (setf (popup-actors view) actors
-              (popup-tile view)
-              (get-tile (playfield (world view))
-                        (list (clamp (floor (max x1 x2) +tile-width+) 0 (1- width))
-                              (clamp (floor (min y1 y2) +tile-height+)
-                                     0 (1- height)))))))))
+      (setf (popup-actors view) actors
+            (popup-sides view) (sides-of-actors view actors)
+            ;; it is open
+            (popup-tile view) (get-tile (playfield (world view)) (coords (first actors)))))))
 
 (defun band-area (view)
   "Return x and y of the start of the rubber band and of the mouse-pointer on the map
@@ -1649,14 +1775,15 @@ actors in the rubber band or what was clicked."
   (let ((area (band-area view)))
     (when area
       (destructuring-bind (x1 y1 x2 y2) area
-        (let ((rectangle (raylib:make-rectangle :x (min x1 x2) :y (min y1 y2)
-                                                :width (abs (- x1 x2))
-                                                :height (abs (- y1 y2)))))
-          (raylib:draw-rectangle-rec
-           rectangle (apply #'raylib:make-rgba (append +band-color+ '(70))))
-          (raylib:draw-rectangle-lines-ex
-           rectangle (/ 2.0 (raylib:camera2d-zoom (camera view)))
-           (apply #'raylib:make-rgba (append +band-color+ '(255)))))))))
+        (destructuring-bind (width height) (upright-place view (- x2 x1) (- y2 y1))
+          (let ((rectangle (raylib:make-rectangle :x (+ x1 (min 0 width)) :y (+ y1 (min 0 height))
+                                                  :width (abs width) :height (abs height))))
+            (upright (view x1 y1)
+              (raylib:draw-rectangle-rec
+               rectangle (apply #'raylib:make-rgba (append +band-color+ '(70))))
+              (raylib:draw-rectangle-lines-ex
+               rectangle (/ 2.0 (raylib:camera2d-zoom (camera view)))
+               (apply #'raylib:make-rgba (append +band-color+ '(255)))))))))))
 
 (defun click-popup (view entry extend-p)
   "Select ENTRY of the popup. With EXTEND-P it stays open to select more."
@@ -1713,14 +1840,15 @@ If an action has been chosen, the click selects its target instead."
 
 (defun popup-area (view)
   "Return x, y, width and height of the popup as values.
-It is beside its tile, but always completely inside of the window."
+It is beside its tile, or, for actors selected with the rubber band, at the right of the rightmost
+one. If there is no space left, it is at the left of the leftmost one. It is always completely inside of
+the window."
   (multiple-value-bind (menu-x menu-y menu-width) (menu-area)
     (declare (ignore menu-y))
     (let* ((entries (popup-entries view))
-           (corner (raylib:get-world-to-screen-2d
-                    (destructuring-bind (x y) (coords (popup-tile view))
-                      (vec (* (1+ x) +tile-width+) (* y +tile-height+)))
-                    (camera view)))
+           (corner (if (popup-sides view)
+                       (apply #'screen-place view (first (popup-sides view)))
+                       (tile-corner view (popup-tile view) 1 0)))
            (width (+ +actor-row-height+ 10 (* 3 +menu-padding+)
                      (loop for text in (cons "Shift: select several"
                                              (mapcar (lambda (entry)
@@ -1731,12 +1859,17 @@ It is beside its tile, but always completely inside of the window."
            (height (+ (* (length entries) +actor-row-height+)
                       (menu-line-height)
                       (* 2 +menu-padding+)))
-           (left (+ menu-x menu-width +menu-padding+)))
+           (left (+ menu-x menu-width +menu-padding+))
+           (right (- (raylib:get-screen-width) width +menu-padding+)))
+      (when (and (popup-sides view)
+                 (> (+ (first corner) +menu-padding+) right))
+        (destructuring-bind (x y) (apply #'screen-place view (second (popup-sides view)))
+          (when (>= (- x width +menu-padding+) left)
+            (setf corner (list (- x width (* 2 +menu-padding+)) y)))))
       (values (max left
-                   (min (+ (floor (vx corner)) +menu-padding+)
-                        (- (raylib:get-screen-width) width +menu-padding+)))
+                   (min (+ (floor (first corner)) +menu-padding+) right))
               (max +menu-padding+
-                   (min (floor (vy corner))
+                   (min (floor (second corner))
                         (- (raylib:get-screen-height) height +menu-padding+)))
               width
               height))))
@@ -2070,6 +2203,8 @@ ones do something."
        (multiple-value-bind (x y) (minimap-area view)
          (let ((mouse (raylib:get-mouse-position)))
            (click-minimap view (- (vx mouse) x) (- (vy mouse) y)))))
+      ((mouse-over-compass-p)
+       (setf (turning view) (- (rotation view) (compass-direction (raylib:get-mouse-position)))))
       (kind
        (place-actor-on-selected-tile view kind))
       ((mouse-over-actors-menu-header-p)
@@ -2172,7 +2307,8 @@ ones do something."
                    (not (mouse-over-menu-p view)))
               (raylib:is-key-down :key-space))
       (let ((delta (raylib:get-mouse-delta)))
-        (setf delta (v* delta (/ -1 (raylib:camera2d-zoom (camera view)))))
+        (setf delta (v* (apply #'vec (map-place view (vx delta) (vy delta)))
+                        (/ -1 (raylib:camera2d-zoom (camera view)))))
         (setf (raylib:camera2d-target (camera view))
               (v+ (raylib:camera2d-target (camera view))
                   delta))))
@@ -2189,6 +2325,10 @@ ones do something."
            (close-popup view))
          (send-selected-actors view (shift-down-p)))))
     ;; mouse-botton-left
+    (when (turning view)
+      (if (mouse-button-down-p :mouse-button-left)
+          (turn-map view (+ (turning view) (compass-direction (raylib:get-mouse-position))))
+          (setf (turning view) nil)))
     (finish-area view)
     (finish-press view)
     (when (and (mouse-button-pressed-p :mouse-button-left)
@@ -2204,19 +2344,69 @@ ones do something."
            (setf (work-choice view) nil)
            (handle-map-click view))))))
 
-(defun draw-compass ()
-  "Draw the compass in the lower right corner of the window."
-  (raylib:draw-circle (- (raylib:get-screen-width) 100)
-                      (- (raylib:get-screen-height) 100)
-                      75.0
-                      (raylib:make-rgba 250 230 230 200))
-  (raylib:draw-texture +compass+
-                       (- (raylib:get-screen-width) 169)
-                       (- (raylib:get-screen-height) 169)
-                       :white)
-  (raylib:draw-texture +compass+
-                       (- (raylib:get-screen-width) 170)
-                       (- (raylib:get-screen-height) 170) :black))
+;;; The compass: it has the color of the player, dragging it turns the map
+
+(defparameter +compass-radius+ 75
+  "Radius of the compass in pixels.")
+(defparameter +compass-distance+ 100
+  "Distance of the center of the compass to the right and the lower edge of the window in pixels.")
+(defparameter +compass-snap+ 5
+  "If north, east, south or west are closer to the top than that many degrees, they are exactly there.")
+
+(defun compass-center (&optional (width (raylib:get-screen-width))
+                         (height (raylib:get-screen-height)))
+  "Return the center of the compass in a window of WIDTH and HEIGHT as list."
+  (list (- width +compass-distance+) (- height +compass-distance+)))
+
+(defun mouse-over-compass-p ()
+  "Return true, if the mouse-pointer is over the compass."
+  (let ((mouse (raylib:get-mouse-position)))
+    (<= (distance (list (vx mouse) (vy mouse)) (compass-center)) +compass-radius+)))
+
+(defun compass-direction (mouse &optional (center (compass-center)))
+  "Return the direction from CENTER to the position MOUSE in degrees, clockwise."
+  (* (/ 180 pi) (atan (- (vy mouse) (second center)) (- (vx mouse) (first center)))))
+
+(defun snapped-rotation (angle)
+  "Return ANGLE as rotation of the map, from 0 to 360. See +COMPASS-SNAP+."
+  (let* ((angle (mod angle 360))
+         (quarter (* 90 (round angle 90))))
+    (mod (if (< (abs (- angle quarter)) +compass-snap+) quarter angle)
+         360)))
+
+(defun turn-map (view angle &optional (width (raylib:get-screen-width))
+                              (height (raylib:get-screen-height)))
+  "Turn the map around the center of the window of WIDTH and HEIGHT, until it is turned by ANGLE."
+  (let* ((camera (camera view))
+         (center (vec (/ width 2) (/ height 2)))
+         (place (raylib:get-screen-to-world-2d center camera)))
+    (setf (raylib:camera2d-offset camera) center
+          (raylib:camera2d-target camera) place
+          (raylib:camera2d-rotation camera) (float (snapped-rotation angle) 1.0))))
+
+(defun compass-ground (player)
+  "Return the color of the ground of the compass for PLAYER: a pale one, partly transparent."
+  (append (mapcar (lambda (part) (round (+ (* 0.18 part) (* 0.82 255)))) (color player))
+          '(215)))
+
+(defun draw-compass (view)
+  "Draw the compass in the lower right corner of the window in the color of the player. It shows, how
+the map is turned."
+  (destructuring-bind (x y) (compass-center)
+    (let ((width (raylib:texture-width +compass+))
+          (height (raylib:texture-height +compass+)))
+      (raylib:draw-circle x y (float +compass-radius+ 1.0)
+                          (part-color (compass-ground (player view))))
+      (when (or (turning view) (mouse-over-compass-p))
+        (raylib:draw-circle-lines x y (float +compass-radius+ 1.0) (player-color (player view))))
+      (loop for (shift color) in (list (list 1 :white) (list 0 (player-color (player view))))
+            do
+               (raylib:draw-texture-pro
+                +compass+
+                (raylib:make-rectangle :x 0 :y 0 :width width :height height)
+                (raylib:make-rectangle :x (+ x shift) :y (+ y shift) :width width :height height)
+                (vec (/ width 2) (/ height 2))
+                (float (rotation view) 1.0) color)))))
 
 (defun group-by (key actors)
   "Return a list of lists of the ACTORS, for which KEY returns EQUAL values."
@@ -2431,15 +2621,16 @@ one or a short move."
            (feet-y (round (+ center-y height (* 0.85 half))))
            (left (- center-x half))
            (top (- center-y half)))
-      (when selected-p
-        (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
-                             (part-color (spot-color actor))))
-      (when (plusp height)
-        (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
-                             (raylib:make-rgba 0 0 0 90)))
-      (draw-actor-image view actor left top scale)
-      (draw-group-numbers view actor left (- feet-y (* 0.5 half)) half)
-      (draw-life actor (+ left (* 0.5 half)) (- top (* 0.1 half)) half)
+      (upright (view center-x center-y)
+        (when selected-p
+          (raylib:draw-ellipse feet-x feet-y (* 0.9 half) (* 0.35 half)
+                               (part-color (spot-color actor))))
+        (when (plusp height)
+          (raylib:draw-ellipse feet-x feet-y (* 0.4 half) (* 0.12 half)
+                               (raylib:make-rgba 0 0 0 90)))
+        (draw-actor-image view actor left top scale)
+        (draw-group-numbers view actor left (- feet-y (* 0.5 half)) half)
+        (draw-life actor (+ left (* 0.5 half)) (- top (* 0.1 half)) half))
       (values left top))))
 
 (defun draw-actor-stack (view actors center-dx center-dy scale)
@@ -2464,7 +2655,9 @@ If there is more than one, their number is shown on the topmost image."
                                          actors)
                                  (selected-actors view)))
                   (when (> count 1)
-                    (draw-actor-count count x y scale))))
+                    (multiple-value-bind (center-x center-y) (actor-center view actor)
+                      (upright (view center-x center-y)
+                        (draw-actor-count count x y scale))))))
                ((< i (1- +actor-stack-max+))
                 (draw-actor view actor
                             (member actor (selected-actors view))))))))
@@ -2498,7 +2691,9 @@ player are stacked, the ones with riders separately."
 
 (defun draw-actors (view)
   "Draw all visible actors."
-  (loop for actors in (actors-currently-visible view)
+  (loop for actors in (from-back-to-front view (actors-currently-visible view)
+                                          (lambda (actors)
+                                            (multiple-value-list (actor-place view (first actors)))))
         do
            ;; the latest actor comes first, so draw it last
            (loop for group in (group-by #'location (reverse actors))
@@ -2847,17 +3042,19 @@ part of the next one."
           for symbols = (tile-symbols view tile)
           do
              ;; the first one is drawn last, so it is in front
-             (loop for (name player count) in (reverse symbols)
-                   for i downfrom (1- (length symbols))
-                   for center-x = (- (* (1+ x) +tile-width+) 6
-                                     (* radius (1+ (* +symbol-distance+ i))))
-                   for center-y = (+ (* y +tile-height+) 6 radius)
-                   do
-                      (draw-task-symbol name center-x center-y radius
-                                        (player-color player)
-                                        (shown-building view tile))
-                      (when (> count 1)
-                        (draw-symbol-count count center-x center-y radius))))))
+             (when symbols
+               (upright-at-tile (view tile)
+                 (loop for (name player count) in (reverse symbols)
+                       for i downfrom (1- (length symbols))
+                       for center-x = (- (* (1+ x) +tile-width+) 6
+                                         (* radius (1+ (* +symbol-distance+ i))))
+                       for center-y = (+ (* y +tile-height+) 6 radius)
+                       do
+                          (draw-task-symbol name center-x center-y radius
+                                            (player-color player)
+                                            (shown-building view tile))
+                          (when (> count 1)
+                            (draw-symbol-count count center-x center-y radius))))))))
 
 ;;; The frame to select the target of an action
 
@@ -2895,10 +3092,11 @@ part of the next one."
 A building to build is already shown palely."
   (let ((possible-p (not (nth-value 1 (target-texts view action tile)))))
     (when (and (eq (first action) :build) possible-p (null (overlay tile)))
-      (raylib:draw-texture (overlay-texture (second action) (player view))
-                           (* (first (coords tile)) +tile-width+)
-                           (* (second (coords tile)) +tile-height+)
-                           (raylib:make-rgba 255 255 255 150)))
+      (upright-at-tile (view tile)
+        (raylib:draw-texture (overlay-texture (second action) (player view))
+                             (* (first (coords tile)) +tile-width+)
+                             (* (second (coords tile)) +tile-height+)
+                             (raylib:make-rgba 255 255 255 150))))
     (draw-frame view (target-area view tile) possible-p)))
 
 (defun target-texts (view action tile)
@@ -2925,12 +3123,9 @@ A building to build is already shown palely."
                         (raylib:measure-text hint +menu-font-size+))
                    (* 2 +menu-padding+)))
          (height (+ (* 2 (menu-line-height)) (* 2 +menu-padding+)))
-         (corner (raylib:get-world-to-screen-2d
-                  (destructuring-bind (x y) (coords tile)
-                    (vec (* x +tile-width+) (* (1+ y) +tile-height+)))
-                  (camera view)))
-         (x (min (floor (vx corner)) (- (raylib:get-screen-width) width)))
-         (y (min (+ (floor (vy corner)) 8)
+         (corner (tile-corner view tile 0 1))
+         (x (min (floor (first corner)) (- (raylib:get-screen-width) width)))
+         (y (min (+ (floor (second corner)) 8)
                  (- (raylib:get-screen-height) height))))
     (draw-box x y width height)
     (raylib:draw-text text (+ x +menu-padding+) (+ y +menu-padding+)
@@ -3696,23 +3891,35 @@ a box describing the tile under the mouse-pointer and one with the selection."
   (and (selected-building view)
        (equal (coords (selected-building view)) (coords tile))))
 
+(defun draw-things-at-tile (view tile)
+  "Draw the building at TILE and the sign for its gold, both upright, and the frame around it, if the
+building is selected."
+  (let ((left (* (first (coords tile)) +tile-width+))
+        (top (* (second (coords tile)) +tile-height+)))
+    (upright-at-tile (view tile)
+      (when (shown-building view tile)
+        (draw-building view (overlay tile) left top))
+      (draw-known-gold view tile))
+    (when (framed-p view tile)
+      (raylib:draw-rectangle-lines-ex
+       (raylib:make-rectangle :x left :y top :width +tile-width+ :height +tile-height+)
+       5.0 (apply #'raylib:make-rgba (append +band-color+ '(255)))))))
+
 (defun draw-game (view)
   "Draw the whole window: the map and everything above it."
   (raylib:clear-background :lightgray)
   (raylib:with-mode-2d ((camera view))
-    (draw-water view (tiles-currently-visible view))
-    (loop for i in (tiles-currently-visible view)
-          do
-             (repaint-tile view i)
-             (draw-known-gold view i)
-             (when (framed-p view i)
-               (raylib:draw-rectangle-lines-ex
-                (raylib:make-rectangle
-                 :x (* (first (coords i)) +tile-width+)
-                 :y (* (second (coords i)) +tile-height+)
-                 :width +tile-width+
-                 :height +tile-height+)
-                5.0 (apply #'raylib:make-rgba (append +band-color+ '(255))))))
+    (let ((tiles (tiles-currently-visible view)))
+      (draw-water view tiles)
+      (dolist (tile tiles)
+        (repaint-ground view tile))
+      ;; on a turned map, buildings reach over the edges of their tiles
+      (dolist (tile (from-back-to-front view (remove-if-not (lambda (tile)
+                                                              (or (overlay tile)
+                                                                  (gold-found-p view tile)))
+                                                            tiles)
+                                        #'tile-center))
+        (draw-things-at-tile view tile)))
     (draw-paths view)
     (draw-actors view)
     (draw-shots view)
@@ -3722,7 +3929,7 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (when (target-tile view)
       (draw-target-frame view (current-action view) (target-tile view)))
     (draw-band view))
-  (draw-compass)
+  (draw-compass view)
   (draw-minimap view)
   (draw-player-list view)
   (when (target-tile view)

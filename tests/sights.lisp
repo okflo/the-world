@@ -107,6 +107,29 @@
                (true (< (abs (- 80 (first (pose passed)))) 0.001)
                      "Its lower edge stays at the surface")))))
 
+(define-test toad-places
+  :parent sights
+  ;; the toad needs open water behind a wave of the tile, not a tree
+  (let* ((sheet (raylib:load-image (assets-file "tileset.png")))
+         (pixels (raylib:load-image-colors sheet))
+         (width (* 256 (length +tiles+)))
+         (left (* 256 (position :swamp +tiles+ :key #'first)))
+         (toad (rest (assoc :toad (rest (assoc :swamp +sights+)))))
+         (half (/ (getf toad :size) 2)))
+    (flet ((black-count (x from to)
+             (loop for y from from below to
+                   sum (loop for i from (- x half) below (+ x half)
+                             count (< (cffi:mem-ref pixels :unsigned-char
+                                                    (* 4 (+ left i (* y width))))
+                                      128)))))
+      (loop for (x y) in (getf toad :places)
+            do
+               (true (<= half x (- 256 half)) "It fits on the tile")
+               (true (< (black-count x (- y 36) (- y 5)) 30) "Nothing is in its way")
+               (true (< 24 (black-count x (- y 3) (+ y 2))) "There is a wave")))
+    (raylib:unload-image-colors pixels)
+    (raylib:unload-image sheet)))
+
 (define-test giant
   :parent sights
   ;; he is higher than the hill

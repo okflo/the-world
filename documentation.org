@@ -111,6 +111,7 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 | Shift and right click                | let them go there after the places, they are already sent to |
 | right click, while choosing a target | cancel it                                                    |
 | middle drag, or Space                | move the map                                                 |
+| left drag at the compass             | turn the map                                                 |
 | wheel                                | zoom, or scroll the list, if the pointer is above it         |
 
 ** Keys
@@ -661,7 +662,7 @@ Its tests run together with the ones of the game, or alone with
 
 The class =view= is, what the player in front of the screen sees and has selected: camera,
 selected actors or building, popup, groups, chosen action. It isn't part of the world. Only
-the place on the map, the selection and the groups are saved with a game (=view-state=).
+the place on the map, its rotation, the selection and the groups are saved with a game (=view-state=).
 
 For each frame, =play= calls =handle-input=, =advance-world= and =handle-drawing=. While the game is
 paused or being saved, or before the host leaves the others, =run-dialog= does it instead, with a gray picture of the game behind
@@ -678,6 +679,11 @@ paused or being saved, or before the host leaves the others, =run-dialog= does i
   where gold was found, a small box below it asks, which one (=work-choice=, =work-options=).
 - /Drawing/: water with its ripples, then tiles, buildings, ways, actors, shots, symbols of
   tasks and fog; above it the menu, the popup and the minimap.
+- /Turning/: dragging the compass sets the rotation of the camera (=turn-map=), raylib then turns all
+  that is drawn. The ground turns, but buildings, actors and symbols are drawn within =upright=, that
+  turns them back around their place with the matrix stack of raylib. For such places,
+  =upright-place= and =map-place= convert between the axes of the window and the ones of the map. The
+  minimap doesn't turn. The rotation is saved with the game.
 - /Jumping/: actors move evenly in the model. That they jump, is only drawn.
 
 ** Images
@@ -701,6 +707,9 @@ that one changes. =symbol-texture= loads the one of
 #+begin_src lisp
 (setf +symbol-style+ :folk) ; or :tools, :hands, :lines
 #+end_src
+
+The tile of the swamp, a flooded forest, is drawn by =assets/draw-swamp.py= into =tileset.png=. The
+toad comes up behind its waves, so if you change the tile, also look after its =:places= in =+sights+=.
 
 What is red (=+ink+=) in the sheets of actors and buildings is replaced by the color of the
 player. The water and the fog are drawn by small shaders, whose source is made by
@@ -1190,6 +1199,16 @@ In =gui.lisp=:
 | =+minimap-dot+=     | =3=     |   | radius of the dots of the actors      |
 | =+minimap-seconds+= | =2=     |   | how often the ground is painted again |
 | =+minimap-colors+=  | /list/  |   | colors of the kinds of tiles          |
+
+*** Compass
+
+In =gui.lisp=:
+
+| Variable             | Default |   | Effect                                                                                      |
+|----------------------+---------+---+---------------------------------------------------------------------------------------------|
+| =+compass-radius+=   | =75=    |   | its radius in pixels                                                                        |
+| =+compass-distance+= | =100=   |   | from its center to the edges of the window                                                  |
+| =+compass-snap+=     | =5=     |   | the map turns to exactly north, east, south or west, if it is closer than that many degrees |
 
 *** Symbols and words for tasks
 

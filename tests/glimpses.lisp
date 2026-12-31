@@ -261,3 +261,31 @@
     (dolist (player (list (anna world) (bert world)))
       (is equal (append (color player) '(200))
           (spot-color (place-actor world player :elf '(0 0)))))))
+
+(define-test farmer-looks-around
+  :parent glimpses
+  (flet ((lowest (passed)
+           (loop for (kind nil y1 nil y2) in (glimpse-parts :look-around passed)
+                 when (eq kind :line)
+                   maximize (max y1 y2)))
+         (hands (passed)
+           ;; the pieces with a hand
+           (loop for part in (glimpse-parts :look-around passed)
+                 when (equal (second part) '(93 105 14 11))
+                   collect (destructuring-bind (&key pivot dx dy angle stretch) (cddr part)
+                             (destructuring-bind (x y) (mapcar #'- '(98 110) pivot)
+                               (mapcar #'+ pivot (list dx dy)
+                                       (turned (list (* x (first stretch)) y) '(0 0) angle))))))
+         (mirrored-p (passed)
+           (minusp (first (getf (cddr (find '(56 45 51 25) (glimpse-parts :look-around passed)
+                                            :key #'second :test #'equal))
+                                :stretch)))))
+    (true (<= (lowest 0.4) 151) "The points of the fork are in the ground")
+    ;; both hands are at the hips
+    (loop for (x y) in (hands 0.5)
+          for expected in '(70 90)
+          do
+             (true (< (abs (- x expected)) 0.5))
+             (true (< (abs (- y 104)) 0.5)))
+    (false (mirrored-p 0.42))
+    (true (mirrored-p 0.58) "It looks to the other side")))

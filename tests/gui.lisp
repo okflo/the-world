@@ -1087,7 +1087,10 @@ She has already explored everything."
       (is equal (list :all farmer orc) (popup-entries view))
       (is string= "All (2)" (entry-text view :all))
       (true (entry-selected-p view :all) "All are preselected")
-      (is equal '(2 0) (coords (popup-tile view)))
+      (true (popup-tile view))
+      ;; both are 160 wide, the orc stands at the right, however far the band was drawn
+      (is equalp (list (list (+ 384 80) (- 384 80)) (list (- 128 80) (- 128 80)))
+          (popup-sides view))
       ;; choose from them
       (click-popup view orc t)
       (is equal (list farmer) (selected-actors view))
@@ -1098,6 +1101,7 @@ She has already explored everything."
       (is equal (list orc) (selected-actors view))
       (false (popup-tile view))
       (is equal '() (popup-actors view))
+      (is equal '() (popup-sides view))
       ;; more with shift
       (select-area view 1000 0 1400 200 t)
       (is equal (list elf orc) (selected-actors view))
@@ -1278,3 +1282,131 @@ She has already explored everything."
     (is = 0 (tile-frame-opacity (/ +tile-frame-zoom+ 2)) "Small tiles have none"))
   (let ((+features+ (list* :tile-frames nil +features+)))
     (is = 0 (tile-frame-opacity 1) "It can be switched off")))
+
+(defun close-to-p (numbers others)
+  "Return true, if NUMBERS and OTHERS are the same, except for tiny differences."
+  (every (lambda (a b) (< (abs (- a b)) 0.05)) numbers others))
+
+(define-test turned-map
+  :parent gui
+  (without-fog
+    (let* ((world (draw-world "...." "...." "...."))
+           (view (make-view world))
+           (camera (the-world::camera view))
+           (elf (place-actor world (anna world) :elf '(1 1)))
+           (orc (place-actor world (anna world) :orc '(2 1))))
+      (setf (raylib:camera2d-zoom camera) 1.0)
+      (is = 0 (rotation view))
+      (is equal '(3 4) (upright-place view 3 4))
+      (center-map-at view 0 0)
+      (setf (raylib:camera2d-offset camera) (3d-vectors:vec 0 0))
+      (true (close-to-p '(256 512) (tile-corner view (tile-at world 1 1) 0 1)))
+      ;; a quarter clockwise: what was at the right is below now
+      (turn-map view 90 1000 1000)
+      (is = 90 (rotation view))
+      (true (close-to-p '(-20 10) (upright-place view 10 20)))
+      (true (close-to-p '(10 20) (apply #'map-place view (upright-place view 10 20))))
+      (flet ((shown (actor)
+               (multiple-value-call #'screen-place view (actor-place view actor))))
+        (destructuring-bind ((x1 y1) (x2 y2)) (list (shown elf) (shown orc))
+          (true (< (abs (- x1 x2)) 0.05))
+          (true (< (abs (- (- y2 y1) 256)) 0.05))
+          ;; corners are the ones of the upright picture
+          (true (close-to-p (list (- x1 128) (+ y1 128))
+                            (tile-corner view (tile-at world 1 1) 0 1))))
+        ;; what moves an actor on its tile or lets it jump, is seen from the window
+        (let ((before (shown elf)))
+          (setf (gethash elf (the-world::poses view)) '(30 -10 1.0))
+          (true (close-to-p (mapcar #'+ before '(30 -10)) (shown elf)))
+          (remhash elf (the-world::poses view)))
+        ;; the rubber band is parallel to the window, at any angle
+        (turn-map view 45 1000 1000)
+        (destructuring-bind (x y) (shown elf)
+          (flet ((corner (dx dy)
+                   (let ((place (raylib:get-screen-to-world-2d
+                                 (3d-vectors:vec (+ x dx) (+ y dy)) camera)))
+                     (list (the-world::vx place) (the-world::vy place)))))
+            (apply #'select-area view (append (corner -20 -20) (corner 150 150) '(nil)))
+            (is equal (list elf) (selected-actors view))
+            (apply #'select-area view (append (corner -20 -20) (corner 200 200) '(nil)))
+            (is = 2 (length (selected-actors view)))
+            ;; the list is beside the one, that is at the right in the window
+            (true (close-to-p (mapcar #'+ (shown orc) '(80 -80))
+                              (apply #'screen-place view (first (popup-sides view)))))))))))
+
+(define-test turning-keeps-the-center
+  :parent gui
+  (let* ((view (make-view (draw-world "....")))
+         (camera (the-world::camera view)))
+    (setf (raylib:camera2d-target camera) (3d-vectors:vec 300 200)
+          (raylib:camera2d-offset camera) (3d-vectors:vec 100 50))
+    (flet ((center ()
+             (let ((place (raylib:get-screen-to-world-2d (3d-vectors:vec 500 400) camera)))
+               (list (the-world::vx place) (the-world::vy place)))))
+      (let ((before (center)))
+        (dolist (angle '(30 77 200 359))
+          (turn-map view angle 1000 800)
+          (true (close-to-p before (center)) "~A degrees" angle))))
+    (is = 0 (rotation view) "359 is nearly north")
+    (is = 0 (snapped-rotation -3))
+    (is = 90 (snapped-rotation 87))
+    (is = 350 (snapped-rotation -10))
+    (is = 80 (snapped-rotation 440))))
+
+(define-test visible-tiles-of-a-turned-map
+  :parent gui
+  (let* ((world (apply #'draw-world (loop repeat 30 collect (make-string 30 :initial-element #\.))))
+         (view (make-view world))
+         (camera (the-world::camera view)))
+    (setf (raylib:camera2d-zoom camera) 1.0
+          (raylib:camera2d-target camera) (3d-vectors:vec 3840 3840)
+          (raylib:camera2d-offset camera) (3d-vectors:vec 500 500))
+    (dolist (angle '(0 30 45 90 200))
+      (turn-map view angle 1000 1000)
+      (let ((tiles (tiles-currently-visible view 0 1000 1000)))
+        ;; every point of the window is on one of them
+        (loop for x from 0 to 1000 by 50
+              do
+                 (loop for y from 0 to 1000 by 50
+                       for place = (raylib:get-screen-to-world-2d (3d-vectors:vec x y) camera)
+                       unless (find (list (floor (the-world::vx place) 256)
+                                          (floor (the-world::vy place) 256))
+                                    tiles :key #'coords :test #'equal)
+                         do
+                            (true nil "~A ~A is missing at ~A degrees" x y angle)))
+        (true (<= 16 (length tiles) 45) "~D tiles at ~A degrees" (length tiles) angle)))))
+
+(define-test compass
+  :parent gui
+  (is equal '(924 700) (compass-center 1024 800))
+  (flet ((direction (x y)
+           (round (compass-direction (3d-vectors:vec x y) '(100 100)))))
+    (is = 0 (direction 150 100))
+    (is = 90 (direction 100 150))
+    (is = -90 (direction 100 20))
+    (is = 45 (direction 120 120)))
+  (let ((world (draw-world ".")))
+    (isnt equal (compass-ground (anna world)) (compass-ground (bert world)))
+    (dolist (part (compass-ground (anna world)))
+      (true (<= 200 part 255) "It is pale")))
+  ;; the angle is saved
+  (let* ((world (draw-world "."))
+         (view (make-view world))
+         (other (make-view world)))
+    (setf (raylib:camera2d-rotation (the-world::camera view)) 120.0)
+    (is = 120 (getf (view-state view) :rotation))
+    (restore-view other (view-state view))
+    (is = 120 (rotation other))
+    ;; an older game doesn't know it
+    (restore-view other '(:zoom 1.0))
+    (is = 120 (rotation other))))
+
+(define-test upright-keeps-variables
+  :parent gui
+  ;; the coordinates of the caller stay the same inside
+  (let* ((world (draw-world "..."))
+         (view (make-view world))
+         (x 1)
+         (y 2))
+    (is equal '(1 2) (upright-at-tile (view (tile-at world 2 0)) (list x y)))
+    (is equal '(1 2) (upright (view 100 200) (list x y)))))

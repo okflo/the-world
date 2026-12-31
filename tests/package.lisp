@@ -93,7 +93,9 @@
                 ;; sights
                 #:+sights+ #:+sight-images+ #:chance-number #:current-sight
                 #:+glimpses+ #:+glimpse-pause+ #:current-glimpse #:glimpse-parts
-                #:shown-glimpse #:visible-sight #:shown-building-glimpse #:spot-color #:turned #:span
+                #:shown-glimpse #:visible-sight #:shown-building-glimpse #:spot-color #:rotation #:upright #:upright-at-tile #:upright-place #:map-place #:screen-place
+                #:tile-corner #:turn-map #:center-map-at #:actor-place #:popup-sides #:snapped-rotation #:tiles-currently-visible
+                #:compass-center #:compass-direction #:compass-ground #:turned #:span
                 #:fading #:sight-poses #:white-area #:ground-pixels
                 ;; game
                 #:+player-colors+ #:allied-p #:faction #:enemy-p #:computers

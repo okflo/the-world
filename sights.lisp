@@ -44,7 +44,7 @@
             :places ((199 146) (231 69))))
     (:swamp
      (:toad :motion :emerge :chance 0.04 :seconds 5 :size 40
-            :places ((66 80) (172 168) (206 168) (66 220)))))
+            :places ((81 144) (31 143) (155 209) (103 51)))))
   "Kind of tile -> list of the animals to see there with their properties:
 :MOTION   how it moves: :PEEK out from behind something, :EMERGE from the water,
           :HOP, :GRAZE, :CIRCLE in the air, or :SURFACE: the tile looks like the one of this kind.
@@ -53,7 +53,7 @@
 :SIZE     width and height on the map, a tile is 256 wide.
 :NUMBER   how many there are, 1 if missing.
 :PLACES   list of the possible places x, y on the tile, for :PEEK the top of what is
-          in front, for :EMERGE the surface of the water. Without, it is anywhere around the center.
+          in front, for :EMERGE the surface of the water, best at a wave. Without, it is anywhere around the center.
 Without any entry, there are no animals.")
 
 (defparameter +sight-zoom+ 0.2

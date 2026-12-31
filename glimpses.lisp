@@ -11,7 +11,7 @@
     (:amazon    (:raise-spear 2.4) (:wave-spear 3.0))
     (:elf       (:draw-bow 4.5) (:cower 2.2) (:jump-aside 2.2))
     (:wizard    (:raise-hat 2.8))
-    (:farmer    (:yawn 3.0) (:lift-fork 2.4))
+    (:farmer    (:yawn 3.0) (:lift-fork 2.4) (:look-around 7.0))
     (:dragon    (:flap 2.4))
     (:dwarf     (:swear 2.6) (:turn-around 6.0)))
   "Kind of actor -> list of its short moves and how many seconds they take. Without any
@@ -314,6 +314,89 @@ ANGLE."
                   collect (list :piece area :dx (first way) :dy (second way)))
             (loop for area in '((55 70 11 23) (0 93 66 14))
                   collect (list :piece area :pivot shoulder :angle angle)))))
+
+(defun farmer-arm (hand mirrored-p)
+  "Return the parts of the right arm of a farmer, bent, so that it reaches HAND, or of the left one, if
+MIRRORED-P. The elbow points away from the body."
+  (flet ((side (point)
+           (if mirrored-p
+               (list (- 160 (first point)) (second point))
+               point))
+         (direction (from to)
+           (* (/ 180 pi) (atan (- (second to) (second from)) (- (first to) (first from))))))
+    ;; where they are in the image
+    (let* ((shoulder '(95 77))
+           (elbow '(100 95))
+           (wrist '(98 110))
+           (upper (distance shoulder elbow))
+           (lower (distance elbow wrist))
+           (target (side hand))
+           (reach (max 6 (min (distance shoulder target) (- (+ upper lower) 0.1))))
+           ;; the law of cosines
+           (bend (* (/ 180 pi)
+                    (acos (/ (- (+ (* upper upper) (* reach reach)) (* lower lower))
+                             (* 2 upper reach)))))
+           (upper-direction (- (direction shoulder target) bend))
+           (new-elbow (turned (list (+ (first shoulder) upper) (second shoulder))
+                              shoulder upper-direction)))
+      (loop for (areas from to place)
+              ;; without the edge of the apron beside it
+              in (list (list '((90 70 17 13) (95 83 12 12)) shoulder elbow shoulder)
+                       (list '((96 93 11 13) (93 105 14 11)) elbow wrist new-elbow))
+            for new-direction in (list upper-direction (direction new-elbow target))
+            for angle = (- new-direction (direction from to))
+            for (dx dy) = (mapcar #'- (side place) from)
+            append (loop for area in areas
+                         collect (list :piece area
+                                       :pivot from :dx dx :dy dy
+                                       :angle (if mirrored-p (- angle) angle)
+                                       :stretch (if mirrored-p '(-1 1) '(1 1))))))))
+
+(defun fork-parts (hand angle ground)
+  "Return the lines of the fork of a farmer, held by HAND and turned by ANGLE. Nothing of it is seen
+below GROUND."
+  (destructuring-bind (x y) hand
+    (loop for (from to width color)
+            in '(((0 -69) (0 50) 4 (0 0 0)) ((0 -67) (0 49) 1.5 (255 255 255))
+                 ((-9 -69) (9 -69) 2.5 (0 0 0)) ((-8 -69) (-8 -87) 2.5 (0 0 0))
+                 ((0 -69) (0 -87) 2.5 (0 0 0)) ((8 -69) (8 -87) 2.5 (0 0 0)))
+          collect (append '(:line)
+                          (loop for (dx dy) in (list from to)
+                                for (px py) = (turned (list (+ x dx) (+ y dy)) hand angle)
+                                append (list px (min py ground)))
+                          (list width color)))))
+
+(defmethod glimpse-parts ((motion (eql :look-around)) passed)
+  ;; The farmer turns the fork, rams it into the ground, puts the hands on the hips and looks to
+  ;; both sides. Then everything goes back.
+  (flet ((way (start end)
+           ;; there and back again
+           (- (smooth (span passed start end))
+              (smooth (span passed (- 1 end) (- 1 start))))))
+    (let* ((lift (way 0 0.08))
+           (turn (way 0.05 0.17))
+           (ram (way 0.18 0.22))
+           (rest (way 0.24 0.32))
+           (grip (list (- 54 (* 20 lift)) (+ (- 100 (* 48 lift)) (* 20 ram))))
+           ;; how far it looks to the right, and to the left, if it is negative
+           (look (- (fading (span passed 0.5 0.66) 0.2)
+                    (+ (fading (span passed 0.34 0.5) 0.2)
+                       (* 0.7 (fading (span passed 0.66 0.76) 0.3))))))
+      (if (< 0 passed 1)
+          (append (pieces '(62 0 98 16) '(66 70 24 90) '(90 116 70 44) '(57 107 9 53)
+                          '(0 150 57 10))
+                  ;; the shadows, where the arms were
+                  '((:line 91 84 92 112 4 (0 0 0)))
+                  (fork-parts grip (* -180 turn) 151)
+                  ;; the hat and the head
+                  (loop for area in '((62 30 45 15) (56 45 51 25))
+                        collect (list :piece area
+                                      :pivot '(80 70) :dx (* 3 look)
+                                      ;; the face looks to the left in the image
+                                      :stretch (list (if (> look 0.3) -1 1) 1)))
+                  (farmer-arm (between grip '(70 104) rest) t)
+                  (farmer-arm (between '(98 110) '(90 104) rest) nil))
+          (pieces '(0 0 160 160))))))
 
 (defmethod glimpse-parts ((motion (eql :flap)) passed)
   ;; three times, its body rises, while the wings go down
