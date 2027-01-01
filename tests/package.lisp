@@ -141,6 +141,11 @@
                 #:target-coords #:alertness #:living-actors-number #:too-many-actors-p #:training-waits-p
                 #:actors-number-color #:trained-way #:+sails+ #:+building-motions+ #:+barrel+ #:+goods+
                 #:mirrored-part #:attacker #:select-actors
+                #:missing-for-building #:shown-missing #:missing-texts #:building-on-hold #:units-text
+                #:+attack-hints+ #:attack-texts #:power-text #:reach-text #:button-height
+                #:+fight-motions+ #:fight-motion #:+battle-cries+ #:battle-cry
+                #:+impacts+ #:impact #:impact-parts #:impact-word #:+effect-colors+ #:word-size
+                #:fights-visibly-p #:shown-fight-motion #:shot-passed #:shot-word
                 ;; saving
                 #:save-game #:load-game #:game-data #:restore-game #:write-data
                 #:+save-version+ #:+unsaved-slots+ #:+map-letters+ #:find-actor

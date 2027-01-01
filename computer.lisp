@@ -123,8 +123,8 @@ VALUE is a function of a tile, returning a positive number or nil."
                  farmers))
 
 (defun without-order-p (actor)
-  "Return true, if ACTOR is free to get an order."
-  (idle-p actor))
+  "Return true, if ACTOR is free to get an order, as it has nothing to do or only waits for resources."
+  (or (idle-p actor) (eq (status actor) :waiting)))
 
 (defun closest-farmer (farmers coords)
   "Return the one of FARMERS closest to COORDS, preferably one without order."
@@ -239,11 +239,18 @@ without anybody to trade with."
                                  (getf cost resource 0))
                               amount))))))
 
+(defun building-on-hold (world player)
+  "Return the building of PLAYER, that waits for its resources, or nil."
+  (find-if #'missing-for-building (player-buildings world player)))
+
 (defun short-resources (world player)
   "Return the resources, of which PLAYER doesn't have enough for the next building, see WORTH-IT-P."
-  (let ((kind (loop for (kind) in (missing-buildings world player)
-                    unless (missing-needs world player kind)
-                      return kind)))
+  (let* ((waiting (building-on-hold world player))
+         (kind (if waiting
+                   (kind waiting)
+                   (loop for (kind) in (missing-buildings world player)
+                         unless (missing-needs world player kind)
+                           return kind))))
     (when kind
       (remove-if (lambda (resource)
                    (>= (resource player resource)
@@ -311,6 +318,7 @@ do build mines, too."
          (builders (farmers-with-task (player-actors world player) :build))
          (abandoned (find-if (lambda (building)
                                (and (not (finished-p building))
+                                    (not (missing-for-building building))
                                     (null (farmers-with-task
                                            builders :build (coords building)))))
                              (player-buildings world player))))
@@ -325,6 +333,8 @@ do build mines, too."
         (abandoned
          (order (kind abandoned) (coords abandoned)))
         (builders nil)
+        ;; save the resources for it
+        ((building-on-hold world player) nil)
         (t
          (loop for (kind resource) in (missing-buildings world player)
                for site = (unless (missing-needs world player kind)
@@ -538,12 +548,15 @@ safer."
 (defun saved-for-building (world computer)
   "Return the cost of the next building, COMPUTER needs and may build, as plist. Eyries, honey
 trees and trading outposts only count, if there is a place for them."
-  (loop with player = (player computer)
-        for (kind resource) in (missing-buildings world player)
-        unless (or (missing-needs world player kind)
-                   (and (member kind '(:eyrie :honey-tree :trading-outpost))
-                        (not (find-site world computer kind resource))))
-          return (kind-property +overlays+ kind :cost)))
+  (let* ((player (player computer))
+         (waiting (building-on-hold world player)))
+    (if waiting
+        (kind-property +overlays+ (kind waiting) :cost)
+        (loop for (kind resource) in (missing-buildings world player)
+              unless (or (missing-needs world player kind)
+                         (and (member kind '(:eyrie :honey-tree :trading-outpost))
+                              (not (find-site world computer kind resource))))
+                return (kind-property +overlays+ kind :cost)))))
 
 (defun saved-for-dragons (world player actors)
   "Return the gold, PLAYER with ACTORS saves for the next dragon, as plist."
@@ -769,7 +782,9 @@ farmers, the next one follows, when it thinks again."
   (let* ((actors (player-actors world (player computer)))
          (farmers (remove-if-not #'farmer-p actors))
          (free (remove-if (lambda (farmer)
-                            (member (first (task farmer)) '(:build :search :repair :clear)))
+                            (and (not (eq (status farmer) :waiting))
+                                 (member (first (task farmer))
+                                         '(:build :search :repair :clear))))
                           farmers))
          (orders nil))
     (flet ((add (order)

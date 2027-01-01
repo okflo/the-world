@@ -62,20 +62,24 @@ nil           a continuous line")
     (:long-bolt   :shape :arrow :color (20 20 20) :size 70)
     (:thunder-bolt :shape :arrow :color (230 150 0) :size 90)
     (:cannon      :shape :ball  :color (30 30 30) :size 16)
-    (:fire-breath :shape :ball  :color (240 110 20) :size 34)
-    (:fireball    :shape :ball  :color (240 80 20) :size 26)
+    (:fire-breath :shape :flame :color (240 110 20) :size 34)
+    (:fireball    :shape :flame :color (240 80 20) :size 26)
     (:lightning   :shape :bolt  :color (250 190 0) :size 12)
-    (:frost       :shape :ball  :color (90 190 250) :size 24)
+    (:frost       :shape :snow  :color (90 190 250) :size 24)
     (:catapult    :shape :ball  :color (50 50 50) :size 24)
     (:ballista    :shape :arrow :color (20 20 20) :size 90)
     (:heal        :shape :glow  :color (40 190 90) :size 70))
-  "Kind of attack -> how it is drawn, direct attacks don't need it:
-:SHAPE  :arrow, :ball, :bolt (from the actor to the target) or :glow (around the
-        target only).
+  "Kind of attack -> how it is drawn, while it is flying, direct attacks don't need it:
+:SHAPE  :arrow, :ball, :flame (a ball with a tail of fire), :snow (one with flakes),
+        :bolt (from the actor to the target) or :glow (around the target only).
 :COLOR  list of red, green and blue from 0 to 255.
 :SIZE   length of an arrow, radius of a ball or a glow, width of a bolt. A tile
         is 256 wide.
-After the hit, an attack with a :RADIUS in +ATTACKS+ spreads out up to it.")
+What is seen after the hit is defined by +IMPACTS+ in effects.lisp.")
+(defparameter +word-pixels+ 15
+  "The words of fights are at least so many pixels of the window high.")
+(defparameter +effect-zoom+ 0.1
+  "If the map is smaller than this, the effects of attacks aren't drawn.")
 (defparameter +strike-seconds+ 0.35
   "How long an actor dashes forward to strike with a direct attack.")
 
@@ -429,9 +433,23 @@ now. In the mist, it stands still."
               do
                  (apply #'draw-part kind nil x y 1 :white properties))))))
 
+(defparameter +missing-color+ '(215 40 40)
+  "Color of the bar of a building, that waits for resources.")
+
+(defun shown-missing (view building)
+  "Return a plist of the resources, for which BUILDING (or nil) waits, or nil. Only its owner sees it."
+  (when (and building (eq (owner building) (player view)))
+    (missing-for-building building)))
+
+(defun missing-texts (missing)
+  "Return a text for each resource of the plist MISSING, f.e. \"30 wood missing!\"."
+  (loop for (resource amount) on missing by #'cddr
+        collect (format nil "~D ~(~A~) missing!" amount (kind-name resource))))
+
 (defun draw-building (view building x y)
   "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished.
-The bar is red, if nobody is working on it. An exhausted building is dark."
+The bar is red, if nobody is working on it, and completely red, if resources are missing. An
+exhausted building is dark."
   (cond
     ((finished-p building)
      (let ((texture (texture-of building))
@@ -450,7 +468,10 @@ The bar is red, if nobody is working on it. An exhausted building is dark."
     (t
      (raylib:draw-texture (texture-of building) x y
                           (raylib:make-rgba 255 255 255 110))
-     (raylib:draw-rectangle (+ x 28) (+ y 226) 200 16 :white)
+     (raylib:draw-rectangle (+ x 28) (+ y 226) 200 16
+                            (if (shown-missing view building)
+                                (part-color +missing-color+)
+                                :white))
      (raylib:draw-rectangle (+ x 28) (+ y 226)
                             (round (* 200 (building-progress building))) 16
                             (if (paused-p (world view) building)
@@ -1055,9 +1076,9 @@ For :ATTACK they need to have any attack or the given one."
                (player-actors (world view) (player view))))))
 
 (defun choosable-attacks (view)
-  "Return the attacks of the selected actors, that have more than one."
+  "Return the attacks of the selected actors. The ones of farmers are left out, their menu is for work."
   (remove-duplicates (loop for actor in (selected-actors view)
-                           when (rest (attacks actor))
+                           unless (farmer-p actor)
                              append (attacks actor))
                      :from-end t))
 
@@ -1200,10 +1221,15 @@ mine\", or nil, if there is everything."
                    (cost-text (kind-property +actors+ kind :cost))))
     (:impossible "Not possible")))
 
-(defun button-height (action)
-  "Return the height of the button for ACTION."
+(defparameter +described-actions+ 8
+  "If more actions than that are in a menu, the buttons of the attacks are small, without a line, what
+they are good for.")
+
+(defun button-height (action &optional (number 1))
+  "Return the height of the button for ACTION, if there are NUMBER actions in the menu."
   (ecase (first action)
-    ((:search :harvest :gather :attack :produce :repair :clear :build-menu :gather-menu :work-on
+    (:attack (if (and (second action) (<= number +described-actions+)) 50 30))
+    ((:search :harvest :gather :produce :repair :clear :build-menu :gather-menu :work-on
       :board :mount :dismount :load :anchor :trade
       :unload :leave :stop-training :send-trained)
      30)
@@ -1227,8 +1253,9 @@ to work on."
 
 (defun buttons-height (actions)
   "Return the height of the buttons for ACTIONS and the gaps above them."
-  (loop for (action) in (button-rows actions)
-        sum (+ (button-height action) 6)))
+  (loop with number = (length actions)
+        for (action) in (button-rows actions)
+        sum (+ (button-height action number) 6)))
 
 (defun selection-box-height (view)
   "Return the height of the box showing the selected actors or building or 0."
@@ -1276,7 +1303,7 @@ The first row is at X, Y."
   "Call FUNCTION with action, x, y, width and height of the button for each of
 ACTIONS. They start at X, Y with a gap. Return a list of the results."
   (loop for row in (button-rows actions)
-        for row-height = (button-height (first row))
+        for row-height = (button-height (first row) (length actions))
         ;; with gaps between the ones beside each other
         for step = (/ (+ width 6) (length row))
         do
@@ -2682,7 +2709,7 @@ So nothing jumps, if actors come to a tile or leave it."
 (defun shown-glimpse (view actor time)
   "Return the values of CURRENT-GLIMPSE for ACTOR at TIME, nil, if it is busy."
   (cond
-    ((or (not (eq (status actor) :idle)) (way actor) (plusp (busy-seconds actor))
+    ((or (not (member (status actor) '(:idle :waiting))) (way actor) (plusp (busy-seconds actor))
          ;; with a rider, it behaves
          (rider actor))
      (remhash actor (resting view))
@@ -2796,6 +2823,50 @@ one or a short move."
       (constant-motion (kind actor) (id actor) time :moving-p (way actor))
       (shown-glimpse view actor time)))
 
+(defun fights-visibly-p (view actor)
+  "Return true, if ACTOR is attacking now, and there is a motion for it, see +FIGHT-MOTIONS+."
+  (and (last-attack actor)
+       (not (way actor))
+       ;; with a rider, both would have to move
+       (not (rider actor))
+       (or (plusp (busy-seconds actor)) (eq (status actor) :fighting))
+       (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+       (fight-motion (kind actor) (last-attack actor))
+       t))
+
+(defun shown-fight-motion (view actor)
+  "Return the motion, that ACTOR makes with its current attack, how much of it has passed, and as third
+value, if it has to be mirrored, as the target is at the other side."
+  (multiple-value-bind (motion side) (fight-motion (kind actor) (last-attack actor))
+    (let* ((seconds (attack-property (last-attack actor) :seconds 1))
+           (left (- (busy-seconds actor) (pending-seconds (world view))))
+           (to-the-right (first (apply #'upright-place view
+                                       (mapcar #'- (last-place actor) (location actor))))))
+      (values motion
+              (clamp (- 1 (/ left seconds)) 0 1)
+              (if (eq side :right) (< to-the-right -0.1) (> to-the-right 0.1))))))
+
+(defun draw-battle-cry (view actor)
+  "Draw a bubble with the words, that ACTOR says with its attack just now, if there are any."
+  (when (and (last-attack actor) (not (way actor)) (plusp (busy-seconds actor)))
+    (let ((words (battle-cry (kind actor) (last-attack actor) (id actor) (attacks-made actor))))
+      (when words
+        (multiple-value-bind (x y) (actor-center view actor)
+          (let* ((scale (third (gethash actor (poses view) '(0 0 1.0))))
+                 (size (max (* 1.2 scale)
+                            (/ +word-pixels+ 20.0 (raylib:camera2d-zoom (camera view)))))
+                 ;; above the head
+                 (bubble-y (- y (* scale (if (eq (kind actor) :wizard) 90 58)))))
+            (upright (view x y)
+              (draw-part :bubble nil x bubble-y size :white 0 0 words))))))))
+
+(defun draw-battle-cries (view)
+  "Draw, what the visible actors say, while they fight."
+  (when (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+    (dolist (actors (actors-currently-visible view))
+      (dolist (actor actors)
+        (draw-battle-cry view actor)))))
+
 (defun draw-actor-image (view actor left top scale)
   "Draw the image of ACTOR and its rider with its upper left corner at LEFT, TOP."
   (let ((texture (texture-of actor))
@@ -2803,9 +2874,13 @@ one or a short move."
         (tint (if (> (slowness actor) 1)
                   (raylib:make-rgba 150 200 255 255)
                   :white)))
-    (multiple-value-bind (motion passed) (shown-motion view actor (raylib:get-time))
+    (multiple-value-bind (motion passed mirrored-p)
+        (if (fights-visibly-p view actor)
+            (shown-fight-motion view actor)
+            (shown-motion view actor (raylib:get-time)))
       (if motion
-          (loop for (kind . properties) in (glimpse-parts motion passed)
+          (loop for part in (glimpse-parts motion passed)
+                for (kind . properties) = (if mirrored-p (mirrored-part part) part)
                 do
                    (apply #'draw-part kind texture left top scale tint properties))
           (raylib:draw-texture-ex texture (vec left top) 0.0 (float scale 1.0) tint)))
@@ -3304,6 +3379,32 @@ is training or exhausted."
                             (position (first symbol) +task-symbols+
                                       :key #'first)))))))
 
+(defparameter +missing-pixels+ 15
+  "The text at buildings, that wait for resources, is at least so many pixels of the window high.")
+
+(defun draw-missing-resources (view)
+  "Draw a small box beside each own building, that waits for resources, telling, which ones."
+  (dolist (tile (tiles-currently-visible view))
+    (let ((texts (missing-texts (shown-missing view (shown-building view tile)))))
+      (when texts
+        (let* ((size (round (max 26 (/ +missing-pixels+ (raylib:camera2d-zoom (camera view))))))
+               (gap (round size 3))
+               (width (+ (* 2 gap) (loop for text in texts
+                                         maximize (raylib:measure-text text size))))
+               (height (+ gap (* (length texts) (+ size gap))))
+               (x (+ (* (first (coords tile)) +tile-width+) 232))
+               (y (- (+ (* (second (coords tile)) +tile-height+) 244) height)))
+          (upright-at-tile (view tile)
+            (raylib:draw-rectangle x y width height :white)
+            (raylib:draw-rectangle-lines-ex
+             (raylib:make-rectangle :x x :y y :width width :height height)
+             3.0 (part-color +missing-color+))
+            (loop for text in texts
+                  for text-y from (+ y gap) by (+ size gap)
+                  do
+                     (raylib:draw-text text (+ x gap) text-y size
+                                       (part-color +missing-color+)))))))))
+
 (defparameter +symbol-distance+ 1.3
   "Distance of several symbols at a tile, as a factor of their radius. If it is less
 than 2, they cover each other partly.")
@@ -3431,10 +3532,15 @@ A building to build is already shown palely."
 
 ;;; Attacks
 
-(defun shot-position (shot)
-  "Return the position of SHOT in tiles."
+(defun shot-seconds (view shot)
+  "Return the time, until SHOT hits, negative afterwards, as it has to be shown in between two steps of
+the world."
+  (- (seconds-left shot) (pending-seconds (world view))))
+
+(defun shot-position (shot &optional (seconds-left (seconds-left shot)))
+  "Return the position of SHOT in tiles, if it hits in SECONDS-LEFT."
   (let ((part (if (plusp (seconds shot))
-                  (- 1 (/ (max 0 (seconds-left shot)) (seconds shot)))
+                  (- 1 (/ (max 0 seconds-left) (seconds shot)))
                   1)))
     (mapcar (lambda (from to) (+ from (* part (- to from))))
             (from shot) (to shot))))
@@ -3458,40 +3564,139 @@ A building to build is already shown palely."
                    do
                       (raylib:draw-line-ex a b (float thick 1.0) ink)))))
 
-(defun draw-shot (shot)
-  "Draw SHOT, while it is flying and shortly after it has hit."
+(defun draw-tail (position way color size)
+  "Draw the tail of something, that flies to POSITION on the map on the way WAY (a vector)."
+  (loop with direction = (vunit way)
+        for i downfrom 5 to 1
+        for place = (v- position (v* direction (* i 0.75 size)))
+        for wobble = (* 0.25 size (sin (+ (* 25 (raylib:get-time)) i)))
+        do
+           (raylib:draw-circle-v (vec (+ (vx place) (* wobble (- (vy direction))))
+                                      (+ (vy place) (* wobble (vx direction))))
+                                 (float (* size (- 1.1 (* 0.16 i))) 1.0)
+                                 (part-color (append color (list (- 200 (* 30 i))))))))
+
+(defun draw-flying (shot seconds-left)
+  "Draw SHOT, that hits in SECONDS-LEFT."
   (let ((look (rest (assoc (attack shot) +attack-looks+))))
     (when look
       (destructuring-bind (&key shape color size) look
-        (flet ((ink (alpha)
-                 (apply #'raylib:make-rgba (append color (list (round alpha))))))
-          (let ((position (map-position (shot-position shot)))
-                (radius (attack-property (attack shot) :radius))
-                ;; from 0 to 1 after the hit
-                (rest (min 1 (max 0 (/ (- (seconds-left shot)) +shot-rest+)))))
-            (cond
-              ((plusp (seconds-left shot))
-               (ecase shape
-                 (:arrow
-                  (let* ((way (v- (map-position (to shot)) (map-position (from shot))))
-                         (tail (v- position (v* (vunit way) size))))
-                    (raylib:draw-line-ex tail position 12.0 :white)
-                    (raylib:draw-line-ex tail position 6.0 (ink 255))
-                    (raylib:draw-circle-v position 9.0 (ink 255))))
-                 (:ball
-                  (raylib:draw-circle-v position (* 1.3 size) (ink 110))
-                  (raylib:draw-circle-v position (float size 1.0) (ink 255)))
-                 ((:bolt :glow))))
-              ((eq shape :bolt)
-               (draw-bolt (map-position (from shot)) position size
-                          (ink (* 255 (- 1 rest)))))
-              ((eq shape :glow)
-               (raylib:draw-circle-v position (* size (+ 0.5 rest))
-                                     (ink (* 170 (- 1 rest)))))
-              (radius
-               (raylib:draw-circle-v position
-                                     (* +tile-width+ (+ radius 0.5) (sqrt rest))
-                                     (ink (* 150 (- 1 rest))))))))))))
+        (let ((position (map-position (shot-position shot seconds-left)))
+              (way (v- (map-position (to shot)) (map-position (from shot))))
+              (ink (part-color color)))
+          (flet ((ball (radius color)
+                   (raylib:draw-circle-v position (float radius 1.0) color)))
+            (ecase shape
+              (:arrow
+               (let ((tail (v- position (v* (vunit way) size))))
+                 (raylib:draw-line-ex tail position 12.0 :white)
+                 (raylib:draw-line-ex tail position 6.0 ink)
+                 (raylib:draw-circle-v position 9.0 ink)))
+              (:ball
+               (ball (* 1.3 size) (part-color (append color '(110))))
+               (ball size ink))
+              (:flame
+               (draw-tail position way color size)
+               (ball size ink)
+               (ball (* 0.7 size) (raylib:make-rgba 255 190 40 255))
+               (ball (* 0.35 size) (raylib:make-rgba 255 250 200 255)))
+              (:snow
+               (draw-tail position way '(205 235 255) size)
+               (ball size ink)
+               (loop for (nil . properties) in (snowflake 0 0 (* 1.1 size) 1)
+                     do
+                        (apply #'draw-part :line nil (vx position) (vy position) 1 :white
+                               properties)))
+              ((:bolt :glow)))))))))
+
+(defun draw-parts-at (view position parts)
+  "Draw PARTS upright around POSITION, a vector on the map."
+  (let ((x (vx position))
+        (y (vy position)))
+    (upright (view x y)
+      (loop for (kind . properties) in parts
+            do
+               (apply #'draw-part kind nil x y 1 :white properties)))))
+
+(defun draw-impact (view shot passed)
+  "Draw the effect of SHOT, if PASSED (from 0 to 1) of it is over."
+  (draw-parts-at view (map-position (to shot))
+                 (impact-parts (impact (attack shot)) passed
+                               (* +tile-width+ (attack-property (attack shot) :radius 0)))))
+
+(defun shot-word (shot)
+  "Return the word, that appears, where SHOT hits, or nil."
+  (impact-word (attack shot)
+               (if (typep (attacker shot) 'actor)
+                   (id (attacker shot))
+                   (building-number (attacker shot)))
+               (shot-number shot)))
+
+(defun draw-word (view position word color size)
+  "Draw WORD in COLOR in a bubble with spikes above POSITION on the map, SIZE times as large as usual."
+  (let* ((font-size (round (* size (max 34 (/ +word-pixels+ (raylib:camera2d-zoom (camera view)))))))
+         (width (raylib:measure-text word (max 1 font-size)))
+         (x (vx position))
+         (y (- (vy position) 90 font-size)))
+    (when (> font-size 4)
+      (upright (view (vx position) (vy position))
+        (loop for (border ink) in '((6 (0 0 0)) (0 (255 250 205)))
+              for points = (loop for (dx dy) in (burst-points (+ (* 0.62 width) border)
+                                                              (+ (* 0.95 font-size) border))
+                                 collect (vec (+ x dx) (+ y dy)))
+              do
+                 (loop for (a b) on (append points (list (first points)))
+                       while b
+                       do
+                          ;; the corners have to be counter-clockwise
+                          (raylib:draw-triangle (vec x y) b a (part-color ink))))
+        (raylib:draw-text word (round (- x (/ width 2))) (round (- y (/ font-size 2)))
+                          font-size (part-color color))))))
+
+(defun draw-words (view)
+  "Draw the words of all attacks, that have hit just now, at most one at each tile."
+  (let ((places nil))
+    ;; the oldest first, so it stays there
+    (dolist (shot (reverse (shots (world view))))
+      (let ((passed (shot-passed view shot))
+            (place (mapcar #'round (to shot))))
+        (when (and passed
+                   (not (member place places :test #'equal))
+                   (visible-p (player view) place))
+          (let ((word (shot-word shot)))
+            (when word
+              (push place places)
+              (draw-word view (map-position (to shot)) word
+                         (rest (assoc (impact (attack shot)) +effect-colors+))
+                         (word-size passed)))))))))
+
+(defun shot-passed (view shot)
+  "Return, how much of the effect of SHOT has passed, from 0 to 1, or nil, if there is none."
+  (let ((seconds (- (shot-seconds view shot))))
+    (multiple-value-bind (effect duration) (impact (attack shot))
+      (when (and effect (<= 0 seconds duration)
+                 ;; the world has to know it, too
+                 (<= (seconds-left shot) 0))
+        (/ seconds duration)))))
+
+(defun draw-shot (view shot)
+  "Draw SHOT, while it is flying, and its effect after it has hit."
+  (let ((left (shot-seconds view shot))
+        (passed (shot-passed view shot)))
+    (cond
+      ((plusp (seconds-left shot))
+       (draw-flying shot left)
+       ;; where the cannon is
+       (let ((fired (- (seconds shot) left)))
+         (when (and (eq (attack shot) :cannon) (< 0 fired 0.7))
+           (draw-parts-at view (map-position (from shot)) (muzzle-parts (/ fired 0.7))))))
+      (passed
+       (let ((look (rest (assoc (attack shot) +attack-looks+))))
+         (when (and (eq (getf look :shape) :bolt) (< (- left) 0.5))
+           (draw-bolt (map-position (from shot)) (map-position (to shot)) (getf look :size)
+                      (part-color (faded (getf look :color) (- 1 (/ (- left) 0.5)))))))
+       (when (>= (raylib:camera2d-zoom (camera view)) +effect-zoom+)
+         (draw-impact view shot passed))))))
 
 (defun draw-shots (view)
   "Draw all shots, that come from or fly to a place in sight."
@@ -3499,7 +3704,7 @@ A building to build is already shown palely."
     (when (some (lambda (location)
                   (visible-p (player view) (mapcar #'round location)))
                 (list (from shot) (to shot)))
-      (draw-shot shot))))
+      (draw-shot view shot))))
 
 (defun result-text (view)
   "Return \"You have lost\" or \"You have won\" or nil, if it isn't decided."
@@ -3783,6 +3988,7 @@ symbol, its text, and x, y, width and height of its white box."
   "Return, what ACTOR is doing, f.e. \"building 6 s\"."
   (cond
     ((eq (status actor) :fighting) "fighting")
+    ((eq (status actor) :waiting) "waiting")
     ((and (way actor) (target actor)) "attacking")
     ((trade-route actor) (cdr (assoc :trade +activities+)))
     ((way actor) "moving")
@@ -3816,12 +4022,14 @@ Its image shows the kind anyway."
 
 (defun building-text (world building &optional (player (owner building)))
   "Return the kind of BUILDING and its state, as PLAYER may know it.
-F.e. \"Sawmill 65% paused\" or \"Sawmill exhausted\"."
-  (format nil "~A~:[ ~D%~:[~; paused~]~;~*~*~:[~; exhausted~]~]"
+F.e. \"Sawmill 65% paused\", \"Sawmill 0% on hold\" or \"Sawmill exhausted\"."
+  (format nil "~A~:[ ~D%~@[ ~A~]~;~*~*~:[~; exhausted~]~]"
           (kind-name (kind building))
           (finished-p building)
           (floor (* 100 (building-progress building)))
-          (paused-p world building)
+          (cond
+            ((and (eq player (owner building)) (missing-for-building building)) "on hold")
+            ((paused-p world building) "paused"))
           (seen-exhausted-p world building player)))
 
 (defun draw-actors-menu (view)
@@ -3881,6 +4089,15 @@ The function AMOUNT returns the amount of a resource or nil, if it is unknown."
                              +menu-font-size+
                              (if (eql value 0) :lightgray :darkgray))))
 
+(defun units-text (world player)
+  "Return, how many actors PLAYER has, in parentheses, how many of them are still in training, and how
+many there may be, f.e. \"Units 9 (2) / 15\"."
+  (let ((number (actors-number world player)))
+    (format nil "Units ~D~[~:; (~:*~D)~]~@[ / ~D~]"
+            number
+            (- number (living-actors-number world player))
+            (actors-fed world player))))
+
 (defun draw-player-box (view)
   "Draw a box with the name of the player, the resources owned, and how many actors there are
 and may be."
@@ -3897,12 +4114,10 @@ and may be."
       (draw-resources inner-x (+ inner-y (menu-line-height))
                       (- width (* 2 +menu-padding+))
                       (lambda (resource) (resource player resource)))
-      (let ((number (actors-number (world view) player))
-            (fed (actors-fed (world view) player)))
-        (raylib:draw-text (format nil "Actors ~D~@[ / ~D~]" number fed)
+      (raylib:draw-text (units-text (world view) player)
                           inner-x (+ inner-y (menu-line-height) (resources-height))
                           +menu-font-size+
-                          (actors-number-color (world view) player (raylib:get-time)))))))
+                          (actors-number-color (world view) player (raylib:get-time))))))
 
 (defparameter +blink-seconds+ 0.5
   "How long the number of actors is shown in each of its colors, if there are too many of them.")
@@ -4094,6 +4309,70 @@ if there is a problem, f.e. \"Gold: not found yet\"."
           (loop for ship in (selected-ships view)
                 sum (count kind (passengers ship) :key #'kind))))
 
+;;; What attacks are good for
+
+(defparameter +attack-hints+
+  '((:sword        . "Quick and strong, for the first line")
+    (:axe          . "Slow, but hard, also against buildings")
+    (:dagger       . "Only if an enemy comes too close")
+    (:pitchfork    . "Only for an emergency")
+    (:staff        . "Only if an enemy comes too close")
+    (:claws        . "Tears everything apart, that is near")
+    (:pickaxe      . "Hard, also against buildings")
+    (:beak         . "Only a nuisance")
+    (:bow          . "Keep others in front of the archer")
+    (:crossbow     . "Hits harder than a bow, but not as far")
+    (:cannon       . "Destroys buildings and crowds at the coast")
+    (:fire-breath  . "Burns crowds and buildings")
+    (:long-bolt    . "From the back of a dragon, against strong ones")
+    (:thunder-bolt . "From the back of a colibri, shatters buildings")
+    (:fireball     . "Burns crowds and buildings")
+    (:lightning    . "Never misses, against a single strong enemy")
+    (:frost        . "Hardly hurts, but helps to catch or to escape")
+    (:heal         . "For hurt companions, also without an order")
+    (:catapult     . "Against crowds")
+    (:ballista     . "Against single enemies"))
+  "Kind of attack -> what it is good for.")
+
+(defun power-text (attack)
+  "Return, what ATTACK does to one target, f.e. \"25 damage\" or \"heals 25\"."
+  (if (healing-p attack)
+      (format nil "heals ~D" (healing-p attack))
+      (format nil "~D damage" (attack-property attack :damage 0))))
+
+(defun reach-text (attack)
+  "Return shortly, how ATTACK reaches its target, f.e. \"Distance 2-4, whole area\"."
+  (let ((range (attack-property attack :range 0)))
+    (format nil "~A~:[~;, whole area~]~:[~;, slows down~]"
+            (if (<= range 1)
+                "Close combat"
+                (format nil "Distance ~D-~D" (max 1 (attack-property attack :closest 0)) range))
+            (attack-property attack :radius)
+            (attack-property attack :slows))))
+
+(defun attack-texts (attack)
+  "Return the lines, that explain ATTACK."
+  (let ((range (attack-property attack :range 0))
+        (closest (max 1 (attack-property attack :closest 0)))
+        (damage (attack-property attack :damage 0))
+        (buildings (attack-property attack :buildings 1))
+        (seconds (max (attack-property attack :seconds 0) (attack-property attack :recharge 0))))
+    (remove nil
+            (list (format nil "~A: ~A" (kind-name attack) (cdr (assoc attack +attack-hints+)))
+                  (cond
+                    ((<= range 1) "Close combat: only against neighbours")
+                    ((= closest 1) (format nil "Distance attack: up to ~D tiles away" range))
+                    (t (format nil "Distance attack: ~D to ~D tiles away, not closer" closest range)))
+                  (if (healing-p attack)
+                      (format nil "Gives back ~D life" (healing-p attack))
+                      (format nil "Damage: ~D, buildings: ~D" damage (round (* damage buildings))))
+                  (when (attack-property attack :radius)
+                    "Hits all enemies around the target, too")
+                  (when (attack-property attack :slows)
+                    (format nil "They move and fight ~D times slower for ~D s"
+                            (attack-property attack :slows) (attack-property attack :lasts 0)))
+                  (format nil "Possible every ~D s" seconds)))))
+
 (defun draw-weight (actor right y)
   "Draw a small weight and how heavy ACTOR is in its row at Y, up to RIGHT."
   (when (weight actor)
@@ -4158,7 +4437,15 @@ if there is a problem, f.e. \"Gold: not found yet\"."
       (:attack
        ;; single attacks belong to the button above
        (raylib:draw-text (if kind (kind-name kind) "Attack")
-                         (+ x (if kind 28 8)) (+ y 5) +menu-font-size+ :black))
+                         (+ x (if kind 20 8)) (+ y 5) +menu-font-size+ :black)
+       (when kind
+         (let ((power (power-text kind)))
+           (raylib:draw-text power (- (+ x width) 8 (raylib:measure-text power +menu-font-size+))
+                             (+ y 5) +menu-font-size+ (if (healing-p kind) :darkgreen :maroon)))
+         (when (> height 30)
+           (let ((text (reach-text kind)))
+             (raylib:draw-text text (+ x 20) (+ y 28) (min 17 (fitting-font-size text (- width 28)))
+                               :darkgray)))))
       (:build
        (let ((cost (kind-property +overlays+ kind :cost))
              (needs (needs-text view kind)))
@@ -4187,6 +4474,8 @@ if there is a problem, f.e. \"Gold: not found yet\"."
 (defun building-activity (world building)
   "Return, what is going on in BUILDING, if nobody is trained there."
   (cond
+    ((missing-for-building building)
+     (format nil "Missing: ~(~A~)" (cost-text (missing-for-building building))))
     ((not (finished-p building))
      (format nil "Builders: ~D" (length (workers world building))))
     ((kind-property +overlays+ (kind building) :harvests)
@@ -4242,6 +4531,34 @@ if there is a problem, f.e. \"Gold: not found yet\"."
     (map-work-buttons (lambda (action x y width height)
                         (draw-button view action x y width height))
                       view)))
+
+(defun draw-attack-help (view)
+  "While the pointer is over the button of an attack, draw a box beside the menu, that explains it."
+  (let ((button (when (and (selected-actors view) (mouse-over-menu-p view))
+                  (find-if (lambda (button)
+                             (and (eq (first (first button)) :attack)
+                                  (second (first button))
+                                  (apply #'mouse-over-area-p (rest button))))
+                           (map-buttons #'list view)))))
+    (when button
+      (destructuring-bind ((name attack) x y width height) button
+        (declare (ignore name x width height))
+        (let ((texts (attack-texts attack)))
+          (multiple-value-bind (menu-x menu-y menu-width) (menu-area)
+            (declare (ignore menu-y))
+            (let ((left (+ menu-x menu-width 6))
+                  (height (+ (* (length texts) (+ (menu-line-height) 4)) (* 2 +menu-padding+))))
+              (draw-box left y
+                        (+ (* 2 +menu-padding+)
+                           (loop for text in texts
+                                 maximize (raylib:measure-text text +menu-font-size+)))
+                        height)
+              (loop for text in texts
+                    for text-y from (+ y +menu-padding+) by (+ (menu-line-height) 4)
+                    for color = :black then :darkgray
+                    do
+                       (raylib:draw-text text (+ left +menu-padding+) text-y +menu-font-size+
+                                         color)))))))))
 
 (defun draw-selection-box (view)
   "Draw a box with the selected actors or building and their actions."
@@ -4354,7 +4671,8 @@ a box describing the tile under the mouse-pointer and one with the selection."
     (when (work-choice view)
       (draw-work-choice view))
     (when (popup-tile view)
-      (draw-popup view))))
+      (draw-popup view))
+    (draw-attack-help view)))
 
 (defun target-tile (view)
   "Return the tile under the mouse-pointer, if it is the target to select, or nil."
@@ -4399,6 +4717,10 @@ building is selected."
     (draw-actors view)
     (draw-shots view)
     (draw-tasks view)
+    (draw-battle-cries view)
+    (when (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+      (draw-words view))
+    (draw-missing-resources view)
     (when (feature-p :fog-of-war)
       (draw-fog view))
     (when (target-tile view)

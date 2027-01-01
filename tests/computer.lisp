@@ -29,6 +29,27 @@ Wood and gold are enough for a long game."
                                   (buildings world)))
         #'string<))
 
+(define-test computer-with-building-on-hold
+  :parent computer
+  (without-needs
+    (let* ((world (draw-world "......." "......." "...w..."))
+           (player (anna world))
+           (farmer (place-actor world player :farmer '(1 1)))
+           (computer (add-computer world player))
+           (site (place-building world player :farm (tile-at world 1 1))))
+      (setf (the-world::unpaid-p site) t)
+      (set-stock player :wood 0 :stone 0 :grain 0 :gold 0)
+      (order world player :build (list (id farmer)) :farm '(1 1))
+      (step-world world)
+      (is eq :waiting (status farmer))
+      (is eq site (building-on-hold world player))
+      (let ((orders (think world computer)))
+        (false (assoc :build orders) "It doesn't start anything else")
+        (is eq :wood (third (assoc :gather orders)) "The farmer doesn't wait forever")
+        (apply #'order world player (assoc :gather orders)))
+      (set-stock player :wood 100 :stone 100)
+      (is equal '(1 1) (fourth (assoc :build (think world computer))) "Then it goes on"))))
+
 (define-test first-order
   :parent computer
   (without-fog

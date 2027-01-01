@@ -527,6 +527,47 @@ CLOSED: [2026-12-30 Wed]
 -> "Build >", "Work", "Gather >", "Search for gold", "Repair building", "Clear garbage", "Attack".
 "Work" and a click at a mine with gold and stone asks there, which one. Grain can be gathered by hand
 now, too: 10 per minute (=+gathering+= in economy.lisp).
+*** DONE better fighting graphics
+CLOSED: [2027-01-01 Fri]
+- currently: fighting, especially distance compat, only shows as circles.
+- expected: explosions, clouds rising from the ground, give the
+  explosions and various spells at the target comic-like "sounds":
+  wham, woooshhhh, etc in bubbles.
+- spells, make them distinguishable at the target, which spell was
+  cast.
+- fighting units are animated:
+  - wizards speak their spells and curses, raise their hands, point
+    with their staffs.
+  - elves and amazons, you see them using their bows and crossbows.
+  - swordsman raise their swords and fight
+  - orcs rumble their enemies, etc
+-> Motions for each attack of all warriors, mirrored, if the target is at the other side (=+fight-motions+=). Each
+spell and weapon has its own effect, with clouds, and words in bubbles (=+impacts+= in effects.lisp). Wizards
+always say their spells, the others shout now and then (=+battle-cries+=). Riders don't move.
+*** DONE show number of actors currently trained
+CLOSED: [2027-01-01 Fri]
+- in the white box, showing actors x / y, show also in parens, behind
+  x, the number of currently training actors, if anyone is trained.
+- Call "Actors" in the white box "Units".
+-> "Units 9 (2) / 15": 9 are all, 2 of them are still in training, also the ones waiting in the queue.
+*** DONE Starting to build a building and having to pay it
+CLOSED: [2027-01-01 Fri]
+- currently: if I send an actor, to build a building, if it arrives
+  and tries to start, ressource are not enough in the meanwhile, the
+  actor simple stays at the point.
+- expected: the actor starts the building, but building is on
+  hold. progress bar turns red, have a tiny box appear next to the
+  building saying: X resource missing!
+- as soon as the ressources are available building resumes
+  automatically.
+-> The whole cost is paid at once, as soon as everything is there. Only the owner sees, what is missing. To
+give the order, it still has to be affordable.
+*** DONE show the damage and use of attacks in the attack menue on the left
+CLOSED: [2027-01-01 Fri]
+- show for all fighting units, what their attacks mean, especially
+  wizard needs better explanation. Whether it is a distance attack, etc.
+-> Each button shows damage and distance, and a box beside it explains more, while the pointer is over it
+(=+attack-hints+=). Swordsmen and orcs have a button for their attack now, too.
 *** eyecandy for buildings
 **** DONE Farm
 CLOSED: [2026-12-30 Wed]
@@ -945,3 +986,6 @@ a message, or increase the version with each release, that adds some.
 since 2026-12-31 only games of the same version have to be loaded.
 simpler idea: write the version of the game (see +version+) into the
 file, and refuse each other one with a message, like the network does.
+** SUGGESTED a building on hold can't be given up
+If nobody wants it any more, before it was paid, it still occupies the tile. An order to take it away could
+help, perhaps also for paid ones, with a part of the resources back.

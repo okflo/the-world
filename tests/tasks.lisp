@@ -59,6 +59,46 @@
       (is eq :idle (status farmer))
       (is eq :occupied (build-problem world player :barracks '(0 0))))))
 
+(define-test building-on-hold
+  :parent tasks
+  (without-needs
+    (let* ((world (draw-world "...."))
+           (player (anna world))
+           (view (make-view world))
+           (farmer (place-actor world player :farmer '(0 0)))
+           (tile (tile-at world 2 0)))
+      (set-stock player :wood 59)
+      (false (order world player :build (list (id farmer)) :farm '(2 0)) "It has to be affordable")
+      (set-stock player :wood 60)
+      (true (order world player :build (list (id farmer)) :farm '(2 0)))
+      ;; something else is bought meanwhile
+      (set-stock player :wood 29.5)
+      (advance world 15)
+      (let ((farm (overlay tile)))
+        (is eq :farm (kind farm))
+        (is equal '(:wood 31) (missing-for-building farm))
+        (is equal '("31 wood missing!") (missing-texts (shown-missing view farm)))
+        (is string= "Farm 0% on hold" (building-text world farm))
+        (is string= "Farm 0% paused" (building-text world farm (bert world)) "It is a secret")
+        (is string= "Missing: wood 31" (building-activity world farm))
+        (is string= "Farmer (waiting)" (actor-text world farmer))
+        (is equal '() (tile-symbols view tile) "Nobody is hammering")
+        (is = 15 (seconds-left farm))
+        (is = 29.5 (resource player :wood))
+        ;; also, if it is saved meanwhile
+        (let ((copy (restore-game (game-data world player))))
+          (is equal '(:wood 31) (missing-for-building (overlay (tile-at copy 2 0)))))
+        ;; it goes on by itself
+        (set-stock player :wood 70)
+        (advance world 1)
+        (is = 10 (resource player :wood))
+        (is equal '() (missing-for-building farm))
+        (is eq :working (status farmer))
+        (true (< (seconds-left farm) 15))
+        (set-stock player :wood 0)
+        (advance world 15)
+        (true (finished-p farm) "It is paid only once")))))
+
 (define-test build-problems
   :parent tasks
   (without-needs
@@ -121,19 +161,6 @@
       (advance world 7)
       (true (finished-p (overlay (tile-at world 0 0))))
       (is eq :harvest (first (task farmer))))))
-
-(define-test poor-on-arrival
-  :parent tasks
-  (without-needs
-    (let* ((world (draw-world ".h"))
-           (player (anna world))
-           (farmer (place-actor world player :farmer '(0 0))))
-      (true (order world player :build (list (id farmer)) :barracks '(1 0)))
-      (set-stock player :wood 0)
-      (advance world 10)
-      (false (task farmer))
-      (false (overlay (tile-at world 1 0)))
-      (is = 0 (resource player :wood)))))
 
 ;;; Searching a whole area
 

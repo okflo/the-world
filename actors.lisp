@@ -85,7 +85,8 @@
    (owner :initform nil :initarg :owner :accessor owner
           :documentation "The player, who owns the actor, or nil.")
    (status :initform :idle :initarg :status :accessor status
-           :documentation "The status of an actor: :idle, :moving, :working, :fighting.")
+           :documentation "The status of an actor: :idle, :moving, :working, :fighting or
+:waiting, if something is missing for the task.")
    (location :initarg :location :accessor location
              :documentation "Exact position x,y in tiles, see movement.lisp.")
    (previous-location :initarg :location :accessor previous-location

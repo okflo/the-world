@@ -121,6 +121,8 @@
 (defclass mortal (world-object)
   ((life :accessor life
          :documentation "How much it still endures, see attacks.lisp.")
+   (attacks-made :initform 0 :accessor attacks-made
+                 :documentation "How often it has attacked.")
    (seen-from :initform nil :accessor seen-from
               :documentation "Coords, where it has looked around last."))
   (:documentation "Something, that can be attacked."))
@@ -130,6 +132,8 @@
           :documentation "The player, who owns the building, or nil.")
    (seconds-left :initform 0 :initarg :seconds-left :accessor seconds-left
                  :documentation "Time still needed to build it, 0 if finished.")
+   (unpaid-p :initform nil :accessor unpaid-p
+             :documentation "True, if its owner couldn't pay for it yet, so that nobody can go on.")
    (queue :initform nil :accessor queue
           :documentation "List of the kinds of actors to train, the current one first.")
    (training-seconds :initform 0 :accessor training-seconds

@@ -276,11 +276,13 @@ Actors are more important than buildings."
        :documentation "Position in tiles, where it hits. It follows the target.")
    (seconds :initarg :seconds :accessor seconds
             :documentation "Time of the whole flight.")
+   (number :initarg :number :initform 0 :accessor shot-number
+           :documentation "How many attacks the actor had made before, so each one can look different.")
    (seconds-left :initarg :seconds :accessor seconds-left
                  :documentation "Time left until it hits, negative afterwards."))
   (:documentation "Something flying to a target or having hit it just now."))
 
-(defparameter +shot-rest+ 0.4
+(defparameter +shot-rest+ 1.6
   "How many seconds a shot is kept after its hit, just to be shown.")
 
 (defun position-of (object)
@@ -353,7 +355,9 @@ Actors are more important than buildings."
                                     :to to
                                     :seconds (if speed
                                                  (/ (distance from to) speed)
-                                                 0))))
+                                                 0)
+                                    :number (attacks-made attacker))))
+    (incf (attacks-made attacker))
     (setf (getf (recharging attacker) attack)
           (attack-property attack :recharge 0))
     (push shot (shots world))

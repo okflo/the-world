@@ -176,6 +176,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =actors.lisp=         | kinds of actors, terrain and pace                             |
 | =sights.lisp=         | animals to look at, not part of the world                     |
 | =glimpses.lisp=       | short moves of idle actors, not part of the world             |
+| =effects.lisp=        | what is seen, where attacks hit, not part of the world        |
 | =load-assets.lisp=    | textures and shaders (GUI)                                    |
 | =the-world.lisp=      | the class =world=, starting places, the steps of time         |
 | =movement.lisp=       | finding and following ways                                    |
@@ -418,7 +419,7 @@ methods:
 | Task       | Work                                                                    |
 |------------+-------------------------------------------------------------------------|
 | =:search=  | find out, if there is gold; goes on to the next tile, if it is an area  |
-| =:build=   | the first one, who arrives, pays; several are faster                    |
+| =:build=   | the first one, who arrives, pays, or waits for it; several are faster   |
 | =:harvest= | move resources from the tile to the player, until nothing is left       |
 | =:gather=  | the same by hand, where no building is; very slow, but it needs nothing |
 | =:repair=  | give a building its life back, paid bit by bit                          |
@@ -438,6 +439,12 @@ Where a building can stand is defined by =:ground=, =:beside= and =:near-home=, 
 before by =:needs=. An unfinished building has =seconds-left=, that several farmers
 work off together. If everybody has left it, farmers, who are told to work there, finish it
 (=unfinished-building=).
+
+To give the order, the resources have to be there, but they are only paid, when the first farmer arrives.
+If they have been used for something else meanwhile, the building is on hold (=unpaid-p=): the farmer
+stays there with the status =:waiting=, the bar is red, and a small box beside it shows its owner, what is missing
+(=missing-for-building=). As soon as everything is there, it is paid, and the work goes on by itself. The
+farmers of computer players don't wait, but get, what is missing (=building-on-hold=).
 
 Buildings train actors, one after another. They are paid, when they are ordered, and at
 most =+queue-max+= are waiting. "Stop training" ends all of it, but what was paid is lost
@@ -496,7 +503,8 @@ Each finished farm feeds =+actors-per-farm+= actors (=actors-fed=). Who has more
 can't train any further ones, and gets a message. All actors count (=actors-number=), also farmers,
 ships, the ones on board, riders, and the ones still waiting for their training. If a farm is lost, nobody has
 to go, but who is already waiting for the training isn't trained, until there is a place again
-(=training-waits-p=). The box with the resources shows the number of actors and the limit. It is red, if
+(=training-waits-p=). The box with the resources shows the number of actors, in parentheses, how many of them are still in training,
+and the limit, f.e. "Units 9 (2) / 15" (=units-text=). It is red, if
 no place is left, and blinks, if there are more actors than places (=+blink-seconds+=).
 
 ** Food
@@ -524,6 +532,29 @@ meanwhile, and with a =:radius= all enemies around the place, where it arrives.
 - Wizards heal hurt companions by themselves. On the tile of an own building, everybody
   recovers slowly.
 - A player without actors and buildings is defeated (=defeated-p=).
+
+If warriors are selected, the menu shows each of their attacks with its damage (=power-text=) and its distance
+(=reach-text=). While the pointer is over such a button, a box beside it explains the attack (=attack-texts=). In a long menu,
+with more than =+described-actions+= buttons, they only show the damage.
+
+*** How a fight looks like
+
+This is only decoration, like the moves of idle actors. It follows from the last attack of the actor, the
+time left for it, and the =shots=.
+
+- /Warriors/ move with each attack (=+fight-motions+=, =shown-fight-motion=). These motions are made of
+  parts like the other ones, see [[*Images]]. They begin with the strike or the shot and end with getting
+  ready for the next one, so they fit together. If the target is at the other side, the parts are mirrored
+  (=mirrored-part=), also on a turned map. Riders and their mounts don't have such motions.
+- /Words/: wizards always speak their spells, others only shout now and then (=+battle-cries+=).
+- /Impacts/: =+impacts+= defines the effect of each attack, and how long it is seen. =impact-parts= returns what to
+  draw: fire, ice, lightning and green crosses for the spells, explosions, earth and dust for the others, and
+  clouds, that rise from the ground. With a =:radius=, they fill the whole area, that was hit.
+- /Sounds/ like in a comic pop up in bubbles with spikes (=draw-word=), at most one at each tile. Spells and heavy
+  weapons always have one, the others sometimes, so the map stays readable.
+
+Which word it is depends on the id of the actor and the number of its attacks (=attacks-made=), so it doesn't change,
+while it is shown.
 
 ** Exploring and fog
 
@@ -1039,7 +1070,7 @@ In =attacks.lisp=:
 | =+chase-distance+= | =4=     |   | how far warriors follow an enemy without an order, before they go back                                   |
 | =+healing-rate+=   | =1=     |   | life, an actor gets back per second on the tile of an own building                                       |
 | =+spell-need+=     | =0.7=   |   | who has less than this part of the life is healed by a spell                                             |
-| =+shot-rest+=      | =0.4=   |   | how long a hit is shown                                                                                  |
+| =+shot-rest+=      | =1.6=   |   | how long a hit is remembered, to show its effect                                                         |
 | =+building-top+=   | =0.35=  |   | how far above the center of the tile the shots of towers start                                           |
 | =+ways-per-step+=  | =2=     |   | how many ways to enemies are searched at most in one step; less means less stutter, but slower reactions |
 
@@ -1111,9 +1142,24 @@ In =glimpses.lisp=:
 | =*parts-owner*=       | =nil=                             |   | the owner of the building, that is just drawn in parts                                           |
 | =+wing-beats+=        | =7=                               |   | how often the wings of a colibri beat during one =:flutter=                                      |
 | =+cows+=              | /list/                            | W | where the cows are in the image of the farm, and how far they run                                |
+| =+fight-motions+=     | /list/                            |   | how actors move with each of their attacks, and to which side                                    |
+| =+battle-cries+=      | /list/                            |   | what actors say, while they attack, and how often                                                |
+| =+staff+=             | /list/                            | W | where the staff is in the image of a wizard                                                      |
+| =+staff-arm+=         | /list/                            | W | the same for the arm, that holds it                                                              |
+| =+spearless+=         | /list/                            | W | the image of an amazon without her spear                                                         |
 | =+glimpse-pause+=     | =25=                              |   | each idle actor makes one of its moves during that many seconds                                  |
 | =+glimpse-zoom+=      | =0.2=                             |   | if the map is smaller than this, nobody makes them                                               |
 | =+feet+=              | =(80 150)=                        | W | the point between the feet in the images of actors                                               |
+
+*** Effects of attacks
+
+In =effects.lisp=:
+
+| Variable          | Default |   | Effect                                                                                         |
+|-------------------+---------+---+------------------------------------------------------------------------------------------------|
+| =+impacts+=       | /list/  |   | the effect of each attack, where it hits, its seconds, how often a word appears, and the words |
+| =+effect-colors+= | /list/  |   | the color of the words for each effect                                                         |
+| =+burst-spikes+=  | =13=    |   | how many spikes the bubbles of these words have                                                |
 
 *** Images, water and fog
 
@@ -1232,12 +1278,16 @@ In =gui.lisp=:
 
 In =gui.lisp=:
 
-| Variable           | Default             |   | Effect                                                         |
-|--------------------+---------------------+---+----------------------------------------------------------------|
-| =+attack-looks+=   | /list/              |   | how shots and spells look like: =:shape=, =:color= and =:size= |
-| =+strike-seconds+= | =0.35=              |   | how long an actor dashes forward for a direct attack           |
-| =+fog-seconds+=    | =1.0=               |   | how long it takes, until the fog has cleared                   |
-| =+exhausted-tint+= | =(150 150 150 255)= |   | color to darken buildings with nothing left to harvest         |
+| Variable           | Default             |   | Effect                                                              |
+|--------------------+---------------------+---+---------------------------------------------------------------------|
+| =+attack-looks+=   | /list/              |   | how shots and spells look like: =:shape=, =:color= and =:size=      |
+| =+word-pixels+=    | =15=                |   | the words of fights are at least that high in the window            |
+| =+effect-zoom+=    | =0.1=               |   | if the map is smaller than this, no effects of attacks are drawn    |
+| =+missing-color+=  | =(215 40 40)=       |   | color of the bar of a building, that waits for resources            |
+| =+missing-pixels+= | =15=                |   | the text beside such a building is at least that high in the window |
+| =+strike-seconds+= | =0.35=              |   | how long an actor dashes forward for a direct attack                |
+| =+fog-seconds+=    | =1.0=               |   | how long it takes, until the fog has cleared                        |
+| =+exhausted-tint+= | =(150 150 150 255)= |   | color to darken buildings with nothing left to harvest              |
 
 *** The symbol for gold
 
@@ -1304,6 +1354,15 @@ In =gui.lisp=:
 | Variable        | Default |   | Effect                                                           |
 |-----------------+---------+---+------------------------------------------------------------------|
 | =+build-order+= | /list/  |   | the order of the buildings in the menu, others follow at the end |
+
+*** Attacks in the menu
+
+In =gui.lisp=:
+
+| Variable              | Default |   | Effect                                                         |
+|-----------------------+---------+---+----------------------------------------------------------------|
+| =+attack-hints+=      | /list/  |   | what each attack is good for                                   |
+| =+described-actions+= | =8=     |   | with more buttons than that, the ones of the attacks are small |
 
 *** Symbols and words for tasks
 

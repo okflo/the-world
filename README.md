@@ -23,7 +23,9 @@ computer players, or **with your friends via network**.
   gold. Forests and mines run out, and hungry warriors walk slowly.
 - **Warriors with character.** Each of them fights differently, so the mixture decides.
 - **Magic.** Wizards throw fireballs and lightning, freeze whole groups, and heal their
-  companions.
+  companions. They wave their staffs and mutter their spells meanwhile, and you see, what hit you.
+- **WHAM! KRRZZZT!** Battles look like a comic: bows are drawn, axes swing, clouds rise, and cannons
+  go KABOOM!
 - **Dragons.** High in the mountains, an eyrie hatches them. Both cost a fortune, and they eat
   like four.
 - **Riders.** Amazons ride on dragons, and on colibris, whose wings beat so fast, that you hardly see
@@ -87,12 +89,14 @@ Choose your colour and your opponents, and press **Start**. Then:
 
 1. Click your **farmer** and build a **farm** on a meadow, then a **sawmill** in a forest. Farmers
    start harvesting there by themselves. If one had to leave, before a building was finished, click
-   **Work** and the building. If you have run out of wood, stone or grain, they
+   **Work** and the building. If a building shows, that something is missing, your farmer goes on, as soon as
+   you have it. If you have run out of wood, stone or grain, they
    can also gather some by hand, but this takes long.
 2. Click the farm and train more farmers. Each farm feeds five people, so you will need more
    of them soon.
 3. Dig for stone with a **mine** in the hills, build **barracks** and train your first warriors,
-   before somebody else does.
+   before somebody else does. Select them to see, what their weapons and spells are good for: hold
+   the pointer over one of them to learn more.
 4. Send somebody to explore. Let a farmer search for **gold** in the hills and mountains, and
    dig it up with another **mine** (click **Work**, the mine and then **Gold**): elves, amazons and wizards want to be paid.
 5. Find your enemies, and leave them neither people nor buildings.

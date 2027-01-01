@@ -497,7 +497,7 @@ She has already explored everything."
            (when (> (attack-property name :range) 1)
              (true look "~S can be seen flying" name))
            (when look
-             (true (member (getf look :shape) '(:arrow :ball :bolt :glow)) "~S" name)
+             (true (member (getf look :shape) '(:arrow :ball :flame :snow :bolt :glow)) "~S" name)
              (is = 3 (length (getf look :color)) "~S" name)
              (true (plusp (getf look :size)) "~S" name))))
 
@@ -510,11 +510,76 @@ She has already explored everything."
                    (loop for kind in kinds
                          collect (place-actor world (anna world) kind '(0 0))))
              (remove :attack (actions view) :key #'first :test-not #'eq)))
-      (is equal '((:attack)) (buttons :swordsman :orc))
-      (is equal '((:attack) (:attack :crossbow) (:attack :dagger))
+      (is equal '((:attack) (:attack :sword) (:attack :axe)) (buttons :swordsman :orc))
+      (is equal '((:attack) (:attack :crossbow) (:attack :dagger) (:attack :sword))
           (buttons :amazon :swordsman))
+      (is equal '((:attack)) (buttons :farmer) "Their menu is for work")
       (is = 6 (length (buttons :wizard)))
       (is equal '() (buttons :goose)))))
+
+(define-test attack-descriptions
+  :parent gui
+  (loop for (name) in +attacks+
+        for texts = (attack-texts name)
+        do
+           (true (cdr (assoc name +attack-hints+)) "~S" name)
+           (true (every #'stringp texts))
+           (is eq (> (attack-property name :range) 1)
+               (and (search "Distance" (second texts)) t) "~S" name)
+           (is eq (> (attack-property name :range) 1)
+               (and (search "Distance" (reach-text name)) t) "~S" name))
+  (is string= "25 damage" (power-text :fireball))
+  (is string= "heals 25" (power-text :heal))
+  (is string= "Close combat" (reach-text :sword))
+  (is string= "Distance 2-4, whole area" (reach-text :fireball))
+  (is string= "Distance 1-4, whole area, slows down" (reach-text :frost))
+  (is string= "Distance attack: 2 to 4 tiles away, not closer" (second (attack-texts :fireball)))
+  (true (find "Damage: 30, buildings: 60" (attack-texts :cannon) :test #'string=))
+  (true (find "Gives back 25 life" (attack-texts :heal) :test #'string=))
+  ;; they are smaller in a long menu
+  (is > (button-height '(:attack :bow) 20) (button-height '(:attack :bow) 4))
+  (is = (button-height '(:attack)) (button-height '(:attack :bow) 20)))
+
+(define-test fight-motions-to-both-sides
+  :parent gui
+  (multiple-value-bind (world elf farmer) (duel "......" :elf 3 :farmer 0)
+    (let ((view (make-view world)))
+      (false (fights-visibly-p view elf))
+      (order world (anna world) :attack (list (id elf)) (id farmer))
+      (advance world 0.3)
+      (true (fights-visibly-p view elf))
+      (multiple-value-bind (motion passed mirrored-p) (shown-fight-motion view elf)
+        (is eq :shoot-bow motion)
+        (true (< 0 passed 0.5))
+        (true mirrored-p "The target is at the left, but the image looks to the right"))
+      (setf (raylib:camera2d-rotation (the-world::camera view)) 180.0)
+      (false (nth-value 2 (shown-fight-motion view elf)) "Seen from the other side"))))
+
+(define-test shown-impacts
+  :parent gui
+  (multiple-value-bind (world wizard farmer) (duel "....." :wizard 0 :farmer 3)
+    (let ((view (make-view world)))
+      (setf (life farmer) 1000)
+      (order world (anna world) :attack (list (id wizard)) (id farmer) :fireball)
+      (advance world 0.2)
+      (let ((shot (first (shots world))))
+        (is eq nil (shot-passed view shot) "It is still flying")
+        (advance world 1)
+        (true (< 0 (shot-passed view shot) 1))
+        (is string= "WOOOSHHH!" (shot-word shot))))))
+
+(define-test units
+  :parent gui
+  (let* ((world (draw-world "..."))
+         (player (anna world))
+         (barracks (finished-building world player :barracks 0 0)))
+    (place-actor world player :orc '(1 0))
+    (finished-building world player :farm 2 0)
+    (is string= "Units 1 / 5" (units-text world player))
+    (setf (queue barracks) '(:orc :elf))
+    (is string= "Units 3 (2) / 5" (units-text world player))
+    (let ((+actors-per-farm+ nil))
+      (is string= "Units 3 (2)" (units-text world player)))))
 
 (define-test attack-by-clicking
   :parent gui

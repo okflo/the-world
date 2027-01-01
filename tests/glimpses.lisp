@@ -29,6 +29,86 @@
         (notevery (lambda (number) (< (abs number) 1/1000))
                   (list dx dy angle (1- (first stretch)) (1- (second stretch))))))))
 
+(defun parts-drawable-p (parts)
+  "Return true, if all PARTS have possible colors and numbers."
+  (loop for (kind . properties) in parts
+        always (ecase kind
+                 (:piece t)
+                 (:bubble (stringp (third properties)))
+                 ((:line :circle)
+                  (and (every #'realp (butlast properties))
+                       (<= 3 (length (first (last properties))) 4)
+                       (every (lambda (n) (typep n '(integer 0 255)))
+                              (first (last properties))))))))
+
+(define-test fight-motions
+  :parent glimpses
+  (loop for (kind side . motions) in +fight-motions+
+        do
+           (true (member side '(:left :right)))
+           (loop for (attack motion) in motions
+                 do
+                    (true (member attack (kind-property +actors+ kind :attacks)) "~S" attack)
+                    (is eq motion (fight-motion kind attack))
+                    (loop for step from 0 to 40
+                          for parts = (glimpse-parts motion (/ step 40))
+                          count (and (parts-drawable-p parts)
+                                     (parts-drawable-p (mapcar #'mirrored-part parts)))
+                            into drawable
+                          finally
+                             (is = 41 drawable "~S can be drawn" motion))))
+  ;; everybody made for fighting on foot moves with each attack
+  (loop for kind in '(:swordsman :orc :elf :amazon :wizard :dwarf :farmer :dragon)
+        do
+           (loop for attack in (kind-property +actors+ kind :attacks)
+                 do
+                    (true (fight-motion kind attack) "~S with ~S" kind attack)))
+  (is = -1 (the-world::swing 0))
+  (is = 1 (the-world::swing 0.2))
+  (is = -1 (the-world::swing 1)))
+
+(define-test battle-cries
+  :parent glimpses
+  (loop for (kind nil . attacks) in +battle-cries+
+        do
+           (loop for (attack . words) in attacks
+                 do
+                    (true (member attack (kind-property +actors+ kind :attacks)))
+                    (true (every #'stringp words))))
+  (flet ((cries (kind attack)
+           (loop for number from 0 below 200
+                 collect (battle-cry kind attack 7 number))))
+    (false (member nil (cries :wizard :fireball)) "Without words, there is no spell")
+    (is = 3 (length (remove-duplicates (cries :wizard :fireball) :test #'equal)))
+    (true (< 20 (count-if #'identity (cries :orc :axe)) 90) "Only now and then")
+    (is equal (cries :orc :axe) (cries :orc :axe))
+    (false (battle-cry :goose :beak 1 1))))
+
+(define-test impacts
+  :parent glimpses
+  (loop for (attack) in +attacks+
+        do
+           (multiple-value-bind (effect seconds) (impact attack)
+             (true effect "~S" attack)
+             (true (< 0 seconds) "~S" attack)
+             (true (<= seconds +shot-rest+) "~S is over, before the shot is forgotten" attack)
+             (true (assoc effect +effect-colors+) "~S" effect)
+             (loop for step from 0 to 40
+                   for parts = (impact-parts effect (/ step 40) 256)
+                   count (parts-drawable-p parts) into drawable
+                   count parts into visible
+                   finally
+                      (is = 41 drawable "~S" effect)
+                      (true (> visible 20) "~S" effect))))
+  ;; each spell looks different
+  (is = 4 (length (remove-duplicates (mapcar #'impact '(:fireball :lightning :frost :heal)))))
+  (is string= "WOOOSHHH!" (impact-word :fireball 1 2))
+  (let ((words (loop for number from 0 below 200 collect (impact-word :sword 5 number))))
+    (true (< 20 (count-if #'identity words) 90)))
+  (true (< (word-size 0) 0.1))
+  (is = 1 (word-size 0.5))
+  (true (< (word-size 1) 0.1)))
+
 (define-test glimpse-table
   :parent glimpses
   (loop for (kind . motions) in +glimpses+

@@ -179,8 +179,9 @@ Tiles, where another one of the same player is going to search, don't count."
             (searched-p player (coords tile)))
     (resource tile resource)))
 
-;;; :build - build a building. The first actor, who arrives, pays for it. If it
-;;; is left unfinished, it can be continued. Several actors are faster.
+;;; :build - build a building. The first actor, who arrives, pays for it. If the resources
+;;; aren't there any more, the building is on hold, until they are. If it is left unfinished, it
+;;; can be continued. Several actors are faster.
 
 (defun buildable-kinds ()
   "Return the kinds of buildings, that can be built."
@@ -251,22 +252,44 @@ It is one of :impossible, :occupied, :needs, :ground, :beside, :far and :cost."
                (not (finished-p building)))
       building)))
 
+(defun missing-for-building (building)
+  "Return a plist of the resources, that are still missing to pay for BUILDING, nil, if it is paid."
+  (when (unpaid-p building)
+    (loop for (resource amount) on (kind-property +overlays+ (kind building) :cost) by #'cddr
+          for missing = (- amount (resource (owner building) resource))
+          when (plusp missing)
+            collect resource
+            and collect (ceiling missing))))
+
+(defun start-building (building)
+  "Let the owner of BUILDING pay for it, if it isn't paid yet. Return true, if the work can go on."
+  (let ((cost (kind-property +overlays+ (kind building) :cost)))
+    (when (and (unpaid-p building) (affordable-p (owner building) cost))
+      (pay (owner building) cost)
+      (setf (unpaid-p building) nil))
+    (not (unpaid-p building))))
+
 (defmethod task-possible-p (world player (name (eql :build)) coords
                             &rest arguments)
-  (not (build-problem world player (first arguments) coords)))
+  ;; if it is too expensive meanwhile, the building has to wait
+  (member (build-problem world player (first arguments) coords) '(nil :cost)))
 
 (defmethod work-on-task (world actor seconds (name (eql :build)) coords
                          &rest arguments)
   (let ((kind (first arguments))
         (tile (get-tile (playfield world) coords)))
     (unless (overlay tile)
-      (pay (owner actor) (kind-property +overlays+ kind :cost))
-      (place-building world (owner actor) kind tile))
+      (setf (unpaid-p (place-building world (owner actor) kind tile)) t))
     (let ((building (overlay tile))
           (pace (building-pace actor kind)))
-      (setf (seconds-left building) (max 0 (- (seconds-left building) (* pace seconds)))
-            (task-seconds actor) (/ (seconds-left building) pace))
-      (finished-p building))))
+      (cond
+        ((start-building building)
+         (setf (seconds-left building) (max 0 (- (seconds-left building) (* pace seconds)))
+               (task-seconds actor) (/ (seconds-left building) pace))
+         (finished-p building))
+        (t
+         (setf (status actor) :waiting)
+         nil)))))
 
 ;;; :repair - repair a finished building. It is paid bit by bit. Several actors are
 ;;; faster.

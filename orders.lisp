@@ -149,14 +149,16 @@ and COORDS, where there is a village, a city or the trading outpost of an ally."
                    coords)))
 
 (defmethod perform-order (world player (name (eql :build)) &rest arguments)
-  "(:build ids kind coords) Let the own actors with IDS, that are able to, build a building of KIND."
+  "(:build ids kind coords) Let the own actors with IDS, that are able to, build a building of KIND.
+It has to be affordable now, unless it is already there, but unfinished."
   (destructuring-bind (ids kind coords) arguments
-    (order-task world player
-                ;; dwarfs only build mines
-                (loop for actor in (own-actors world player ids)
-                      when (can-build-p actor kind)
-                        collect (id actor))
-                :build coords kind)))
+    (unless (build-problem world player kind coords)
+      (order-task world player
+                  ;; dwarfs only build mines
+                  (loop for actor in (own-actors world player ids)
+                        when (can-build-p actor kind)
+                          collect (id actor))
+                  :build coords kind))))
 
 (defmethod perform-order (world player (name (eql :attack)) &rest arguments)
   "(:attack ids target &optional attack) Let the own actors with IDS attack TARGET.

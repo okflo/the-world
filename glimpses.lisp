@@ -252,13 +252,22 @@ ANGLE."
 (defmethod glimpse-parts ((motion (eql :draw-bow)) passed)
   ;; One hand fetches an arrow from behind the shoulder and lays it on the string, while the
   ;; other one raises the bow. Then it is stretched.
-  (let* ((reach (smooth (span passed 0 0.14)))
-         (fetch (smooth (span passed 0.17 0.28)))
-         (lay (smooth (span passed 0.28 0.46)))
-         (back (smooth (span passed 0.87 1)))
-         (raise (- (smooth (span passed 0.24 0.42)) back))
-         (pull (fading (span passed 0.5 0.87) 0.35))
-         (dx (* 13 raise))
+  (let ((back (smooth (span passed 0.87 1)))
+        (pull (fading (span passed 0.5 0.87) 0.35)))
+    (bow-parts :reach (smooth (span passed 0 0.14))
+               :fetch (smooth (span passed 0.17 0.28))
+               :lay (smooth (span passed 0.28 0.46))
+               :back back
+               :raise (- (smooth (span passed 0.24 0.42)) back)
+               :pull pull
+               :arrow-p (and (< 0.14 passed) (or (< passed 0.51) (plusp pull)))
+               :moving-p (< 0 passed 1))))
+
+(defun bow-parts (&key reach fetch lay back raise pull arrow-p (moving-p t))
+  "Return the parts of an elf with a bow. All but the last two are from 0 to 1: how far the hand has
+REACHed behind the shoulder, FETCHed an arrow, if ARROW-P, LAYed it on the string and gone BACK, how far
+the bow is RAISEd and the string PULLed. MOVING-P is nil, if the arm is, where it is in the image."
+  (let* ((dx (* 13 raise))
          (dy (* -10 raise))
          (string-x (+ 101 dx))
          ;; where the string and the end of the arrow are held
@@ -271,7 +280,7 @@ ANGLE."
          ;; the elbow is bent, while the hand is behind the shoulder
          (stretch (+ 1 (* -0.4 reach) (* 0.4 fetch) (* 0.12 lay) (* -0.12 back) (* -0.1 pull)))
          (hand (turned (list 66 (+ 78 (* 31 stretch))) shoulder angle))
-         (arrow (when (and (< 0.14 passed) (or (< passed 0.51) (plusp pull)))
+         (arrow (when arrow-p
                   (destructuring-bind (x y) (between hand held (expt lay 3))
                     (arrow-parts x y (* 62 (- 1 lay)))))))
     (append (unless (plusp lay)
@@ -282,7 +291,7 @@ ANGLE."
             ;; the cloak, where the arms were
             (when (plusp raise)
               '((:piece (92 113 10 26) :dy -36) (:piece (92 113 10 26) :dy -26)))
-            (when (< 0 passed 1)
+            (when moving-p
               '((:piece (58 113 10 25) :dy -25)))
             (list (list :piece '(97 42 63 6) :dx dx :dy dy)
                   (list :piece '(103 48 57 70) :dx dx :dy dy))
@@ -686,7 +695,10 @@ with their width."
        (destructuring-bind (x1 y1 x2 y2 &rest rest) (rest part)
          (list* :line (side x1) y1 (side x2) y2 rest)))
       (:circle
-       (list* :circle (side (second part)) (cddr part))))))
+       (list* :circle (side (second part)) (cddr part)))
+      ;; it still has to be readable
+      (:bubble
+       (list* :bubble (side (second part)) (cddr part))))))
 
 (defun helper (passed)
   "Return the nice person, who cleans up, if PASSED (from 0 to 1) of the whole accident is over, or nil,
@@ -829,3 +841,283 @@ over."
   (append (farm-parts (span passed 0 0.7) (span passed 0.05 0.8))
           (moo (first +cows+) (span passed 0.72 0.94))
           (moo (second +cows+) (span passed 0.8 1))))
+
+;;; Fighting. All of these motions begin with the strike or the shot itself, and end with getting ready for
+;;; the next one. So they fit together, as long as the fight goes on.
+
+(defparameter +fight-motions+
+  '((:swordsman :right (:sword :swing-sword))
+    (:orc       :right (:axe :swing-axe))
+    (:dwarf     :right (:pickaxe :swing-pickaxe))
+    (:elf       :right (:bow :shoot-bow) (:dagger :stab))
+    (:amazon    :right (:crossbow :shoot-crossbow) (:dagger :thrust-spear))
+    (:dragon    :right (:fire-breath :breathe-fire) (:claws :pounce))
+    (:farmer    :left  (:pitchfork :poke))
+    (:wizard    :left  (:lightning :call-lightning) (:frost :point-frost) (:fireball :point-fire)
+                       (:heal :bless) (:staff :beat)))
+  "Kind of actor -> the side, to which it attacks in its image, and lists of its attacks and how it moves
+meanwhile. If the target is at the other side, the image is mirrored.")
+
+(defun fight-motion (kind attack)
+  "Return the motion, that an actor of KIND makes for ATTACK, or nil, and the side, to which it looks."
+  (destructuring-bind (&optional side &rest motions) (rest (assoc kind +fight-motions+))
+    (values (second (assoc attack motions)) side)))
+
+(defun swing (passed)
+  "Return, where a weapon is, if PASSED of an attack is over: from -1 (far back) to 1 (it has hit). 0 is
+in between, at rest."
+  (cond
+    ((< passed 0.12) (- (* 2 (expt (/ passed 0.12) 2)) 1))
+    ((< passed 0.35) 1)
+    (t (- 1 (smooth (span passed 0.35 0.6)) (smooth (span passed 0.62 0.92))))))
+
+(defun pose (position back rest hit)
+  "Return the numbers in between for POSITION, the result of SWING. BACK, REST and HIT are lists of
+numbers for -1, 0 and 1."
+  (if (minusp position)
+      (between rest back (- position))
+      (between rest hit position)))
+
+(defun swoosh (center radius from to passed)
+  "Return the trace of a weapon around CENTER from the angle FROM to TO (in degrees, 0 is to the right),
+that is seen shortly after the strike."
+  (let ((part (- 1 (span passed 0.1 0.3))))
+    (when (and (< 0.03 passed) (plusp part))
+      (loop with parts = 7
+            for i from 0 below parts
+            for (a b) = (loop for n in (list i (1+ i))
+                              collect (turned (list (+ (first center) radius) (second center)) center
+                                              (+ from (* (/ n parts) (- to from)))))
+            collect (append '(:line) a b
+                            (list (* 1.1 (1+ i))
+                                  (list 120 120 120 (round (* 190 part (/ (1+ i) parts))))))))))
+
+(defmethod glimpse-parts ((motion (eql :swing-sword)) passed)
+  (destructuring-bind (x y angle)
+      (pose (swing passed) '(98 62 -225) '(112 82 -150) '(121 86 -65))
+    (let ((hand (list x y)))
+      (append (pieces '(0 0 96 160) '(96 0 64 69) '(119 69 41 78) '(96 147 64 13))
+              (swoosh '(104 76) 62 -110 25 passed)
+              (loop for area in '((105 82 14 14) (99 96 20 51))
+                    collect (list :piece area :dx (- x 108) :dy (- y 95)
+                                              :pivot '(108 95) :angle angle))
+              (arm '(95 76) hand)))))
+
+(defun moved-to (areas hand place angle)
+  "Return the pieces AREAS, moved so, that the point HAND is at PLACE, and turned by ANGLE around it."
+  (destructuring-bind (dx dy) (mapcar #'- place hand)
+    (loop for area in areas
+          collect (list :piece area :dx dx :dy dy :pivot hand :angle angle))))
+
+(defmethod glimpse-parts ((motion (eql :swing-axe)) passed)
+  ;; the whole orc leans into the strike
+  (let* ((position (swing passed))
+         (shoulder '(107 80))
+         (arm '((100 80 18 25)))
+         (axe '((108 36 32 28) (114 64 26 11) (102 105 12 30))))
+    (destructuring-bind (arm-angle axe-angle lean)
+        (pose position '(-150 -45 -5) '(-50 5 0) '(-80 105 6))
+      (let* ((hand (turned '(108 97) shoulder arm-angle))
+             (handle (mapcar #'+ hand (turned '(8 -42) '(0 0) axe-angle))))
+        (append (loop for part in (apply #'pieces (remaining-areas 160 (append arm axe)))
+                      collect (append part (list :pivot +feet+ :angle lean)))
+                (swoosh shoulder 66 -115 20 passed)
+                (loop for (width color) in '((6 (0 0 0)) (2.5 (255 255 255)))
+                      collect (append '(:line) hand handle (list width color)))
+                (moved-to axe '(108 97) hand axe-angle)
+                (list (list :piece (first arm) :pivot shoulder :angle arm-angle)))))))
+
+(defmethod glimpse-parts ((motion (eql :swing-pickaxe)) passed)
+  (destructuring-bind (angle dy lean)
+      (pose (swing passed) '(-42 -14 -4) '(-8 -3 0) '(58 -6 7))
+    (let ((pick '((113 57 38 24) (117 81 10 26) (113 107 16 14) (112 121 14 32))))
+      (append (loop for part in (apply #'pieces (remaining-areas 160 pick))
+                    collect (append part (list :pivot +feet+ :angle lean)))
+              (swoosh '(108 100) 52 -95 0 passed)
+              (loop for area in pick
+                    collect (list :piece area :pivot '(108 102) :dy dy :angle angle))))))
+
+(defmethod glimpse-parts ((motion (eql :poke)) passed)
+  ;; both hands hold the fork, that points to the left
+  (destructuring-bind (x) (pose (swing passed) '(66) '(56) '(38))
+    (append (pieces '(62 0 98 16) '(66 70 24 90) '(90 116 70 44) '(57 107 9 53) '(0 150 57 10)
+                    '(62 30 45 15) '(56 45 51 25))
+            '((:line 91 84 92 112 4 (0 0 0)))
+            (fork-parts (list x 94) -84 151)
+            (farmer-arm (list (- x 4) 94) t)
+            (farmer-arm (list (+ x 22) 97) nil))))
+
+(defmethod glimpse-parts ((motion (eql :shoot-bow)) passed)
+  ;; the arrow has just left. The hand fetches the next one and pulls the string.
+  (let ((lay (+ (- 1 (smooth (span passed 0.08 0.28)))
+                (smooth (span passed 0.38 0.6)))))
+    (bow-parts :reach 1 :fetch lay :lay lay :back 0 :raise 1
+               :pull (smooth (span passed 0.64 0.92))
+               :arrow-p (> passed 0.33))))
+
+(defmethod glimpse-parts ((motion (eql :stab)) passed)
+  ;; the hand, that isn't holding the bow, has a dagger
+  (destructuring-bind (angle stretch) (pose (swing passed) '(-40 0.9) '(-60 1.1) '(-98 1.55))
+    (let* ((shoulder '(66 78))
+           (hand (turned (list 66 (+ 78 (* 31 stretch))) shoulder angle)))
+      (flet ((along (distance aside)
+               (turned (mapcar #'+ hand (list (+ distance 4) aside)) hand (+ angle 92))))
+        (append (apply #'pieces (remaining-areas 160 '((58 74 10 39))))
+                '((:piece (58 113 10 25) :dy -25) (:piece (58 113 10 25) :dy -39))
+                (list (append '(:line) (along 0 0) (along 27 0) '(6 (0 0 0)))
+                      (append '(:line) (along 2 0) (along 22 0) '(2.5 (255 255 255)))
+                      (append '(:line) (along 3 -6) (along 3 6) '(3 (0 0 0)))
+                      (list :piece '(58 74 10 39)
+                            :pivot shoulder :angle angle :stretch (list 1 stretch))))))))
+
+(defparameter +spearless+ '((0 0 98 160) (98 45 3 45) (98 98 2 50) (98 148 62 12))
+  "The areas of the image of an amazon without her spear and the hand, that holds it.")
+
+(defmethod glimpse-parts ((motion (eql :thrust-spear)) passed)
+  ;; too close for the crossbow: the spear does it
+  (destructuring-bind (x y angle) (pose (swing passed) '(92 88 62) '(102 90 70) '(124 86 84))
+    (append (apply #'pieces +spearless+)
+            '((:line 94 78 99 90 9 (0 0 0)))
+            (moved-to '((98 0 62 45) (101 45 59 45) (100 98 60 50) (98 90 62 8))
+                      '(102 96) (list x y) angle)
+            (arm '(92 76) (list x y)))))
+
+(defun crossbow-parts (hand angle string bolt-p)
+  "Return the lines of a crossbow, held at HAND and turned by ANGLE. The STRING is from 0 (loose) to 1
+(stretched), with BOLT-P, there is a bolt on it."
+  (flet ((place (x y)
+           (turned (mapcar #'+ hand (list x y)) hand angle)))
+    (let ((middle (place (- 24 (* 20 string)) -4)))
+      (append (loop for (width color) in '((8 (0 0 0)) (4 (190 140 80)))
+                    collect (append '(:line) (place -14 0) (place 32 -2) (list width color)))
+              (loop for ((x1 y1) (x2 y2)) on '((22 -24) (30 -14) (33 -2) (30 10) (22 20))
+                    while x2
+                    collect (append '(:line) (place x1 y1) (place x2 y2) '(4 (0 0 0))))
+              (list (append '(:line) (place 22 -24) middle '(1.5 (0 0 0)))
+                    (append '(:line) (place 22 20) middle '(1.5 (0 0 0))))
+              (when bolt-p
+                (list (append '(:line) middle (place 42 -5) '(3 (0 0 0)))
+                      (append '(:line) (place 37 -9) (place 43 -5) '(2.5 (0 0 0)))
+                      (append '(:line) (place 37 -1) (place 43 -5) '(2.5 (0 0 0)))))))))
+
+(defmethod glimpse-parts ((motion (eql :shoot-crossbow)) passed)
+  ;; she leaves the spear out, lowers the crossbow to stretch it, and aims again
+  (let* ((recoil (* (- 1 (span passed 0.02 0.2)) (if (plusp passed) 1 0)))
+         (low (- (smooth (span passed 0.22 0.36)) (smooth (span passed 0.7 0.86))))
+         (hand (list (- 114 (* 7 recoil) (* 6 low)) (+ 82 (* 14 low))))
+         (string (smooth (span passed 0.4 0.6)))
+         (angle (- (* 48 low) (* 9 recoil))))
+    (append (apply #'pieces +spearless+)
+            '((:line 94 78 99 90 9 (0 0 0)))
+            (crossbow-parts hand angle string (> passed 0.64))
+            (arm '(92 76) hand)
+            ;; the other hand pulls the string
+            (when (< 0.36 passed 0.66)
+              (arm '(70 77) (turned (mapcar #'+ hand (list (- 20 (* 20 string)) -6)) hand angle))))))
+
+(defmethod glimpse-parts ((motion (eql :breathe-fire)) passed)
+  ;; it leans forward, and fire comes out of its mouth
+  (let* ((lean (- (smooth (span passed 0 0.08)) (smooth (span passed 0.45 0.7))))
+         (breath (* 0.9 (smooth (span passed 0.72 0.97))))
+         (mouth (turned '(138 50) '(80 110) (* 12 lean))))
+    (append (list (list :piece '(0 0 160 160) :pivot '(80 110) :angle (- (* 12 lean) (* 8 breath))))
+            (when (< 0 passed 0.5)
+              (loop for number from 0 below 7
+                    for way = (mod (+ (* 3 passed) (/ number 7)) 1)
+                    for fade = (* 255 (- 1 (span passed 0.35 0.5)))
+                    append (loop for (size color) in '((1 (225 70 15)) (0.6 (255 190 50)))
+                                 collect (list :circle (+ (first mouth) (* 42 way))
+                                               (+ (second mouth) (* 9 way)
+                                                  (* 4 (sin (+ number (* 40 passed)))))
+                                               (* size (+ 4 (* 13 way)))
+                                               (append color
+                                                       (list (round (* fade (- 1 (* 0.7 way)))))))))))))
+
+(defmethod glimpse-parts ((motion (eql :pounce)) passed)
+  (destructuring-bind (dx dy angle) (pose (swing passed) '(-10 -14 -20) '(0 0 0) '(14 6 18))
+    (list (list :piece '(0 0 160 160) :pivot '(80 100) :dx dx :dy dy :angle angle))))
+
+;;; The wizard and his staff
+
+(defparameter +staff+ '((36 20 19 74) (55 20 8 24) (48 106 8 45))
+  "The areas of the staff in the image of a wizard.")
+(defparameter +staff-arm+ '((55 74 14 20) (44 94 18 12))
+  "The areas of the arm with the hand, that holds the staff.")
+
+(defun staff-parts (arm-angle staff-angle other-hand light color)
+  "Return the parts of a wizard, whose arm with the staff is turned by ARM-ANGLE, and the staff by
+STAFF-ANGLE. The OTHER-HAND is raised from 0 to 1. At the top of the staff is a LIGHT (from 0 to 1) in
+COLOR."
+  (let* ((shoulder '(67 77))
+         (hand (turned '(51 100) shoulder arm-angle))
+         (top (mapcar #'+ hand (turned '(-1 -67) '(0 0) staff-angle))))
+    (append (apply #'pieces (remaining-areas 160 (append +staff+ +staff-arm+)))
+            ;; the robe, where the other arm was
+            (when (plusp other-hand)
+              (list (list :piece '(91 112 10 36) :dy -38)))
+            (when (plusp light)
+              (list (list :circle (first top) (second top) (* 24 light)
+                          (append color '(110)))))
+            (moved-to +staff+ '(51 100) hand staff-angle)
+            (when (plusp light)
+              (append (star (first top) (second top) (* 26 light) color)
+                      (list (list :circle (first top) (second top) (* 9 light) color)
+                            (list :circle (first top) (second top) (* 5 light) '(255 255 255)))))
+            (loop for area in +staff-arm+
+                  collect (list :piece area :pivot shoulder :angle arm-angle))
+            (when (plusp other-hand)
+              (list (list :piece '(86 76 16 36) :pivot '(94 78) :angle (* -140 other-hand)))))))
+
+(defun casting (passed)
+  "Return, how far a wizard has moved from rest (0) to casting a spell (1), if PASSED of it is over."
+  (- (smooth (span passed 0 0.12)) (smooth (span passed 0.68 0.95))))
+
+(defmethod glimpse-parts ((motion (eql :call-lightning)) passed)
+  ;; the staff and the other hand are raised to the sky
+  (let ((reach (casting passed)))
+    (staff-parts (* 75 reach) (* 8 reach (sin (* 20 pi passed))) reach reach '(240 180 0))))
+
+(defmethod glimpse-parts ((motion (eql :point-fire)) passed)
+  ;; the staff points to the target
+  (let ((reach (casting passed)))
+    (staff-parts (* 40 reach) (* -72 reach) (* 0.75 reach) reach '(235 80 20))))
+
+(defmethod glimpse-parts ((motion (eql :point-frost)) passed)
+  ;; the staff draws a circle
+  (let ((reach (casting passed)))
+    (staff-parts (* 50 reach) (* reach (+ -50 (* 24 (sin (* 6 pi passed))))) (* 0.4 reach)
+                 reach '(60 150 240))))
+
+(defmethod glimpse-parts ((motion (eql :bless)) passed)
+  (let ((reach (casting passed)))
+    (staff-parts (* 20 reach) 0 reach reach '(40 180 80))))
+
+(defmethod glimpse-parts ((motion (eql :beat)) passed)
+  (destructuring-bind (arm-angle staff-angle)
+      (pose (swing passed) '(45 35) '(10 0) '(35 -78))
+    (append (staff-parts arm-angle staff-angle 0 0 '(0 0 0))
+            (swoosh '(50 90) 62 -80 -165 passed))))
+
+(defparameter +battle-cries+
+  '((:wizard 1
+     (:lightning "Fulmen maximum!" "Thunder, obey me!" "By Jove!")
+     (:fireball "Ignis et fumus!" "Burn, you scoundrels!" "Abra-cadaver!")
+     (:frost "Glacies!" "Freeze, you oafs!" "Hocus frocus!")
+     (:heal "Sana, amice!" "Simsala-balm!")
+     (:staff "Shoo!" "Hands off my beard!"))
+    (:orc 0.25 (:axe "GRRROAAAR!" "RUMBLE!" "Orc hungry!"))
+    (:swordsman 0.15 (:sword "En garde!" "Have at you!" "Take that!"))
+    (:dwarf 0.2 (:pickaxe "#@%&!!" "Like granite!"))
+    (:amazon 0.12 (:crossbow "Bull's eye!" "Next!") (:dagger "Keep off!"))
+    (:elf 0.12 (:bow "Swoosh!" "Too easy!") (:dagger "Not so close!"))
+    (:farmer 0.3 (:pitchfork "Off my land!" "Help!")))
+  "Kind of actor -> how often it says something, while it attacks, from 0 (never) to 1 (always), and its
+attacks with the possible words: spells, curses and battle cries.")
+
+(defun battle-cry (kind attack &rest integers)
+  "Return, what an actor of KIND says with ATTACK, or nil. It looks like chance, but is always the same for
+the same INTEGERS."
+  (destructuring-bind (&optional (chance 0) &rest attacks) (rest (assoc kind +battle-cries+))
+    (let ((words (rest (assoc attack attacks))))
+      (when (and words (< (apply #'chance-number 91 integers) chance))
+        (elt words (floor (* (length words) (apply #'chance-number 92 integers))))))))
