@@ -86,7 +86,8 @@ And everybody has to eat: each farm feeds five people, dragons or ships. For mor
 Choose your colour and your opponents, and press **Start**. Then:
 
 1. Click your **farmer** and build a **farm** on a meadow, then a **sawmill** in a forest. Farmers
-   start harvesting there by themselves. If you have run out of wood, stone or grain, they
+   start harvesting there by themselves. If one had to leave, before a building was finished, click
+   **Work** and the building. If you have run out of wood, stone or grain, they
    can also gather some by hand, but this takes long.
 2. Click the farm and train more farmers. Each farm feeds five people, so you will need more
    of them soon.
@@ -106,6 +107,7 @@ corner.
 | **Left click** | select somebody or a building |
 | **Left drag** | select everybody in the frame |
 | **Right click** | go there, attack, go on board, or ride |
+| **Right click**, if a building is selected | who is trained there, goes there afterwards |
 | **Shift + right click** | go there afterwards: set as many stops on the way as you like |
 | **Middle drag**, or **Space** | move the map |
 | **Wheel** | zoom |

@@ -253,6 +253,106 @@
         (is eq nil (actors-fed world player))
         (is eq nil (problem) "There is no limit")))))
 
+(define-test training-after-the-loss-of-a-farm
+  :parent buildings
+  (let* ((+actors-per-farm+ 2)
+         (world (draw-world "......"))
+         (player (anna world))
+         (barracks (finished-building world player :barracks 0 0))
+         (farm (finished-building world player :farm 1 0))
+         (seconds (kind-property +actors+ :orc :training-seconds)))
+    (finished-building world player :farm 2 0)
+    (set-stock player :grain 1000)
+    (dotimes (i 4)
+      (true (order world player :train '(0 0) :orc)))
+    (false (order world player :train '(0 0) :orc))
+    (false (too-many-actors-p world player))
+    (advance world (+ 1 seconds))
+    (is = 1 (living-actors-number world player))
+    (leave-garbage world farm)
+    (true (too-many-actors-p world player))
+    (false (training-waits-p world barracks) "There is still a place for one")
+    (advance world (+ 1 seconds))
+    (is = 2 (living-actors-number world player))
+    (true (training-waits-p world barracks))
+    (advance world 200)
+    (is = 2 (living-actors-number world player) "Nobody else is trained")
+    (is = 2 (length (queue barracks)) "But they aren't forgotten")
+    ;; the number blinks then
+    (is equal '(:maroon t)
+        (let ((colors (loop for time in '(0 0.6)
+                            collect (actors-number-color world player time))))
+          (list (first colors) (not (equal (first colors) (second colors))))))
+    (finished-building world player :farm 3 0)
+    (false (too-many-actors-p world player))
+    (is eq (actors-number-color world player 0) (actors-number-color world player 0.6))
+    (advance world (+ 1 (* 2 seconds)))
+    (is = 4 (living-actors-number world player))
+    (is equal '() (queue barracks))))
+
+(define-test target-of-trained-actors
+  :parent buildings
+  (without-needs
+    (let* ((world (draw-world "......~" "......~"))
+           (player (anna world))
+           (barracks (finished-building world player :barracks 0 0))
+           (seconds (kind-property +actors+ :orc :training-seconds)))
+      (set-stock player :grain 1000 :wood 1000)
+      (finished-building world player :defence-tower 0 1)
+      (place-building world player :farm (tile-at world 1 1))
+      (false (order world (bert world) :send-trained '(0 0) '(4 1)) "It isn't his")
+      (false (order world player :send-trained '(0 1) '(4 1)) "Nobody is trained there")
+      (false (order world player :send-trained '(1 1) '(4 1)) "It isn't finished")
+      (false (order world player :send-trained '(3 0) '(4 1)) "There is no building")
+      (false (order world player :send-trained '(0 0) '(40 1)) "Not on the map")
+      (order world player :train '(0 0) :orc)
+      (true (order world player :send-trained '(0 0) '(4 1)))
+      (advance world (+ 1 seconds))
+      (is equal '((4 1)) (last (way (first (moving-actors world)))))
+      (advance world 20)
+      (is equal '(:orc) (kinds-at world 4 1))
+      ;; as close as possible
+      (true (order world player :send-trained '(0 0) '(6 0)))
+      (order world player :train '(0 0) :orc)
+      (advance world (+ 20 seconds))
+      (is equal '(:orc) (kinds-at world 5 0))
+      ;; the building itself: they stay there
+      (true (order world player :send-trained '(0 0) '(0 0)))
+      (is eq nil (target-coords barracks))
+      (order world player :train '(0 0) :orc)
+      (advance world (+ 20 seconds))
+      (is equal '(:orc) (kinds-at world 0 0))
+      ;; it is saved
+      (order world player :send-trained '(0 0) '(4 1))
+      (is equal '(4 1) (target-coords (overlay (tile-at (saved-and-loaded world player) 0 0)))))))
+
+(define-test way-of-trained-actors
+  :parent buildings
+  (without-needs
+    (let* ((world (draw-world "......" "......"))
+           (player (anna world))
+           (barracks (finished-building world player :barracks 0 0))
+           (view (make-view world)))
+      (is eq nil (trained-way view))
+      (select-building view barracks)
+      (true (member '(:send-trained) (the-world::actions view) :test #'equal))
+      (is eq nil (trained-way view) "There is no target")
+      (true (plusp (the-world::buttons-height (the-world::actions view))) "All have a height")
+      (the-world::order-trained view (tile-at world 3 0))
+      (is equal '((0 0) (1 0) (2 0) (3 0)) (trained-way view))
+      (setf (the-world::chosen-action view) '(:send-trained))
+      (is equal '(:send-trained) (the-world::current-action view))
+      (is string= "New units stay here"
+          (the-world::action-text view '(:send-trained) (tile-at world 0 0)))
+      (the-world::order-action view '(:send-trained) (tile-at world 2 0))
+      (is equal '(2 0) (target-coords barracks))
+      (is eq nil (the-world::current-action view) "Done")
+      (select-actors view (list (place-actor world player :farmer '(1 1))) nil)
+      (is eq nil (trained-way view))
+      ;; nobody is trained in a tower
+      (select-building view (finished-building world player :defence-tower 4 0))
+      (false (member '(:send-trained) (the-world::actions view) :test #'equal)))))
+
 (define-test stop-training
   :parent buildings
   (without-needs

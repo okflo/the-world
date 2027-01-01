@@ -243,6 +243,14 @@ It is one of :impossible, :occupied, :needs, :ground, :beside, :far and :cost."
       ((not (affordable-p player (kind-property +overlays+ kind :cost)))
        :cost))))
 
+(defun unfinished-building (player tile)
+  "Return the building of PLAYER on TILE, if it is still unfinished, or nil."
+  (let ((building (overlay tile)))
+    (when (and building
+               (eq (owner building) player)
+               (not (finished-p building)))
+      building)))
+
 (defmethod task-possible-p (world player (name (eql :build)) coords
                             &rest arguments)
   (not (build-problem world player (first arguments) coords)))

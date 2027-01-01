@@ -446,8 +446,26 @@ CLOSED: [2026-12-31 Thu]
 CLOSED: [2026-12-31 Thu]
 -> 300 pixels per second (=+edge-speed+=, 0 switches it off), until the edge of the map is in the middle of
 the window. Corners move it diagonally.
+*** DONE Target for freshly train units
+CLOSED: [2027-01-01 Fri]
+- selecting a building that trains units and afterwards clicking an
+  area will set this as current target for the units, to move there,
+  after being trained
+- if building is selected, the player sees a soft tinted path (dotted
+  line) of the newly produced units to the target
+-> select the building and right click the map, or click "Send new units to" and then the place. A click at
+the building itself takes the target away. The colour of the way: =+trained-tint+=.
 ** Eye candy / UX stuff
-
+*** DONE donkeys do
+CLOSED: [2027-01-01 Fri]
+- move their wiggle their ears and look at you
+- make "IAAAHHH"
+-> two short moves of idle caravans, see =+glimpses+=.
+*** DONE ships do
+CLOSED: [2027-01-01 Fri]
+- their sails are blown by the wind, this should happen all the time
+- if they are moving the sails are blown even more.
+-> also the sail of the paper ship. See =+constant-motions+=.
 *** DONE eyecandy on tiles only in visible areas
 CLOSED: [2026-12-31 Thu]
 - eyecandy of tiles is only allowed to happen in full visible areas (so, NOT in the light grey fog of war)
@@ -521,6 +539,16 @@ CLOSED: [2026-12-30 Wed]
 - this should give the semblance of a real board game
 -> feature =:tile-frames= in features.lisp, it is on. Look: =+tile-frame+= in gui.lisp.
 
+**** DONE wizard tower
+CLOSED: [2027-01-01 Fri]
+- sometimes the air arround the tower glimmers.
+- some unharmful explosions happen in the wizard tower
+-> see =+building-glimpses+=.
+**** DONE trading outpost
+CLOSED: [2027-01-01 Fri]
+- smoke raises out of the chimney
+- the barrel falls over and exposes goods. A nice person cleans up.
+-> the image has got a chimney. It smokes all the time (=+building-motions+=), the barrel falls now and then.
 *** streets
 - as soon as buildings a finish and in a reach of about 10 tiles,
   lightly paint streets between the buildings, so that we get the
@@ -701,6 +729,38 @@ parts of the code were written by Claude under my direction.
 -> near the top of the readme and in "about", see +confession+.
 
 * bugs
+** DONE still can train units in queue, if limit by number of farms is reached
+CLOSED: [2027-01-01 Fri]
+- the number of farms limits the number of possible actors
+- BUT - if you have f.e. only 1 actor left, to be trained, and you
+  start to train them, you can put more than 1 action into the queue
+  of a building, to be trained.
+- they actually get trained, despite not enough farms are available.
+- what happens, if farms get destroyed, so that more actors than
+  possible are in the game, expected:
+  - you can't train more actors until you have covered the
+      necessary actors.
+  - all actors stay in the game
+  - the "overuse" is shown in the status box, showing number of farms
+    vs actors, by blinking the numbers showing the overuse.
+-> the queue itself refused too many, but when a farm was lost, everybody waiting was trained nevertheless.
+Now the training waits, until there is a place again, and the number of actors blinks.
+** DONE reduce shooting frequence of defense towers
+CLOSED: [2027-01-01 Fri]
+- defense towers have to take some time, before they shoot
+- give them at start a time of 15seconds, then the frequency should be
+  about 7 seconds.
+-> an enemy has to be in reach for 15 seconds before the first shot (=:alert-seconds= in =+overlays+=), then
+both weapons fire every 7 seconds (=:recharge= in =+attacks+=). Without enemies, the tower calms down again.
+** DONE Unit (f.e. farmer) sent away during building a building
+CLOSED: [2027-01-01 Fri]
+- Unit (f.e. farmer) sent away during building a building results in
+  an unfinished building.
+- currently there is no way to finish the building.
+- change: asking a farmer to "work" on an unfinished building should
+  result in going the farmer to the building and finishing the building.
+-> "Work" and a click at the building. Dwarfs do it for mines.
+
 ** DONE selecting multiple units puts white box wrong
 CLOSED: [2026-12-31 Thu]
 - selecting multiple units draws the white box at the right of the

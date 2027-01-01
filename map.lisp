@@ -73,7 +73,8 @@
                     :ground (:meadow :hills :desert :stony-plain)
                     :needs (:barracks)
                     :sight 7
-                    :attacks (:catapult :ballista))
+                    :attacks (:catapult :ballista)
+                    :alert-seconds 15)
     ;; it is left over by exhausted buildings and belongs to nobody
     (:garbage :seconds 180 :clearing-cost (:wood 150 :stone 100))
     (:eyrie :cost (:wood 400 :stone 500 :gold 150) :seconds 60 :life 1800
@@ -104,6 +105,7 @@
 :SIGHT    how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
 :ATTACKS  list of names of +ATTACKS+, the finished building uses all of them by
           itself against hostile actors in reach.
+:ALERT-SECONDS  how long an enemy has to be in reach, before the first shot.
 :TRAINS   list of the kinds of actors, that can be trained there.
 :HARVESTS what each actor working there harvests per minute. If there are several
           resources, it is one at a time: the chosen one, else the first one left.
@@ -132,8 +134,13 @@
           :documentation "List of the kinds of actors to train, the current one first.")
    (training-seconds :initform 0 :accessor training-seconds
                      :documentation "Time still needed for the first of QUEUE.")
+   (target-coords :initform nil :accessor target-coords
+                  :documentation "The coords, where newly trained actors go to, or nil.")
    (recharging :initform nil :accessor recharging
                :documentation "Plist: attack -> seconds until it is possible again.")
+   (alertness :initform 0 :accessor alertness
+              :documentation "For how many seconds enemies have been in reach, up to :ALERT-SECONDS.
+It falls again, when they are gone.")
    (product :initform nil :accessor product
             :documentation "The resource, the owner has chosen to harvest here, or
 nil, see CURRENT-PRODUCT.")

@@ -665,7 +665,7 @@ She has already explored everything."
     (is string= "Mine (stone)" (entry-text view mine))
     (click-popup view mine nil)
     (is eq mine (selected-building view))
-    (is equal '((:train :dwarf) (:produce :stone) (:produce :gold)) (actions view))
+    (is equal '((:train :dwarf) (:send-trained) (:produce :stone) (:produce :gold)) (actions view))
     (true (active-action-p view '(:produce :stone)))
     (is string= "Harvest stone" (product-text view :stone))
     (is string= "Gold: not found yet" (product-text view :gold))

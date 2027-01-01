@@ -138,6 +138,9 @@
                 #:+symbol-pictures+ #:+symbol-frames+ #:symbol-row #:symbol-frame #:+activities+ #:kind-name #:height-text
                 #:actor-text #:building-text #:entry-text #:health-text
                 #:building-activity
+                #:target-coords #:alertness #:living-actors-number #:too-many-actors-p #:training-waits-p
+                #:actors-number-color #:trained-way #:+sails+ #:+building-motions+ #:+barrel+ #:+goods+
+                #:mirrored-part #:attacker #:select-actors
                 ;; saving
                 #:save-game #:load-game #:game-data #:restore-game #:write-data
                 #:+save-version+ #:+unsaved-slots+ #:+map-letters+ #:find-actor

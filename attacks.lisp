@@ -36,9 +36,9 @@
                   :radius 1 :slows 2.5 :lasts 6 :buildings 0)
     (:heal        :heals 25  :seconds 1.0 :recharge 5 :range 3)
     ;; attacks of buildings, only :RECHARGE counts for them
-    (:catapult    :damage 35 :seconds 1.0 :recharge 6 :range 6 :closest 2
+    (:catapult    :damage 35 :seconds 1.0 :recharge 7 :range 6 :closest 2
                   :speed 4 :radius 1)
-    (:ballista    :damage 22 :seconds 1.0 :recharge 2.5 :range 5 :speed 12))
+    (:ballista    :damage 22 :seconds 1.0 :recharge 7 :range 5 :speed 12))
   "All kinds of attacks with their properties:
 :DAMAGE    how much life the target loses.
 :SECONDS   time needed, before the actor can do anything else in the fight.
@@ -393,21 +393,37 @@ Actors are more important than buildings."
           do
              (decf (second place) seconds)))
 
+(defun enemy-in-reach (world building attack)
+  "Return the hostile actor closest to BUILDING, that its ATTACK reaches, or nil."
+  (closest-object-if (lambda (actor)
+                       (and (enemy-p (owner building) actor)
+                            (attack-reaches-p attack (coords building) (coords actor))))
+                     (all-actors world)
+                     (coords building)))
+
+(defun alert-seconds-left (building)
+  "Return the time, until BUILDING is ready to fire, if enemies stay in its reach."
+  (- (kind-property +overlays+ (kind building) :alert-seconds 0) (alertness building)))
+
 (defun defend (world building seconds)
-  "Let all weapons of BUILDING, that are ready, fire at the closest hostile actors."
+  "Let all weapons of BUILDING, that are ready, fire at the closest hostile actors. Before, enemies have
+to be in reach for a while, see :ALERT-SECONDS."
   (recharge building seconds)
-  (dolist (attack (kind-property +overlays+ (kind building) :attacks))
-    (when (recharged-p building attack)
-      (let ((enemy (closest-object-if
-                    (lambda (actor)
-                      (and (enemy-p (owner building) actor)
-                           (attack-reaches-p attack (coords building)
-                                             (coords actor))))
-                    (all-actors world)
-                    (coords building))))
-        (when enemy
-          (destructuring-bind (x y) (coords building)
-            (shoot world building (list x (- y +building-top+)) attack enemy)))))))
+  (let ((aims (loop for attack in (kind-property +overlays+ (kind building) :attacks)
+                    for enemy = (enemy-in-reach world building attack)
+                    when enemy
+                      collect (list attack enemy))))
+    (setf (alertness building)
+          (clamp (+ (alertness building) (if aims seconds (- seconds)))
+                 0 (kind-property +overlays+ (kind building) :alert-seconds 0)))
+    (when (<= (alert-seconds-left building) 0)
+      (loop with (x y) = (coords building)
+            for (attack enemy) in aims
+            when (and (recharged-p building attack)
+                      ;; the other weapon may have killed it
+                      (alive-p enemy))
+              do
+                 (shoot world building (list x (- y +building-top+)) attack enemy)))))
 
 (defun advance-defences (world seconds)
   "Let all finished buildings with weapons defend themselves for SECONDS."

@@ -13,7 +13,8 @@
     (:wizard    (:raise-hat 2.8))
     (:farmer    (:yawn 3.0) (:lift-fork 2.4) (:look-around 7.0))
     (:dragon    (:flap 2.4))
-    (:dwarf     (:swear 2.6) (:turn-around 6.0)))
+    (:dwarf     (:swear 2.6) (:turn-around 6.0))
+    (:caravan   (:wiggle-ears 3.5) (:bray 3.0)))
   "Kind of actor -> list of its short moves and how many seconds they take. Without any
 entry, it always stands still.")
 
@@ -24,19 +25,29 @@ entry, it always stands still.")
   "If the map is smaller than this, nobody makes such moves.")
 
 (defparameter +constant-motions+
-  '((:colibri :flutter 0.5))
-  "Kind of actor -> what it does all the time, whatever else it does, and how many seconds it takes,
-until it starts again.")
+  '((:colibri :flutter 0.5)
+    (:ship :sails 3.0 :full-sails)
+    (:paper-ship :paper-sail 2.4 :full-paper-sail))
+  "Kind of actor -> what it does all the time, whatever else it does, how many seconds it takes, until
+it starts again, and optionally, what it does instead, while it moves.")
 
-(defun constant-motion (kind id time)
-  "Return the motion of KIND in +CONSTANT-MOTIONS+ or nil, and as second value, how much of it has
-passed at TIME from 0 to 1. It isn't the same for all actors, therefore the ID is needed."
-  (destructuring-bind (&optional motion duration) (rest (assoc kind +constant-motions+))
+(defparameter +building-motions+
+  '((:trading-outpost :smoke 7.0))
+  "Like +CONSTANT-MOTIONS+, but for finished buildings. It is drawn above their images.")
+
+(defun constant-motion (kind id time &key moving-p (table +constant-motions+))
+  "Return the motion of KIND in TABLE or nil, and as second value, how much of it has passed at TIME
+from 0 to 1. It isn't the same for all actors, therefore the ID is needed. With MOVING-P, it is the one
+for who is on the way."
+  (destructuring-bind (&optional motion duration moving-motion) (rest (assoc kind table))
     (when motion
-      (values motion (mod (+ (/ time duration) (chance-number 1 id)) 1)))))
+      (values (or (and moving-p moving-motion) motion)
+              (mod (+ (/ time duration) (chance-number 1 id)) 1)))))
 
 (defparameter +building-glimpses+
-  '((:farm (:cow-runs 8) (:cow-moos 3.5) (:cows-chase 9)))
+  '((:farm (:cow-runs 8) (:cow-moos 3.5) (:cows-chase 9))
+    (:wizards-tower (:glimmer 6) (:explosion 3.5) (:glimmer 6))
+    (:trading-outpost (:barrel-falls 14)))
   "Like +GLIMPSES+, but for finished buildings: what moves in their images.")
 
 (defun building-number (building)
@@ -73,6 +84,9 @@ PASSED (from 0 to 1) of MOTION is over. Each is one of:
    negative, the piece is mirrored. OPACITY is from 0 to 255.
 (:line x1 y1 x2 y2 width color)
 (:circle x y radius color)
+(:person kind x y size parts)
+   An actor of KIND with the same owner, drawn with PARTS and SIZE times as large, whose feet are at
+   the point X, Y.
 (:bubble x y text)
    TEXT, that somebody says, around the point X, Y.
    COLOR is a list of red, green, blue and optionally the opacity from 0 to 255."))
@@ -449,6 +463,287 @@ below GROUND."
               (cond
                 ((< 0.12 passed 0.42) '((:bubble 80 24 "Too much sky!")))
                 ((< 0.62 passed 0.9) '((:bubble 80 24 "#@%&!!"))))))))
+
+;;; Caravans
+
+(defparameter +donkeys+ '((-90 -62) (-45 -31) (0 0))
+  "Where the donkeys of a caravan are in its image, compared with the first one of them, that is the
+last one here.")
+
+(defun ears (angle)
+  "Return the parts for the ears of all donkeys, the one at the back turned by - ANGLE, the other one by
+ANGLE."
+  (loop for (dx dy) in +donkeys+
+        append (loop for ((x y width height) (pivot-x pivot-y) sign)
+                       in '(((128 87 10 21) (137 107) -1) ((138 87 10 21) (142 107) 1))
+                     collect (list :piece (list (+ x dx) (+ y dy) width height)
+                                   :pivot (list (+ pivot-x dx) (+ pivot-y dy))
+                                   :angle (* sign angle)))))
+
+(defun earless-parts (&rest holes)
+  "Return the parts of a caravan without the ears of the donkeys and without the areas HOLES."
+  (apply #'pieces
+         (remaining-areas 160 (append (loop for (dx dy) in +donkeys+
+                                            collect (list (+ 128 dx) (+ 87 dy) 20 21))
+                                      holes))))
+
+(defun donkey-face (blink-p)
+  "Return the parts of the face of the first donkey, that looks at you. With BLINK-P, its eyes are
+closed."
+  (append '((:circle 141 114 11 (0 0 0)) (:circle 141 124 9.5 (0 0 0))
+            (:circle 141 114 9 (255 255 255))
+            ;; the nose
+            (:circle 141 125 7.5 (70 70 70))
+            (:circle 138 125 1.4 (255 255 255)) (:circle 144 125 1.4 (255 255 255)))
+          (if blink-p
+              '((:line 135 113 139 113 1.5 (0 0 0)) (:line 143 113 147 113 1.5 (0 0 0)))
+              '((:circle 137 113 2 (0 0 0)) (:circle 145 113 2 (0 0 0))))))
+
+(defmethod glimpse-parts ((motion (eql :wiggle-ears)) passed)
+  ;; the first donkey turns its head to you meanwhile
+  (let ((angle (* 20 (fading passed 0.2) (sin (* 12 pi passed))))
+        (looks-p (< 0.25 passed 0.8)))
+    (append (if looks-p
+                ;; without the nose at the side
+                (earless-parts '(147 108 13 20))
+                (earless-parts))
+            (ears angle)
+            (when looks-p
+              (donkey-face (< 0.5 passed 0.56))))))
+
+(defmethod glimpse-parts ((motion (eql :bray)) passed)
+  ;; the first one raises its head, and the others lay back their ears
+  (let ((lift (fading passed 0.2))
+        (shake (* 2 (sin (* 24 pi passed)))))
+    (append (earless-parts '(136 108 24 20))
+            (butlast (ears (* -16 (fading passed 0.2))) 2)
+            (loop for area in '((128 87 10 21) (138 87 10 21) (136 108 24 20))
+                  collect (list :piece area
+                                :pivot '(137 122)
+                                :angle (* lift (+ -24 shake))))
+            (when (< 0.15 passed 0.85)
+              '((:bubble 104 22 "IAAAHHH!"))))))
+
+;;; Ships: the wind is always in their sails
+
+(defparameter +sails+
+  '((36 39 23 17) (33 60 30 19) (40 84 25 20)
+    (69 18 29 22) (66 46 34 23) (65 76 38 26)
+    (105 32 25 18) (102 55 33 21) (103 81 34 22)
+    (138 44 16 47))
+  "The areas of the sails in the image of a ship, without their yards.")
+
+(defparameter +paper-sail+ '(55 50 55 60)
+  "The area of the sail in the image of a paper ship.")
+
+(defun slices (area height function)
+  "Cut AREA into slices of HEIGHT. Return a list of parts with the properties, that FUNCTION returns for
+the middle of each slice, from 0 (at the top) to 1."
+  (destructuring-bind (x y width whole) area
+    (loop for top from 0 below whole by height
+          for its-height = (min height (- whole top))
+          collect (list* :piece (list x (+ y top) width its-height)
+                         (funcall function (/ (+ top (/ its-height 2)) whole))))))
+
+(defun sail-parts (passed strength flutter)
+  "Return the parts of a ship, whose sails are blown up by STRENGTH, more or less by FLUTTER, compared
+with their width."
+  (append (apply #'pieces (remaining-areas 160 +sails+))
+          (loop for sail in +sails+
+                for number from 0
+                append (let ((phase (* 0.13 number)) (sail sail))
+                         (slices sail 3
+                                 (lambda (place)
+                                   (list :pivot (subseq sail 0 2)
+                                         ;; the ends of the sail are fastened
+                                         :stretch
+                                         (list (+ 1 (* (sin (* pi place))
+                                                       (+ strength
+                                                          (* flutter
+                                                             (sin (* 2 pi (- (+ passed phase)
+                                                                             (* 0.4 place))))))))
+                                               1))))))))
+
+(defmethod glimpse-parts ((motion (eql :sails)) passed)
+  (sail-parts passed 0.05 0.05))
+
+(defmethod glimpse-parts ((motion (eql :full-sails)) passed)
+  (sail-parts passed 0.2 0.06))
+
+(defun paper-sail-parts (passed strength flutter)
+  "Return the parts of a paper ship, whose sail is bent by STRENGTH pixels, more or less by FLUTTER."
+  (append (apply #'pieces (remaining-areas 160 (list +paper-sail+)))
+          (slices +paper-sail+ 2
+                  (lambda (place)
+                    (list :dx (* (sin (* pi place))
+                                 (+ strength (* flutter (sin (* 2 pi (- passed (* 0.4 place))))))))))))
+
+(defmethod glimpse-parts ((motion (eql :paper-sail)) passed)
+  (paper-sail-parts passed 1.5 1.5))
+
+(defmethod glimpse-parts ((motion (eql :full-paper-sail)) passed)
+  (paper-sail-parts passed 7 2))
+
+;;; The wizards' tower. Like the farm, the image of a building is 256 wide and high.
+
+(defun star (x y size color)
+  "Return the lines of a star around X, Y."
+  (loop for (dx dy width) in '((1 0 2.5) (0 1 2.5) (0.4 0.4 1.5) (0.4 -0.4 1.5))
+        collect (list :line (- x (* size dx)) (- y (* size dy)) (+ x (* size dx)) (+ y (* size dy))
+                      width color)))
+
+(defparameter +glimmer+
+  '((70 30 11) (196 52 13) (52 92 9) (204 108 10) (78 128 12) (186 150 9) (60 168 10)
+    (150 20 9) (210 190 11) (88 66 8) (178 84 8) (44 138 8))
+  "The stars around the wizards' tower: their places and sizes.")
+
+(defmethod glimpse-parts ((motion (eql :glimmer)) passed)
+  (append (pieces '(0 0 256 256))
+          (loop for (x y size) in +glimmer+
+                for number from 0
+                for part = (sin (* pi (span passed (* 0.05 number) (+ 0.42 (* 0.05 number)))))
+                for color = (elt '((130 70 220) (250 205 40) (70 130 230)) (mod number 3))
+                when (> part 0.01)
+                  append (cons (list :circle x y (* 1.3 size part)
+                                     (append color (list (round (* 50 part)))))
+                               (star x y (* size part) color)))))
+
+(defun puff (x y radius opacity)
+  "Return the circles of a small cloud of smoke around X, Y."
+  (list (list :circle x y radius (list 0 0 0 (round opacity)))
+        (list :circle x y (* 0.82 radius) (list 255 255 255 (round opacity)))))
+
+(defmethod glimpse-parts ((motion (eql :explosion)) passed)
+  ;; something went wrong again: a flash in the window, the roof hops, and smoke comes out
+  (let* ((flash (sin (* pi (span passed 0.06 0.3))))
+         (hop (sin (* pi (span passed 0.08 0.34))))
+         (shake (* 3 (- 1 (span passed 0.06 0.5)) (if (> passed 0.06) 1 0)
+                   (sin (* 60 pi passed))))
+         (roof '(86 0 86 76)))
+    (if (< 0 passed 1)
+        (append (when (plusp flash)
+                  (list (list :circle 124 72 (* 24 flash) '(130 70 220 255))
+                        (list :circle 124 72 (* 14 flash) '(255 235 120 255))))
+                (loop for (nil area) in (apply #'pieces (remaining-areas 256 (list roof)))
+                      collect (list :piece area :dx shake))
+                (list (list :piece roof :pivot '(150 74) :dx shake
+                                        :dy (* -20 hop) :angle (* 9 hop)))
+                (when (plusp flash)
+                  (append (star 118 108 (* 32 flash) '(255 220 60))
+                          (list (list :circle 118 108 (* 10 flash) '(255 250 200)))))
+                (loop for number from 0 below 9
+                      for start = (+ 0.1 (* 0.045 number))
+                      for way = (span passed start (+ start 0.45))
+                      for side = (if (evenp number) -1 1)
+                      when (< 0 way 1)
+                        append (puff (+ 122 (* side (+ 14 (* (+ 24 (* 5 number)) way))))
+                                     (- (if (< (mod number 3) 1) 104 72) (* 44 way))
+                                     (+ 5 (* 10 way))
+                                     (* 230 (- 1 (* way way)))))
+                (when (< 0.45 passed 0.9)
+                  '((:bubble 176 128 "Oops!"))))
+        (pieces '(0 0 256 256)))))
+
+;;; The trading outpost
+
+(defmethod glimpse-parts ((motion (eql :smoke)) passed)
+  ;; only the smoke, it is drawn above the image
+  (loop for number from 0 below 6
+        for way = (mod (+ passed (/ number 6)) 1)
+        append (puff (+ 93 (* 26 way way) (* 3 (sin (* 2 pi (+ passed (/ number 3))))))
+                     (- 42 (* 32 way))
+                     (+ 2.5 (* 7 way))
+                     (* 220 (min 1 (* 8 way)) (- 1 way)))))
+
+(defparameter +barrel+ '(202 189 39 44)
+  "The area of the barrel in the image of the trading outpost.")
+
+(defparameter +goods+
+  '((206 246 (205 50 45)) (247 245 (250 205 40)) (221 249 (205 50 45)) (191 248 (90 160 60))
+    (235 249 (205 50 45)))
+  "What is in the barrel: where it rolls to, and its color.")
+
+(defun farmer-without-fork (left-hand right-hand)
+  "Return the parts of a farmer without the fork, whose hands are at these points."
+  (append (pieces '(62 30 45 15) '(56 45 51 25) '(66 70 24 90) '(90 116 70 44) '(57 107 9 53))
+          '((:line 91 84 92 112 4 (0 0 0)))
+          (farmer-arm left-hand t)
+          (farmer-arm right-hand nil)))
+
+(defun mirrored-part (part)
+  "Return PART of the image of an actor, mirrored, so that it looks to the other side."
+  (flet ((side (x) (- 160 x)))
+    (ecase (first part)
+      (:piece
+       (destructuring-bind (area &key (dx 0) (dy 0) (angle 0) (pivot '(0 0)) (stretch '(1 1))
+                                   (opacity 255))
+           (rest part)
+         (list :piece area :pivot pivot
+                           :dx (- (side (+ (first pivot) dx)) (first pivot))
+                           :dy dy :angle (- angle) :opacity opacity
+                           :stretch (list (- (first stretch)) (second stretch)))))
+      (:line
+       (destructuring-bind (x1 y1 x2 y2 &rest rest) (rest part)
+         (list* :line (side x1) y1 (side x2) y2 rest)))
+      (:circle
+       (list* :circle (side (second part)) (cddr part))))))
+
+(defun helper (passed)
+  "Return the nice person, who cleans up, if PASSED (from 0 to 1) of the whole accident is over, or nil,
+if nobody is there."
+  (let* ((there (smooth (span passed 0.28 0.42)))
+         (back (smooth (span passed 0.86 0.98)))
+         (walking-p (or (< 0 there 1) (< 0 back 1)))
+         (picking (span passed 0.46 0.72))
+         ;; from one to the next
+         (bow (if (< 0 picking 1)
+                  (abs (sin (* pi (length +goods+) picking)))
+                  (fading (span passed 0.73 0.83) 0.3)))
+         (x (+ 86 (* (- there back) 92) (* 22 (- picking back) (if (plusp back) (- 1 back) 1))))
+         (y (+ 236 (* 11 (- there back)) (if walking-p (* -3 (abs (sin (* 70 pi passed)))) 0)))
+         (hands (if (plusp bow) '((60 112) (82 114)) '((66 108) (94 110))))
+         (parts (farmer-without-fork (first hands) (second hands))))
+    (when (< 0.28 passed 0.98)
+      (list :person :farmer x y (* 0.44 (- 1 (* 0.12 bow)))
+            ;; the image looks to the left
+            (if (plusp back) parts (mapcar #'mirrored-part parts))))))
+
+(defmethod glimpse-parts ((motion (eql :barrel-falls)) passed)
+  ;; the barrel staggers and falls over, its goods roll out. Somebody comes out of the house,
+  ;; collects everything, and raises it again.
+  (let* ((stagger (* 7 (sin (* pi (span passed 0 0.06))) (sin (* 200 pi passed))))
+         (fallen (- (expt (span passed 0.06 0.11) 2) (smooth (span passed 0.75 0.82))))
+         (bounce (* -4 (sin (* pi (span passed 0.11 0.13)))))
+         (picking (* (length +goods+) (span passed 0.46 0.72)))
+         (helper (helper passed)))
+    (append (apply #'pieces (remaining-areas 256 (list +barrel+)))
+            (when (< 0 passed 1)
+              ;; the ground, where it stood
+              '((:line 200 234 236 234 5 (0 0 0))))
+            (if (< 0 passed 1)
+                (let ((pivot (if (plusp fallen) '(221 213) '(221 236)))
+                      (dy (+ (* 7 fallen) bounce))
+                      (angle (+ stagger (* 90 fallen))))
+                  (flet ((place (point)
+                           (mapcar #'+ (turned point pivot angle) (list 0 dy))))
+                    (list (list :piece +barrel+ :pivot pivot :dy dy :angle angle)
+                          ;; its bottom, that can't be told from the ground in the image
+                          (append '(:line) (place '(206 234)) (place '(233 234)) '(3 (0 0 0))))))
+                (pieces +barrel+))
+            (loop for (x y color) in +goods+
+                  for number from 0
+                  for way = (span passed (+ 0.11 (* 0.012 number)) (+ 0.19 (* 0.02 number)))
+                  for taken-p = (> picking (+ number 0.5))
+                  when (and (plusp way) (not taken-p))
+                    append (destructuring-bind (place-x place-y)
+                               (between '(240 222) (list x y) (- 1 (expt (- 1 way) 2)))
+                             (let ((y (- place-y (* 7 (abs (sin (* 3 pi way))) (- 1 way)))))
+                               (list (list :circle place-x y 5 '(0 0 0))
+                                     (list :circle place-x y 3.5 color)))))
+            (when helper
+              (list helper))
+            (when (< 0.43 passed 0.56)
+              '((:bubble 186 166 "Oh dear!"))))))
 
 ;;; The cows of the farm. Their image is a piece of the one of the farm in overlays_sheet.png,
 ;;; 256 wide and high.

@@ -50,11 +50,15 @@ is no other."
                         (finished-p building)))
                  (buildings world)))))
 
+(defun living-actors-number (world player)
+  "Return the number of actors of PLAYER, also the ones on board and riding."
+  (loop for actor in (all-actors world)
+        when (eq (owner actor) player)
+          sum (length (party-of actor))))
+
 (defun actors-number (world player)
   "Return the number of actors of PLAYER, also the ones on board, riding and still in training."
-  (+ (loop for actor in (all-actors world)
-           when (eq (owner actor) player)
-             sum (length (party-of actor)))
+  (+ (living-actors-number world player)
      (loop for building in (buildings world)
            when (eq (owner building) player)
              sum (length (queue building)))))
@@ -64,6 +68,18 @@ is no other."
   (let ((fed (actors-fed world player)))
     (or (null fed)
         (< (actors-number world player) fed))))
+
+(defun too-many-actors-p (world player)
+  "Return true, if PLAYER has more actors than its farms feed, because some of them were lost."
+  (let ((fed (actors-fed world player)))
+    (and fed (> (actors-number world player) fed))))
+
+(defun training-waits-p (world building)
+  "Return true, if the training in BUILDING has to wait, until there are enough farms for one more actor."
+  (let ((fed (actors-fed world (owner building))))
+    (and fed
+         (queue building)
+         (>= (living-actors-number world (owner building)) fed))))
 
 (defun train-problem (world player building kind)
   "Return, why PLAYER can't train an actor of KIND in BUILDING, or nil.
@@ -92,11 +108,22 @@ It is one of :impossible, :farms, :full, :hungry and :cost."
   (setf (queue building) nil
         (training-seconds building) 0))
 
+(defun trains-p (building)
+  "Return true, if BUILDING is finished and somebody can be trained there."
+  (and (finished-p building) (trainable-kinds building) t))
+
+(defun send-trained (world building actor)
+  "Send ACTOR, just trained in BUILDING, to the target of the building, if there is one."
+  (when (target-coords building)
+    (send-actors world (list actor) (target-coords building))))
+
 (defun advance-building (world building seconds)
-  "Continue the training in BUILDING for SECONDS."
+  "Continue the training in BUILDING for SECONDS, unless it has to wait for farms."
   (when (and (queue building)
+             (not (training-waits-p world building))
              (<= (decf (training-seconds building) seconds) 0))
-    (place-actor world (owner building) (pop (queue building)) (coords building))
+    (send-trained world building
+                  (place-actor world (owner building) (pop (queue building)) (coords building)))
     (when (queue building)
       (setf (training-seconds building)
             (kind-property +actors+ (first (queue building))

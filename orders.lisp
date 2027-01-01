@@ -72,15 +72,19 @@ at COORDS or in the whole area between COORDS and the opposite CORNER."
 
 (defmethod perform-order (world player (name (eql :harvest)) &rest arguments)
   "(:harvest ids coords &optional resource) Let the own actors with IDS harvest at
-COORDS: RESOURCE or, without it, what is chosen for the building."
+COORDS: RESOURCE or, without it, what is chosen for the building. If it is unfinished, they
+build it first."
   (destructuring-bind (ids coords &optional resource) arguments
     (let* ((tile (get-tile (playfield world) coords))
+           (unfinished (and tile (unfinished-building player tile)))
            ;; dwarfs only dig
            (ids (when tile
                   (loop for actor in (own-actors world player ids)
-                        when (useful-in-p actor (overlay tile))
+                        when (or unfinished (useful-in-p actor (overlay tile)))
                           collect (id actor)))))
       (cond
+        (unfinished
+         (perform-order world player :build ids (kind unfinished) coords))
         ((null resource)
          (order-task world player ids :harvest coords))
         ((and tile (not (product-problem player tile resource)))
@@ -179,6 +183,19 @@ of their attacks. For a healing spell, TARGET is an own actor."
            (building (and tile (overlay tile))))
       (unless (train-problem world player building kind)
         (train-actor building kind)
+        t))))
+
+(defmethod perform-order (world player (name (eql :send-trained)) &rest arguments)
+  "(:send-trained coords target) Let everybody, who is trained in the own building at COORDS from now on,
+go to the coords TARGET. If it is the building itself, they stay there."
+  (destructuring-bind (coords target) arguments
+    (let* ((tile (get-tile (playfield world) coords))
+           (building (and tile (overlay tile))))
+      (when (and building
+                 (eq (owner building) player)
+                 (trains-p building)
+                 (get-tile (playfield world) target))
+        (setf (target-coords building) (unless (equal target coords) target))
         t))))
 
 (defmethod perform-order (world player (name (eql :stop-training)) &rest arguments)

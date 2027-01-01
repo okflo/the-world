@@ -311,3 +311,41 @@
     (setf (resource (tile-at world 0 0) :gold) 0)
     (advance world 1)
     (true (garbage-p (overlay (tile-at world 0 0))))))
+
+(define-test work-on-unfinished-building
+  :parent tasks
+  (let* ((world (draw-world "...." "h..."))
+         (player (anna world))
+         (farmer (place-actor world player :farmer '(0 0)))
+         (dwarf (place-actor world player :dwarf '(3 0)))
+         (view (make-view world)))
+    (set-stock player :wood 60)
+    (true (order world player :build (list (id farmer)) :farm '(2 0)))
+    (advance world 10)
+    (let ((farm (overlay (tile-at world 2 0))))
+      ;; it is sent away
+      (true (order world player :move (list (id farmer)) '(0 0)))
+      (advance world 20)
+      (is equal '(0 0) (coords farmer))
+      (false (finished-p farm))
+      (false (order world (bert world) :harvest (list (id farmer)) '(2 0)))
+      (false (order world player :harvest (list (id dwarf)) '(2 0)) "Dwarfs only build mines")
+      (select-actors view (list dwarf) nil)
+      (is string= "Dwarfs only build mines"
+          (the-world::action-problem view '(:harvest) (tile-at world 2 0)))
+      (without-fog
+        (select-actors view (list farmer) nil)
+        (is eq nil (the-world::action-problem view '(:harvest) (tile-at world 2 0)))
+        (is string= "Finish farm" (the-world::action-text view '(:harvest) (tile-at world 2 0))))
+      ;; it is paid already
+      (is = 0 (resource player :wood))
+      (true (order world player :harvest (list (id farmer) (id dwarf)) '(2 0)))
+      (is eq nil (task dwarf))
+      (is eq :build (first (task farmer)))
+      (advance world 25)
+      (true (finished-p farm))
+      (is eq :harvest (first (task farmer)) "Then it works there"))
+    ;; dwarfs do it with mines
+    (place-building world player :mine (tile-at world 0 1))
+    (true (order world player :harvest (list (id dwarf)) '(0 1)))
+    (is eq :build (first (task dwarf)))))

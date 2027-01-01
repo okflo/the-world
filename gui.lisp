@@ -414,6 +414,21 @@ now. In the mist, it stands still."
              (visible-p (player view) (coords building)))
     (current-glimpse (kind building) (building-number building) time 0 +building-glimpses+)))
 
+(defvar *parts-owner* nil
+  "While the image of a building is drawn in parts: its owner.")
+
+(defun draw-building-motion (view building x y)
+  "Draw at X, Y, what moves all the time at the finished BUILDING, if the player sees it now."
+  (when (and (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+)
+             (visible-p (player view) (coords building)))
+    (multiple-value-bind (motion passed)
+        (constant-motion (kind building) (building-number building) (raylib:get-time)
+                         :table +building-motions+)
+      (when motion
+        (loop for (kind . properties) in (glimpse-parts motion passed)
+              do
+                 (apply #'draw-part kind nil x y 1 :white properties))))))
+
 (defun draw-building (view building x y)
   "Draw BUILDING at X, Y, pale and with a bar of progress, if it is unfinished.
 The bar is red, if nobody is working on it. An exhausted building is dark."
@@ -426,10 +441,12 @@ The bar is red, if nobody is working on it. An exhausted building is dark."
        (multiple-value-bind (motion passed)
            (shown-building-glimpse view building (raylib:get-time))
          (if motion
-             (loop for (kind . properties) in (glimpse-parts motion passed)
-                   do
-                      (apply #'draw-part kind texture x y 1 tint properties))
-             (raylib:draw-texture texture x y tint)))))
+             (let ((*parts-owner* (owner building)))
+               (loop for (kind . properties) in (glimpse-parts motion passed)
+                     do
+                        (apply #'draw-part kind texture x y 1 tint properties)))
+             (raylib:draw-texture texture x y tint)))
+       (draw-building-motion view building x y)))
     (t
      (raylib:draw-texture (texture-of building) x y
                           (raylib:make-rgba 255 255 255 110))
@@ -973,6 +990,12 @@ For :ATTACK they need to have any attack or the given one."
                      (t (attacks actor))))
                  (selected-actors view)))
 
+(defun training-building (view)
+  "Return the selected building, if actors can be trained there, or nil."
+  (let ((building (selected-building view)))
+    (when (and building (trains-p building))
+      building)))
+
 (defun able-for-action (view action)
   "Return the selected actors, that are able to do ACTION."
   (destructuring-bind (name &optional kind) action
@@ -1058,6 +1081,8 @@ An action is a list of its name and arguments."
           (when (and (finished-building-selected-p view)
                      (queue (selected-building view)))
             (list '(:stop-training)))
+          (when (training-building view)
+            (list '(:send-trained)))
           (when (finished-building-selected-p view)
             (loop for resource in (choosable-products (selected-building view))
                   collect (list :produce resource)))
@@ -1180,7 +1205,7 @@ mine\", or nil, if there is everything."
   (ecase (first action)
     ((:search :harvest :gather :attack :produce :repair :clear :build-menu :gather-menu :work-on
       :board :mount :dismount :load :anchor :trade
-      :unload :leave :stop-training)
+      :unload :leave :stop-training :send-trained)
      30)
     ;; with an image and the cost
     ((:build :train) 52)))
@@ -1999,12 +2024,21 @@ ride on somebody there, they do so, and caravans trade with villages and cities.
 
 (defun send-selected-actors (view &optional on-p)
   "Send the selected actors to the tile under the mouse-pointer, with ON-P after the places, they
-are already sent to."
+are already sent to. If a building is selected, it is for the ones, who will be trained there."
   (let ((tile (tile-under-pointer view)))
     (when (and tile (not (mouse-over-menu-p view)))
-      (if on-p
-          (send-on view tile)
-          (send-to-tile view tile)))))
+      (cond
+        ((training-building view) (order-trained view tile))
+        (on-p (send-on view tile))
+        (t (send-to-tile view tile))))))
+
+(defun order-trained (view tile)
+  "Let everybody, who is trained in the selected building, go to TILE afterwards. At the building
+itself, they stay there."
+  (let ((building (training-building view)))
+    (when building
+      (setf (chosen-action view) nil)
+      (give-order view :send-trained (coords building) (coords tile)))))
 
 (defun order-action (view action tile)
   "Let the selected actors, that are able to, do ACTION at TILE."
@@ -2014,6 +2048,7 @@ are already sent to."
         (:attack (order-attack view tile (first arguments)))
         (:board (order-boarding view tile))
         (:mount (order-mounting view tile))
+        (:send-trained (order-trained view tile))
         (:harvest
          (if (and (null arguments) (work-options view tile))
              ;; the player has to tell first, what
@@ -2039,7 +2074,10 @@ are already sent to."
 (defun current-action (view)
   "Return the action, for which a tile has to be selected now, or nil."
   (let ((action (chosen-action view)))
-    (when (and action (able-for-action view action))
+    (when (and action
+               (if (eq (first action) :send-trained)
+                   (training-building view)
+                   (able-for-action view action)))
       action)))
 
 (defun click-action (view action)
@@ -2105,6 +2143,8 @@ are already sent to."
   "Return, why the selected actors can't do ACTION on TILE, as text or nil."
   (destructuring-bind (name &optional kind) action
     (cond
+      ;; actors can be sent everywhere, too
+      ((eq name :send-trained) nil)
       ((not (seen-p view (coords tile)))
        ;; searching there is a way to explore it
        (unless (eq name :search)
@@ -2121,6 +2161,9 @@ are already sent to."
          "Nobody to ride on"))
       ((eq name :trade)
        (trading-problem view tile))
+      ((and (eq name :harvest) (unfinished-building (player view) tile))
+       (unless (able-for-action view (list :build (kind (overlay tile))))
+         "Dwarfs only build mines"))
       ((and (eq name :harvest) (overlay tile) (harvestable-kinds (overlay tile))
             (notany (lambda (actor) (useful-in-p actor (overlay tile)))
                     (able-actors view :harvest)))
@@ -2187,6 +2230,7 @@ are already sent to."
   (destructuring-bind (name &optional kind) action
     (ecase name
       (:search "Search for gold")
+      (:send-trained (if (framed-p view tile) "New units stay here" "New units go here"))
       (:repair "Repair")
       (:anchor "Anchor")
       (:board (let ((ship (ship-at view tile)))
@@ -2204,7 +2248,9 @@ are already sent to."
                                  (finished-p (overlay tile)))
                         (cost-text (kind-property +overlays+ :garbage
                                                   :clearing-cost)))))
-      (:harvest (format nil "~:[Work here~;Harvest ~:*~(~A~)~]" (and kind (kind-name kind))))
+      (:harvest (if (unfinished-building (player view) tile)
+                    (format nil "Finish ~(~A~)" (kind-name (kind (overlay tile))))
+                    (format nil "~:[Work here~;Harvest ~:*~(~A~)~]" (and kind (kind-name kind)))))
       (:gather (gather-text kind))
       (:attack (if kind (kind-name kind) "Attack"))
       (:build
@@ -2694,6 +2740,18 @@ actor has its upper left corner at LEFT, TOP, its size is SCALE and its color TI
                           (float (* scale radius) 1.0)
                           (part-color color))))
 
+(defmethod draw-part ((kind (eql :person)) texture left top scale tint &rest properties)
+  (declare (ignore texture))
+  (destructuring-bind (actor-kind x y size parts) properties
+    (destructuring-bind (feet-x feet-y) +feet+
+      (loop with texture = (actor-texture actor-kind *parts-owner*)
+            for (kind . properties) in parts
+            do
+               (apply #'draw-part kind texture
+                      (+ left (* scale (- x (* size feet-x))))
+                      (+ top (* scale (- y (* size feet-y))))
+                      (* scale size) tint properties)))))
+
 (defmethod draw-part ((kind (eql :bubble)) texture left top scale tint &rest properties)
   (declare (ignore texture tint))
   (destructuring-bind (x y text) properties
@@ -2735,7 +2793,7 @@ compared with its usual size.")
 one or a short move."
   (if (and (assoc (kind actor) +constant-motions+)
            (>= (raylib:camera2d-zoom (camera view)) +glimpse-zoom+))
-      (constant-motion (kind actor) (id actor) time)
+      (constant-motion (kind actor) (id actor) time :moving-p (way actor))
       (shown-glimpse view actor time)))
 
 (defun draw-actor-image (view actor left top scale)
@@ -2944,14 +3002,15 @@ of the other ways, from 0 to 1.")
 (defparameter +route-width+ 0.8
   "How many times as wide as the ones of other ways the dots of trading routes are.")
 
-(defun route-way (view partner outpost)
-  "Return the coords on the way from OUTPOST to PARTNER, including both. They are only searched once."
-  (let ((key (list partner outpost)))
+(defun route-way (view partner outpost &optional (kind :caravan))
+  "Return the coords on the way of an actor of KIND from OUTPOST to PARTNER, including both. They are
+only searched once."
+  (let ((key (list partner outpost kind)))
     (or (gethash key (routes view))
         (setf (gethash key (routes view))
               (cons outpost
                     (find-way (world view)
-                              (make-instance 'actor :kind :caravan :coords outpost
+                              (make-instance 'actor :kind kind :coords outpost
                                                     :owner (player view))
                               partner))))))
 
@@ -2990,10 +3049,36 @@ of the other ways, from 0 to 1.")
                    do
                       (draw-path-part view from to (* factor +route-width+) ink)))))
 
+(defparameter +trained-tint+ '((255 255 255) 0.45)
+  "Like +ROUTE-TINT+, but for the way of new units from the selected building.")
+
+(defun trained-way (view)
+  "Return the coords on the way, that new units of the selected building are going to take, or nil. They
+don't move all in the same way, so it is the one of who is trained now or is offered first."
+  (let ((building (training-building view)))
+    (when (and building (target-coords building))
+      (route-way view (target-coords building) (coords building)
+                 (or (first (queue building)) (first (trainable-kinds building)))))))
+
+(defun draw-trained-way (view)
+  "Draw the way for new units of the selected building and its target."
+  (let ((way (trained-way view))
+        (color (part-color (mixed-color (or +path-color+ (color (player view)))
+                                        (first +trained-tint+) (second +trained-tint+)))))
+    (when way
+      (loop for (factor ink) in (list (list 1.8 :white) (list 1 color))
+            do
+               (loop for (from to) on way
+                     while to
+                     do
+                        (draw-path-part view to from (* factor +route-width+) ink)))
+      (draw-path-target view (target-coords (training-building view)) color))))
+
 (defun draw-paths (view)
-  "Draw the ways of all own moving actors."
+  "Draw the ways of all own moving actors, and the one for new units of the selected building."
   (when +path-width+
     (draw-routes view)
+    (draw-trained-way view)
     (let ((parts (path-parts view (tiles-currently-visible view 1)))
           (color (if +path-color+
                      (apply #'raylib:make-rgba (append +path-color+ '(255)))
@@ -3209,6 +3294,7 @@ is training or exhausted."
                        (seen-exhausted-p (world view) building (player view)))
               (list (list :exhausted (owner building) 1)))
             (when (and building (queue building)
+                       (not (training-waits-p (world view) building))
                        (visible-p (player view) (coords tile)))
               (list (list :train (owner building) 1)))
             ;; always in the same order, whoever has come first
@@ -3815,7 +3901,21 @@ and may be."
             (fed (actors-fed (world view) player)))
         (raylib:draw-text (format nil "Actors ~D~@[ / ~D~]" number fed)
                           inner-x (+ inner-y (menu-line-height) (resources-height))
-                          +menu-font-size+ (if (enough-farms-p (world view) player) :darkgray :maroon))))))
+                          +menu-font-size+
+                          (actors-number-color (world view) player (raylib:get-time)))))))
+
+(defparameter +blink-seconds+ 0.5
+  "How long the number of actors is shown in each of its colors, if there are too many of them.")
+
+(defun actors-number-color (world player time)
+  "Return the color for the number of actors of PLAYER at TIME: it is red, if there isn't any place left,
+and blinks, if farms are missing for some of them."
+  (cond
+    ((enough-farms-p world player) :darkgray)
+    ((and (too-many-actors-p world player)
+          (oddp (floor time +blink-seconds+)))
+     (raylib:make-rgba 255 255 255 0))
+    (t :maroon)))
 
 (defun draw-messages (view)
   "Draw the messages at the upper border. In a small window, they are beside the menu instead of
@@ -4033,6 +4133,8 @@ if there is a problem, f.e. \"Gold: not found yet\"."
                          +menu-font-size+ :black))
       (:stop-training
        (raylib:draw-text "Stop training" (+ x 8) (+ y 5) +menu-font-size+ :black))
+      (:send-trained
+       (raylib:draw-text "Send new units to" (+ x 8) (+ y 5) +menu-font-size+ :black))
       ((:anchor :board :mount :dismount :trade)
        (raylib:draw-text (ecase name
                            (:trade "Trade")
@@ -4094,9 +4196,11 @@ if there is a problem, f.e. \"Gold: not found yet\"."
            (format nil "Workers: ~{~(~A~) ~D~^, ~}" products)
            (format nil "Workers: ~D" (length (workers world building))))))
     ((kind-property +overlays+ (kind building) :attacks)
-     (if (some (lambda (shot) (eq (attacker shot) building)) (shots world))
-         "Firing"
-         "On guard"))
+     (cond
+       ((some (lambda (shot) (eq (attacker shot) building)) (shots world)) "Firing")
+       ((and (plusp (alertness building)) (plusp (alert-seconds-left building)))
+        (format nil "Ready in ~D s" (ceiling (alert-seconds-left building))))
+       (t "On guard")))
     ((trading-outpost-p building)
      (format nil "Caravans: ~D" (length (caravans-of world building))))
     (t "Nothing to do")))
@@ -4113,10 +4217,12 @@ if there is a problem, f.e. \"Gold: not found yet\"."
     (draw-life building (+ x 210) (+ y +actor-row-height+ 13) 80)
     (if queue
         (draw-row (actor-texture (first queue) (owner building)) +actor-size+
-                  (format nil "~A ~D s~[~:;  +~:*~D~]"
-                          (kind-name (first queue))
-                          (ceiling (training-seconds building))
-                          (length (rest queue)))
+                  (if (training-waits-p (world view) building)
+                      "Waits for farms"
+                      (format nil "~A ~D s~[~:;  +~:*~D~]"
+                              (kind-name (first queue))
+                              (ceiling (training-seconds building))
+                              (length (rest queue))))
                   x next-y)
         (draw-row-info (building-activity (world view) building) x next-y))))
 

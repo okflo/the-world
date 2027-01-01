@@ -62,14 +62,17 @@
 
 (define-test constant-motions
   :parent glimpses
-  (loop for (kind motion seconds) in +constant-motions+
+  (loop for (kind motion seconds moving-motion) in +constant-motions+
         do
            (true (assoc kind +actors+))
            (true (plusp seconds))
            (is eq motion (constant-motion kind 1 0))
            (is eq motion (constant-motion kind 1 12345.6))
+           (is eq (or moving-motion motion) (constant-motion kind 1 12345.6 :moving-p t))
            (loop for step from 0 to 20
-                 for parts = (glimpse-parts motion (/ step 20))
+                 for parts = (append (glimpse-parts motion (/ step 20))
+                                     (when moving-motion
+                                       (glimpse-parts moving-motion (/ step 20))))
                  do
                     (loop for (nil nil . properties) in parts
                           for opacity = (when (evenp (length properties))
@@ -179,14 +182,105 @@
                           for parts = (glimpse-parts motion passed)
                           do
                              (false (some #'moved-p parts) "~A at ~A" motion passed)
-                             (true (every (lambda (part) (eq (first part) :piece)) parts))
+                             (true (notany (lambda (part) (eq (first part) :bubble)) parts))
+                             (setf parts (remove :piece parts :key #'first :test-not #'eq))
                              (is = (* 256 256)
                                  (loop for (nil (x y width height)) in parts
                                        sum (* width height))
                                  "~A at ~A is complete" motion passed))
-                    (true (loop for step from 1 below 40
-                                thereis (assoc :bubble (glimpse-parts motion (/ step 40))))
-                          "~A moos" motion))))
+                    (unless (eq motion :glimmer)
+                      (true (loop for step from 1 below 40
+                                  thereis (assoc :bubble (glimpse-parts motion (/ step 40))))
+                            "Somebody says something during ~A" motion)))))
+
+(defun widest-stretch (motion passed)
+  "Return, how many times wider than usual the widest piece of MOTION is."
+  (loop for (nil nil . properties) in (glimpse-parts motion passed)
+        maximize (first (getf properties :stretch '(1 1)))))
+
+(define-test sails-in-the-wind
+  :parent glimpses
+  (loop for step from 0 to 20
+        for passed = (/ step 20)
+        do
+           (true (< 1.02 (widest-stretch :sails passed) 1.11) "There is always some wind")
+           (true (> (widest-stretch :full-sails passed) (+ 0.05 (widest-stretch :sails passed)))
+                 "More, if it moves"))
+  (is = (widest-stretch :sails 0.25) (widest-stretch :sails 0.25))
+  (isnt = (widest-stretch :sails 0.25) (widest-stretch :sails 0.5))
+  ;; the sails don't overlap, else a part would be drawn twice
+  (is = (* 160 160) (loop for (x y width height)
+                            in (append +sails+ (the-world::remaining-areas 160 +sails+))
+                          sum (* width height)))
+  (true (equal (glimpse-parts :sails 0) (glimpse-parts :sails 0)))
+  ;; it starts again, where it has ended
+  (loop for (nil nil . first) in (glimpse-parts :full-sails 0)
+        for (nil nil . last) in (glimpse-parts :full-sails 1)
+        for a = (first (getf first :stretch '(1 1)))
+        for b = (first (getf last :stretch '(1 1)))
+        unless (< (abs (- a b)) 0.001)
+          do
+             (true nil "~A is not ~A" a b)))
+
+(define-test smoke-of-the-outpost
+  :parent glimpses
+  (loop for (kind motion) in +building-motions+
+        do
+           (true (assoc kind +overlays+))
+           (is eq motion (constant-motion kind 1 5 :table +building-motions+)))
+  (loop for step from 0 to 20
+        do
+           (loop for (kind x y radius (nil nil nil opacity)) in (glimpse-parts :smoke (/ step 20))
+                 do
+                    (unless (and (eq kind :circle) (< 80 x 130) (< 0 (- y radius)) (<= y 42)
+                                 (<= 0 opacity 255))
+                      (true nil "This is no smoke above the chimney: ~A ~A ~A" x y opacity)))
+        finally
+           (true t)))
+
+(define-test somebody-cleans-up
+  :parent glimpses
+  (flet ((goods (passed)
+           (count-if (lambda (part)
+                       (and (eq (first part) :circle) (= 3.5 (fourth part))))
+                     (glimpse-parts :barrel-falls passed)))
+         (helper (passed)
+           (assoc :person (glimpse-parts :barrel-falls passed)))
+         (angle (passed)
+           (getf (cddr (find +barrel+ (glimpse-parts :barrel-falls passed)
+                             :key #'second :test #'equal))
+                 :angle 0)))
+    (is = 0 (goods 0.05))
+    (is = (length +goods+) (goods 0.3))
+    (is = 90 (round (angle 0.3)))
+    (false (helper 0.2))
+    (is eq :farmer (second (helper 0.4)))
+    (true (< 0 (goods 0.6) (length +goods+)) "One after the other")
+    (is = 0 (goods 0.74))
+    (is = 0 (round (angle 0.9)) "It stands again")
+    (false (helper 0.99))
+    ;; who comes, looks to the right, who goes, to the left
+    (flet ((side (passed)
+             (signum (first (getf (cddr (find '(56 45 51 25) (sixth (helper passed))
+                                              :key #'second :test #'equal))
+                                  :stretch '(1 1))))))
+      (is = -1 (side 0.35))
+      (is = 1 (side 0.92)))))
+
+(define-test mirrored
+  :parent glimpses
+  (is equal '(:line 160 2 150 4 1 :black) (mirrored-part '(:line 0 2 10 4 1 :black)))
+  (is equal '(:circle 130 7 3 :black) (mirrored-part '(:circle 30 7 3 :black)))
+  ;; the point 30, 50 of a piece, that isn't moved, is at 130, 50 then
+  (destructuring-bind (&key pivot dx dy angle stretch opacity)
+      (cddr (mirrored-part '(:piece (20 40 30 30) :pivot (25 45) :angle 10)))
+    (declare (ignore opacity))
+    (is = -10 angle)
+    (is = 0 dy)
+    (is = 130 (+ (first pivot) dx (* (first stretch) (- 30 (first pivot))))))
+  ;; twice is the same again
+  (is equal '(:piece (20 40 30 30) :pivot (25 45) :dx 4 :dy 2 :angle 10 :opacity 255 :stretch (1 1))
+      (mirrored-part (mirrored-part '(:piece (20 40 30 30) :pivot (25 45) :dx 4 :dy 2 :angle 10)))))
 
 (define-test cows-stay-in-the-yard
   :parent glimpses

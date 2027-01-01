@@ -296,7 +296,12 @@ They are the second and third value. Nothing has happened yet."
       (false (hurt-p enemy) "It is unfinished")
       (setf (seconds-left tower) 0)
       (is string= "On guard" (building-activity world tower))
-      (advance world 0.1)
+      (advance world 5)
+      (is string= "Ready in 10 s" (building-activity world tower))
+      (is equal '() (shots world))
+      (advance world 9.8)
+      (is equal '() (shots world) "It needs 15 seconds")
+      (advance world 0.3)
       (is string= "Firing" (building-activity world tower))
       (is = 2 (length (shots world)) "Both weapons at once")
       (advance world 1.5)
@@ -314,12 +319,53 @@ They are the second and third value. Nothing has happened yet."
   (let* ((world (draw-world "..."))
          (tower (finished-building world (anna world) :defence-tower 0 0))
          (orc (place-actor world (bert world) :orc '(1 0))))
+    (setf (alertness tower) 15)
     (advance world 1)
     ;; the catapult can't shoot at neighbours
     (is = (- (max-life orc) (attack-property :ballista :damage)) (life orc))
     (is eq tower (target orc) "It strikes back")
     (advance world 2)
     (true (hurt-p tower))))
+
+(define-test tower-gets-ready
+  :parent fighting
+  (let* ((world (draw-world ".........~~"))
+         (tower (finished-building world (anna world) :defence-tower 0 0))
+         ;; it can't come closer, and endures everything
+         (ship (place-actor world (bert world) :ship '(9 0)))
+         (near '(5 0))
+         (seen nil))
+    (setf (life ship) 100000)
+    (advance world 20)
+    (is = 0 (alertness tower) "Nobody is in reach")
+    (flet ((put (coords)
+             ;; ships don't walk, so move it by hand
+             (setf (get-actors world (coords ship)) nil
+                   (coords ship) coords
+                   (the-world::location ship) coords
+                   (get-actors world coords) (list ship)))
+           (shots-in (seconds)
+             ;; only the new ones of the tower
+             (let ((before (length seen)))
+               (loop repeat (round seconds +seconds-per-step+)
+                     do
+                        (step-world world)
+                        (dolist (shot (shots world))
+                          (when (eq (attacker shot) tower)
+                            (pushnew shot seen))))
+               (- (length seen) before))))
+      (put near)
+      (is = 0 (shots-in 10))
+      ;; if it goes away for a while, the tower calms down again
+      (put '(9 0))
+      (is = 0 (shots-in 4))
+      (true (near 6 (alertness tower)))
+      (put near)
+      (is = 0 (shots-in 8.8))
+      (is = 2 (shots-in 1))
+      (is = 0 (shots-in 5.8))
+      (is = 2 (shots-in 1) "Again after 7 seconds")
+      (is = 6 (shots-in 21)))))
 
 (define-test tower-ignores-buildings
   :parent fighting
@@ -335,6 +381,7 @@ They are the second and third value. Nothing has happened yet."
   (let* ((world (draw-world "......"))
          (tower (finished-building world (anna world) :defence-tower 0 0))
          (orc (place-actor world (bert world) :orc '(4 0))))
+    (setf (alertness tower) 15)
     (advance world 0.1)
     (setf (life tower) 1)
     (the-world::hit world orc :axe tower)

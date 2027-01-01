@@ -101,20 +101,21 @@ The =Makefile= does the same without the REPL. =make= alone lists all targets:
 
 ** Mouse
 
-| Input                                | Effect                                                             |
-|--------------------------------------+--------------------------------------------------------------------|
-| left click                           | select the actor or building, a list appears for several           |
-| left click, nothing there            | deselect everything                                                |
-| left drag                            | rubber band: select all own actors in it                           |
-| Shift and left                       | add to the selection, or remove from it                            |
-| right click                          | send the selected actors: move, attack, go on board or ride        |
-| Shift and right click                | let them go there after the places, they are already sent to       |
-| right click, while choosing a target | cancel it                                                          |
-| middle drag, or Space                | move the map                                                       |
-| pointer at the edge of the window    | move the map slowly into this direction                            |
-| left drag at the compass             | turn the map                                                       |
-| double click at the compass          | turn it back, north is at the top                                  |
-| wheel                                | zoom, or scroll the list or the legend, if the pointer is above it |
+| Input                                  | Effect                                                             |
+|----------------------------------------+--------------------------------------------------------------------|
+| left click                             | select the actor or building, a list appears for several           |
+| left click, nothing there              | deselect everything                                                |
+| left drag                              | rubber band: select all own actors in it                           |
+| Shift and left                         | add to the selection, or remove from it                            |
+| right click                            | send the selected actors: move, attack, go on board or ride        |
+| Shift and right click                  | let them go there after the places, they are already sent to       |
+| right click, if a building is selected | that is where everybody trained there goes to                      |
+| right click, while choosing a target   | cancel it                                                          |
+| middle drag, or Space                  | move the map                                                       |
+| pointer at the edge of the window      | move the map slowly into this direction                            |
+| left drag at the compass               | turn the map                                                       |
+| double click at the compass            | turn it back, north is at the top                                  |
+| wheel                                  | zoom, or scroll the list or the legend, if the pointer is above it |
 
 ** Keys
 
@@ -362,28 +363,29 @@ but never objects, so it can be sent via network or be written to a file.
 checks are done there: nobody can move the actors of others or spend, what they don't
 own. An order is a method of =perform-order=.
 
-| Order                                      | Effect                                                 |
-|--------------------------------------------+--------------------------------------------------------|
-| =(:move ids coords)=                       | send actors, together at the pace of the slowest       |
-| =(:move-on ids coords)=                    | the same, but after they have finished their way       |
-| =(:attack ids target &optional attack)=    | attack an actor (id) or a building (coords), or heal   |
-| =(:search ids coords &optional corner)=    | search for gold on a tile or in an area                |
-| =(:build ids kind coords)=                 | build, or continue an unfinished building              |
-| =(:harvest ids coords &optional resource)= | harvest in a building                                  |
-| =(:gather ids resource coords)=            | gather wood, stone or grain by hand                    |
-| =(:repair ids coords)=                     | repair a building                                      |
-| =(:clear ids coords)=                      | clear up garbage                                       |
-| =(:train coords kind)=                     | train an actor in a building                           |
-| =(:stop-training coords)=                  | stop all training in a building, what was paid is lost |
-| =(:produce coords resource)=               | choose, what everybody harvests in a building          |
-| =(:anchor ids coords)=                     | let ships anchor                                       |
-| =(:board ids ship-id)=                     | go on board                                            |
-| =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind     |
-| =(:mount ids mount-ids)=                   | ride: the closest of the mounts come and pick them up  |
-| =(:dismount ids)=                          | let the riders of these mounts get off                 |
-| =(:trade ids coords)=                      | let caravans trade with a village, a city or an ally   |
-| =(:place-actor kind coords)=               | only with =:testing=: create an actor                  |
-| =(:change-tile kind coords)=               | only with =:testing=: change a tile                    |
+| Order                                      | Effect                                                       |
+|--------------------------------------------+--------------------------------------------------------------|
+| =(:move ids coords)=                       | send actors, together at the pace of the slowest             |
+| =(:move-on ids coords)=                    | the same, but after they have finished their way             |
+| =(:attack ids target &optional attack)=    | attack an actor (id) or a building (coords), or heal         |
+| =(:search ids coords &optional corner)=    | search for gold on a tile or in an area                      |
+| =(:build ids kind coords)=                 | build, or continue an unfinished building                    |
+| =(:harvest ids coords &optional resource)= | harvest in a building, or finish building it first           |
+| =(:gather ids resource coords)=            | gather wood, stone or grain by hand                          |
+| =(:repair ids coords)=                     | repair a building                                            |
+| =(:clear ids coords)=                      | clear up garbage                                             |
+| =(:train coords kind)=                     | train an actor in a building                                 |
+| =(:send-trained coords target)=            | send everybody trained in a building to =target= from now on |
+| =(:stop-training coords)=                  | stop all training in a building, what was paid is lost       |
+| =(:produce coords resource)=               | choose, what everybody harvests in a building                |
+| =(:anchor ids coords)=                     | let ships anchor                                             |
+| =(:board ids ship-id)=                     | go on board                                                  |
+| =(:unload ids &optional kind)=             | let everybody on board go ashore, or one of a kind           |
+| =(:mount ids mount-ids)=                   | ride: the closest of the mounts come and pick them up        |
+| =(:dismount ids)=                          | let the riders of these mounts get off                       |
+| =(:trade ids coords)=                      | let caravans trade with a village, a city or an ally         |
+| =(:place-actor kind coords)=               | only with =:testing=: create an actor                        |
+| =(:change-tile kind coords)=               | only with =:testing=: change a tile                          |
 
 ** Actors and movement
 
@@ -434,11 +436,15 @@ begins to harvest (=next-task=).
 
 Where a building can stand is defined by =:ground=, =:beside= and =:near-home=, what the player has to have
 before by =:needs=. An unfinished building has =seconds-left=, that several farmers
-work off together.
+work off together. If everybody has left it, farmers, who are told to work there, finish it
+(=unfinished-building=).
 
 Buildings train actors, one after another. They are paid, when they are ordered, and at
 most =+queue-max+= are waiting. "Stop training" ends all of it, but what was paid is lost
-(=stop-training=). Mines and sawmills use up their tile. If nothing at
+(=stop-training=). With =target-coords=, everybody goes there after the training (=send-trained=).
+If such a building is selected, a right click on the map sets this target, or "Send new units to"
+and a left click, and a dotted line shows the way (=trained-way=). A click at the building itself
+takes the target away. Mines and sawmills use up their tile. If nothing at
 all is left, the building becomes /garbage/, that belongs to nobody. After clearing it up,
 the tile has new resources.
 
@@ -489,7 +495,9 @@ the dwarfs still in training get ready, before it becomes garbage.
 Each finished farm feeds =+actors-per-farm+= actors (=actors-fed=). Who has more or as many,
 can't train any further ones, and gets a message. All actors count (=actors-number=), also farmers,
 ships, the ones on board, riders, and the ones still waiting for their training. If a farm is lost, nobody has
-to go. The box with the resources shows the number of actors and the limit.
+to go, but who is already waiting for the training isn't trained, until there is a place again
+(=training-waits-p=). The box with the resources shows the number of actors and the limit. It is red, if
+no place is left, and blinks, if there are more actors than places (=+blink-seconds+=).
 
 ** Food
 
@@ -510,7 +518,9 @@ meanwhile, and with a =:radius= all enemies around the place, where it arrives.
 - If an enemy can't be reached, f.e. behind a river, they go back, too, and don't try it again
   by themselves, until it moves (=given-up=).
 - Who is attacked defends itself.
-- Defence towers fire by themselves with all of their attacks.
+- Defence towers fire by themselves with all of their attacks. Before, an enemy has to be in reach for
+  =:alert-seconds= (=alertness=). Without enemies, they calm down in the same time. Then each of
+  their weapons fires every 7 seconds, its =:recharge=.
 - Wizards heal hurt companions by themselves. On the tile of an own building, everybody
   recovers slowly.
 - A player without actors and buildings is defeated (=defeated-p=).
@@ -749,10 +759,14 @@ somebody of the player sees now (=visible-p=), not in the mist.
 
 The short moves of idle actors (/glimpses/) are decoration, too. There are no further images for
 them: =glimpse-parts= cuts the image of the actor into pieces, f.e. the hat, moves them and adds
-some lines and circles. The cows of a farm run and moo in the same way (=+building-glimpses+=).
+some lines and circles. The cows of a farm run and moo in the same way (=+building-glimpses+=),
+the air around a wizards' tower glimmers, or something explodes inside, and the barrel of a trading outpost
+falls over. Who cleans up, is a part of kind =:person=, an actor drawn with parts of its own.
 
 What an actor does all the time, whatever else it is doing, is in =+constant-motions+=: the wings of a
 colibri are drawn at several places at once and half transparent, so nobody can see them clearly.
+The sails of ships are cut into =slices=, each one is stretched by the wind, more, if the ship moves.
+=+building-motions+= is the same for buildings: the smoke of a trading outpost.
 
 * License
 
@@ -1082,16 +1096,24 @@ In =sights.lisp=:
 
 In =glimpses.lisp=:
 
-| Variable              | Default                     |   | Effect                                                            |
-|-----------------------+-----------------------------+---+-------------------------------------------------------------------|
-| =+glimpses+=          | /list/                      |   | which actors make which moves, and how long they take             |
-| =+building-glimpses+= | /list/                      |   | the same for buildings, f.e. the cows of the farm                 |
-| =+constant-motions+=  | =((:colibri :flutter 0.5))= |   | what some actors do all the time, and how many seconds it takes   |
-| =+wing-beats+=        | =7=                         |   | how often the wings of a colibri beat during one =:flutter=       |
-| =+cows+=              | /list/                      | W | where the cows are in the image of the farm, and how far they run |
-| =+glimpse-pause+=     | =25=                        |   | each idle actor makes one of its moves during that many seconds   |
-| =+glimpse-zoom+=      | =0.2=                       |   | if the map is smaller than this, nobody makes them                |
-| =+feet+=              | =(80 150)=                  | W | the point between the feet in the images of actors                |
+| Variable              | Default                           |   | Effect                                                                                           |
+|-----------------------+-----------------------------------+---+--------------------------------------------------------------------------------------------------|
+| =+glimpses+=          | /list/                            |   | which actors make which moves, and how long they take                                            |
+| =+building-glimpses+= | /list/                            |   | the same for buildings, f.e. the cows of the farm                                                |
+| =+constant-motions+=  | /list/                            |   | what some actors do all the time, how many seconds it takes, and what they do instead on the way |
+| =+building-motions+=  | =((:trading-outpost :smoke 7.0))= |   | what moves all the time at buildings                                                             |
+| =+donkeys+=           | =((-90 -62) (-45 -31) (0 0))=     | W | where the donkeys are in the image of a caravan                                                  |
+| =+sails+=             | /list/                            | W | where the sails are in the image of a ship                                                       |
+| =+paper-sail+=        | =(55 50 55 60)=                   | W | the same for the paper ship                                                                      |
+| =+glimmer+=           | /list/                            | W | the stars around a wizards' tower and their sizes                                                |
+| =+barrel+=            | =(202 189 39 44)=                 | W | where the barrel is in the image of the trading outpost                                          |
+| =+goods+=             | /list/                            | W | what rolls out of it, where to, and in which colours                                             |
+| =*parts-owner*=       | =nil=                             |   | the owner of the building, that is just drawn in parts                                           |
+| =+wing-beats+=        | =7=                               |   | how often the wings of a colibri beat during one =:flutter=                                      |
+| =+cows+=              | /list/                            | W | where the cows are in the image of the farm, and how far they run                                |
+| =+glimpse-pause+=     | =25=                              |   | each idle actor makes one of its moves during that many seconds                                  |
+| =+glimpse-zoom+=      | =0.2=                             |   | if the map is smaller than this, nobody makes them                                               |
+| =+feet+=              | =(80 150)=                        | W | the point between the feet in the images of actors                                               |
 
 *** Images, water and fog
 
@@ -1187,22 +1209,24 @@ In =gui.lisp=:
 
 In =gui.lisp=:
 
-| Variable             | Default              |   | Effect                                                                                    |
-|----------------------+----------------------+---+-------------------------------------------------------------------------------------------|
-| =+actor-size+=       | =160=                | W | width and height of the images of actors                                                  |
-| =+spot-opacity+=     | =200=                |   | how visible the spot below a selected actor is, up to 255. It has the color of the player |
-| =+actor-stack-step+= | =12=                 |   | shift between several actors of the same kind on a tile                                   |
-| =+actor-stack-max+=  | =5=                  |   | how many of them are drawn at most                                                        |
-| =+jump-seconds+=     | =1.2=                |   | time of a jump to the next tile                                                           |
-| =+jump-height+=      | =0.35=               |   | height of a jump in tiles                                                                 |
-| =+jump-heights+=     | /list/               |   | other heights for some kinds of actors                                                    |
-| =+seats+=            | /list/               |   | where the riders sit in the image of the mount, and how large they are                    |
-| =+sitting-height+=   | =118=                | W | how much of the image of a rider is drawn, without the legs                               |
-| =+path-color+=       | =nil=                |   | color of the line to the target, nil is the color of the player                           |
-| =+path-pattern+=     | =(0 14)=             |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line                |
-| =+path-width+=       | =6=                  |   | its width, nil hides it                                                                   |
-| =+route-tint+=       | =((215 140 0) 0.85)= |   | the color of trading routes and how much of it is mixed with the one of other ways        |
-| =+route-width+=      | =0.8=                |   | how many times as wide as the ones of other ways their dots are                           |
+| Variable             | Default                |   | Effect                                                                                    |
+|----------------------+------------------------+---+-------------------------------------------------------------------------------------------|
+| =+actor-size+=       | =160=                  | W | width and height of the images of actors                                                  |
+| =+spot-opacity+=     | =200=                  |   | how visible the spot below a selected actor is, up to 255. It has the color of the player |
+| =+actor-stack-step+= | =12=                   |   | shift between several actors of the same kind on a tile                                   |
+| =+actor-stack-max+=  | =5=                    |   | how many of them are drawn at most                                                        |
+| =+jump-seconds+=     | =1.2=                  |   | time of a jump to the next tile                                                           |
+| =+jump-height+=      | =0.35=                 |   | height of a jump in tiles                                                                 |
+| =+jump-heights+=     | /list/                 |   | other heights for some kinds of actors                                                    |
+| =+seats+=            | /list/                 |   | where the riders sit in the image of the mount, and how large they are                    |
+| =+sitting-height+=   | =118=                  | W | how much of the image of a rider is drawn, without the legs                               |
+| =+path-color+=       | =nil=                  |   | color of the line to the target, nil is the color of the player                           |
+| =+path-pattern+=     | =(0 14)=               |   | lengths of dashes and gaps of this line, 0 is a dot, nil a continuous line                |
+| =+path-width+=       | =6=                    |   | its width, nil hides it                                                                   |
+| =+route-tint+=       | =((215 140 0) 0.85)=   |   | the color of trading routes and how much of it is mixed with the one of other ways        |
+| =+trained-tint+=     | =((255 255 255) 0.45)= |   | the same as =+route-tint+= for the way of new units from a building                       |
+| =+blink-seconds+=    | =0.5=                  |   | how fast the number of actors blinks, if there are too many                               |
+| =+route-width+=      | =0.8=                  |   | how many times as wide as the ones of other ways their dots are                           |
 
 *** Fighting, fog and buildings
 
@@ -1399,6 +1423,7 @@ something.
 | =:admits=        | terrains; own actors of these can enter the building           |
 | =:sight=         | how far it sees, otherwise =+sight-distance+=                  |
 | =:attacks=       | attacks it uses by itself                                      |
+| =:alert-seconds= | how long an enemy has to be in reach, before the first shot    |
 | =:trains=        | kinds of actors, that can be trained there                     |
 | =:harvests=      | what each worker harvests per minute, one resource at a time   |
 | =:grows=         | how much the resources of the tile grow per minute             |
