@@ -396,8 +396,75 @@ CLOSED: [2026-12-30 Wed]
 - in multiplayer, this doesn't pause the game.
 -> Escape means "No". The host of a network game also gets "Save", as the game ends for everybody.
 When the game is over, it leaves without a question.
-*** SUGGESTED don't attack at first automatically?
-*** SUGGESTED add additionall to faction "neutral" for computer players
+*** DONE add neutral faction
+CLOSED: [2027-01-02 Sat]
+- currently computer players are allies or foes
+- make additional option, that they are neutral, as long as not attacked
+- meaning, they won't attack any player, as long they don't get
+  attackt, then their status changes:
+  - the attacker has them as enemy
+  - for the others, they are still neutral
+- adapt the start screen accordingly
+- it is possible to start a game, just with a neutral computer player.
+-> a third choice beside your and the other faction. Who attacks it, becomes its enemy, for all others it stays
+neutral. A right click never attacks it by mistake, only the button "Attack" does. It shows a message then.
+*** SUGGESTED redesign attacking
+*** DONE improve computer players
+CLOSED: [2027-01-02 Sat]
+- computer players have to honor the limits of the human players, they
+  don't know terrain, they haven't explored, have the limited view of
+  fog of war, etc.
+- computer player have to play much better as currently, but at the
+  start-screen, you can choose how good the computer players are, or
+  rather what type of player they are. You choose in a drop-down
+  menue.
+  - make one specialized on warfare at water, the have improved
+    strategies fighting with ships.
+  - make a "brutal" computer player, nearly unbeatable. they have
+    differents tactics, among others:
+    - not always attacking from the same side
+    - they are able to spot a weakness of the foe
+  - make one, the "settler", he is specialised in spreading over the
+    map. Makes colonies, etc.
+  - make one, the "trader", this one is specialized to make money, and
+    prioritize making as much as possible gold.
+  - make a dumb one, which has more or less the current skills.
+  - make a stealth fighter, the "stealth fighter", he tries to hide as
+    long as possible.
+  - what ever other types come to your mind.
+-> eight styles in a drop-down menu, also in the lobby: Beginner (as before), Settler, Trader, Admiral, Raider,
+Fortress, Stealth fighter and Brutal (=+styles+= in styles.lisp). The better ones gather their armies, attack
+from several sides, look for weak places, retreat, and found colonies (tactics.lisp). All of them only know,
+what they have explored; before, they knew the size of lands and seas. Against a beginner, the brutal one wins
+in about 35 to 50 minutes, but it takes longer, if the homes are very far apart.
+*** DONE full screen mode
+CLOSED: [2027-01-02 Sat]
+- hitting F11 switches between windowed and fullscreen mode
+- use raylibs option to switch if possible, stay compatible with linux
+  and windows
+-> F11 everywhere but in the file browser. It is a window without border, that covers the screen. Not tried on
+Windows yet.
+*** DONE we start with sounds
+CLOSED: [2027-01-02 Sat]
+- use raylib, stay compatible linux & windows
+- make a nice bling, when a message appears
+- make a "blowing horn for attack" when an enemy is encountered, outside
+  of the visible screen
+-> assets/bling.wav and horn.wav, made by assets/make-sounds.py. The horn waits 20 seconds, before it is
+blown again (=+sounds+= in sounds.lisp). Not tried on Windows yet.
+**** DONE show more messages
+CLOSED: [2027-01-02 Sat]
+- when an enemy is encounterd, out of view, the horn is blown. That's fine.
+- but there also has to shown the according message!
+-> "Enemies in the north-east: Orc (2), Elf", the direction as on the compass. Also, if the horn has to wait for
+its 20 seconds, then with the bling.
+*** DONE options menue
+CLOSED: [2027-01-02 Sat]
+- we already have a menue for options, also add one at the startup screen
+- options shows the following, and you can interact accordingly with
+  - soundvolume, make a controler
+  - give the button to change between windowed and fullscreen
+-> at the start screen and in the menu of the game. They are remembered for the next time.
 *** DONE Trade with cities/villages
 CLOSED: [2026-12-31 Thu]
 - new building: a trading outpost (generate a image for that building
@@ -420,7 +487,13 @@ CLOSED: [2026-12-31 Thu]
 -> outpost: 150 wood, 50 stone, 50 gold. caravan: 40 wood, 60 grain, unarmed. Select it and right click a
 village, a city or the outpost of an ally. It brings 5 gold for each minute it was away (=+trade-rate+=), a
 farmer in a mine digs 10. Caravans can't cross mountains or water. Computer players trade, too.
-
+**** DONE farer routes, you'll get more gold
+CLOSED: [2027-01-02 Sat]
+- the longer a trading route from the target to your outpost is, the
+  more money you get
+- reward the player for very far trade
+-> each tile between both ends adds 2 % (=+trade-bonus+= in trade.lisp), so 50 tiles bring twice as much per
+minute. The bonus is shown, while you choose the partner.
 *** have neutral on map units that attack anyone
 *** DONE rearrange the order of the build menue of the farmer
 CLOSED: [2026-12-31 Thu]
@@ -768,7 +841,13 @@ CLOSED: [2026-12-29 Tue]
 Add sticking out: I confess - I discussed concepts with Claude and
 parts of the code were written by Claude under my direction.
 -> near the top of the readme and in "about", see +confession+.
-
+** DONE chat with allies
+CLOSED: [2027-01-02 Sat]
+- <tab> opens a window beside status window, here you have one channel
+  to chat with all your allies.
+- you type your message, hitting <return> sends it to all your allies.
+-> the allied humans in a network game. While the window is closed, new lines appear for a while. What was
+said, isn't saved.
 * bugs
 ** DONE still can train units in queue, if limit by number of farms is reached
 CLOSED: [2027-01-01 Fri]
@@ -954,11 +1033,20 @@ a menu with "continue", "new game" and "quit".
 a mine only becomes garbage, if there is nothing left at all. if it
 stays "exhausted", there has to be gold, nobody has found yet. idea:
 keep it as a hint, or let every exhausted mine become garbage.
-** SUGGESTED ships don't attack by themselves
+** DONE the crew of a ship fights
+CLOSED: [2027-01-02 Sat]
+- passengers with distance attacks (elves, amazons, wizards) shoot from the tile of the ship: at its target,
+  if it is in their reach, otherwise at the closest enemy. The ship never moves for them.
+- wizards also heal others on board.
+- only some at once, see the new property :decks: 4 on a ship, 1 on a paper ship.
+-> see =advance-crew= in attacks.lisp.
+** DONE ships don't attack by themselves
+CLOSED: [2027-01-02 Sat]
 since they can anchor, they have a task and don't count as warriors any
 more (see warrior-p). a ship with a cannon ignores enemies near, until
 it is attacked or gets an order. idea: only count real work as a task
 there.
+-> ships with a cannon attack enemies near by themselves now.
 ** DONE the seed isn't for everything
 CLOSED: [2026-12-29 Tue]
 the same seed results in the same landscape, but the resources and the
@@ -989,3 +1077,7 @@ file, and refuse each other one with a message, like the network does.
 ** SUGGESTED a building on hold can't be given up
 If nobody wants it any more, before it was paid, it still occupies the tile. An order to take it away could
 help, perhaps also for paid ones, with a part of the resources back.
+** SUGGESTED the last one of a player is hard to find
+A player is only defeated without any actors and buildings. If a single swordsman hides somewhere, the game goes
+on, until somebody finds him, also the computer players search for a long time. Ideas: who has neither
+buildings nor farmers any more is defeated, or is shown on the minimap after some minutes.

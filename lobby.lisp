@@ -57,6 +57,7 @@ has closed the window or if there is a problem."
   (loop with typed = nil
         with role = (lobby-role party)
         with note = (lobby-note party)
+        with open = nil
         until (raylib:window-should-close)
         do
            (attend party)
@@ -66,16 +67,20 @@ has closed the window or if there is a problem."
              (return t))
            (let* ((participants (participants party))
                   (index (own-index party))
-                  (buttons (start-buttons participants (raylib:get-screen-width)
-                                          (raylib:get-screen-height)
-                                          :role role :index index)))
+                  (buttons (if (setf open (open-list participants open nil nil))
+                               (style-buttons participants open (raylib:get-screen-width)
+                                              (raylib:get-screen-height))
+                               (start-buttons participants (raylib:get-screen-width)
+                                              (raylib:get-screen-height)
+                                              :role role :index index))))
              (multiple-value-bind (choice still-typed name)
                  (read-choice buttons typed (getf (nth index participants) :name))
-               (setf typed still-typed)
+               (setf typed still-typed
+                     open (open-list participants open choice (close-list-p)))
                (when name
                  (rename-player party name))
                (case (first choice)
-                 ((nil :name))
+                 ((nil :name :styles))
                  (:start
                   ;; it takes some seconds to create the world
                   (draw-start-screen participants :message "Creating the world ...")
@@ -88,7 +93,8 @@ has closed the window or if there is a problem."
                   (choose-in-lobby party choice))))
              (unless (raylib:window-should-close)
                (draw-start-screen (participants party) :role role :index (own-index party)
-                                                       :typed typed :note note)))))
+                                                       :typed typed :note note
+                                                       :open open)))))
 
 (defun host-game (participants)
   "Open a party with PARTICIPANTS and show its lobby. Return it, when the player starts the game,

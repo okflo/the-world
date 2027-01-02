@@ -26,7 +26,7 @@
                  :attacks (:pitchfork)
                  :tasks (:search :build :harvest :gather :repair :clear)
                  :cost (:grain 50) :training-seconds 20)
-    (:paper-ship :weight 5 :capacity 15 :tasks (:anchor)
+    (:paper-ship :weight 5 :capacity 15 :decks 1 :tasks (:anchor)
                  :seconds-per-tile 2.0 :terrain (:sea)
                  :cost (:wood 20) :training-seconds 8)
     (:swan       :weight 2 :seconds-per-tile 1.5 :sight 7 :terrain (:sea :meadow))
@@ -42,9 +42,9 @@
     (:amazon     :weight 7 :seconds-per-tile 1.5 :terrain (:land) :life 70
                  :attacks (:crossbow :dagger)
                  :cost (:grain 40 :gold 10) :training-seconds 20 :eats 2)
-    (:ship       :weight 2000 :capacity 100 :tasks (:anchor)
+    (:ship       :weight 2000 :capacity 100 :decks 4 :tasks (:anchor)
                  :seconds-per-tile 1.0 :sight 7 :terrain (:sea) :life 250
-                 :attacks (:cannon)
+                 :attacks (:cannon) :warrior-p t
                  :cost (:wood 150 :stone 50) :training-seconds 30)
     (:dwarf      :weight 9 :seconds-per-tile 1.7 :terrain (:land :mountain) :life 120
                  :at-home (:mountain :hills :stony-plain)
@@ -73,6 +73,7 @@
 :SIGHT             how far it sees in tiles, +SIGHT-DISTANCE+ if missing.
 :WEIGHT            how heavy it is. Without, it can't be carried by ships.
 :CAPACITY          the weight, it can carry. Only ships have it, see ships.lisp.
+:DECKS             how many of the ones on board can fight at once, none if missing.
 :COST              resources needed to train the actor in a building.
 :TRAINING-SECONDS  time needed for it.
 :EATS              grain needed per minute. Without, the actor needs none.

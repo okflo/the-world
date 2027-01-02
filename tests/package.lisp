@@ -17,6 +17,10 @@
                 #:order-valid-p #:+shared-orders+ #:+rules+ #:rules-checksum
                 #:search-games #:stop-search #:found-games #:split-address
                 #:add-guest #:remove-guest #:human-p #:submit-pause #:paused-by
+                ;; sounds and options
+                #:+sounds+ #:+played-sounds+ #:sound-property #:due-p #:play-sound #:change-volume
+                #:+volume+ #:+full-screen-p+ #:save-options #:read-options #:options-area
+                #:options-buttons #:slider-value #:new-enemies
                 ;; session
                 #:session #:host-session #:guest-session #:submit-order
                 #:advance-session #:receive-message #:messages #:different-p
@@ -57,7 +61,8 @@
                 ;; buildings and tasks
                 #:+queue-max+ #:place-building #:trainable-kinds #:train-problem
                 #:find-crew #:remove-dead
-                #:trading-partner-p #:trade-problem #:trade-route #:caravans-of #:+trade-rate+ #:oldest-building
+                #:trading-partner-p #:trade-problem #:trade-route #:caravans-of #:+trade-rate+ #:trade-factor #:trade-profit
+                #:home-outpost #:oldest-building
                 #:trade-routes #:route-way #:route-parts #:mixed-color #:building-activity
                 #:+legend+ #:legend-places #:legend-rows #:legend-start #:scroll-legend #:scrollbar-thumb
                 #:scrollbar-first #:legend-open-p
@@ -151,7 +156,7 @@
                 #:+save-version+ #:+unsaved-slots+ #:+map-letters+ #:find-actor
                 #:view-state #:restore-view #:make-game-view
                 ;; the menu for the game
-                #:+game-menu+ #:+missing-entries+ #:game-menu-open-p #:dialog
+                #:+game-menu+ #:game-menu-open-p #:dialog
                 #:leaving-p #:choose-in-game-menu #:toggle-pause #:browse-games #:hamburger-area #:game-menu-area
                 #:map-game-menu #:minimap-area
                 #:+components+ #:+tools+ #:+confession+ #:about-rows #:about-area #:about-back-area

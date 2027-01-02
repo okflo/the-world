@@ -37,6 +37,9 @@ it still exists."
                      (view-state view))))
     (setf (messages new) (messages view)
           (shown-news new) (shown-news view)
+          (sighted new) (sighted view)
+          (chat-text new) (chat-text view)
+          (shown-chat new) (shown-chat view)
           (turning new) (turning view)
           (compass-click new) (compass-click view)
           (legend-first new) (legend-first view)
@@ -93,10 +96,14 @@ window as values."
 
 ;;; Drawing
 
-(defun draw-notices (party)
-  "Draw at the lower border, what has happened recently."
-  (loop for (text) in (reverse (current-notices party))
-        for y downfrom (- (raylib:get-screen-height) 60) by 36
+(defun draw-notices (view)
+  "Draw at the lower border or above the chat, what has happened recently."
+  (loop for (text) in (reverse (current-notices (party view)))
+        for y downfrom (- (if (chat-text view)
+                              (nth-value 1 (chat-area))
+                              (- (raylib:get-screen-height) 24))
+                          36)
+          by 36
         for width = (+ (raylib:measure-text text +menu-font-size+) 20)
         do
            (draw-box (floor (- (raylib:get-screen-width) width) 2) y width 32)
@@ -109,7 +116,7 @@ window as values."
          (text (or pause-text
                    (when (waiting-for party)
                      (format nil "Waiting for ~A ..." (waiting-for party))))))
-    (draw-notices party)
+    (draw-notices view)
     (when text
       (multiple-value-call #'draw-box (status-area text))
       (draw-centered-text text (- (nth-value 1 (resume-area)) (if pause-text 60 20))

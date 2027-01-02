@@ -9,6 +9,9 @@
 (defparameter +trade-rate+ 5
   "How much gold a caravan brings for each minute, it was away. A farmer in a mine gets twice as much,
 see :HARVESTS of :MINE in +OVERLAYS+.")
+(defparameter +trade-bonus+ 1/50
+  "How much more gold a caravan brings for each tile between the outpost and the partner: with 1/50, it is
+twice as much for 50 tiles.")
 
 (defun trading-outpost-p (building)
   "Return true, if BUILDING (or nil) is a finished trading outpost."
@@ -58,17 +61,22 @@ trade with, or :outpost, if there is no trading outpost, or no way from there."
            (trading-outpost-p outpost)
            (eq (owner outpost) player)))))
 
-(defun trade-profit (world left-at)
-  "Return the gold for a caravan, that has left its outpost at the step LEFT-AT."
-  (per-minute +trade-rate+ (* +seconds-per-step+ (- (step-number world) left-at))))
+(defun trade-factor (partner home)
+  "Return, how many times as much gold per minute the trade between the coords PARTNER and HOME brings as
+one beside the outpost. Detours don't count."
+  (+ 1 (* +trade-bonus+ (distance partner home))))
+
+(defun trade-profit (world partner home left-at)
+  "Return the gold for a caravan, that has left its outpost at HOME for PARTNER at the step LEFT-AT."
+  (* (trade-factor partner home)
+     (per-minute +trade-rate+ (* +seconds-per-step+ (- (step-number world) left-at)))))
 
 (defmethod work-on-task (world actor seconds (name (eql :trade)) coords &rest arguments)
   (destructuring-bind (partner home left-at) arguments
-    (declare (ignore partner))
     ;; loading and unloading takes some time
     (when (<= (decf (task-seconds actor) seconds) 0)
       (when (equal coords home)
-        (incf (resource (owner actor) :gold) (trade-profit world left-at)))
+        (incf (resource (owner actor) :gold) (trade-profit world partner home left-at)))
       t)))
 
 (defun next-trade (world actor coords arguments)

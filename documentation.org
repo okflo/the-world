@@ -23,15 +23,16 @@ The game needs SBCL, Quicklisp and =cl-raylib=.
 #+end_src
 
 At the start screen one chooses the own name, the number of computer players
-(also with the keys 1 to 5), all colors, who is allied with whom, and if everybody
-starts on the same land or on different islands. There one can also load a saved game or
-leave the game.
+(also with the keys 1 to 5), all colors, how each computer plays (see [[*Computer players]]), who is
+allied with whom, and if everybody starts on the same land or on different islands. A computer player
+can also be /neutral/: it attacks nobody, until somebody attacks it, and then only this one is its enemy.
+There one can also load a saved game, change the options or leave the game.
 
 ** Playing via network
 
 - /Host game/ opens a lobby, where everybody appears, who joins. It shows the address the others
-  have to enter. The host chooses the number of computer players, their colors, all factions and
-  the islands, and starts the game.
+  have to enter. The host chooses the number of computer players, their colors and styles, all
+  factions and the islands, and starts the game.
 - /Join game/ lists all games found in the same network, a click joins one. One can also enter the
   address of the host, f.e. =10.0.0.5=, or =10.0.0.5:4000= for another port than =+port+=. This is
   necessary, if the host is somewhere else, or if the network or a firewall blocks the search.
@@ -44,6 +45,8 @@ leave the game.
   screen remembers both. While the connection of somebody hangs, everybody waits, and sees for whom.
 - If the host leaves, the game is over for all. The host is asked before, and everybody can still save
   it.
+- Tab opens a window beside the status to talk to all allies. Return sends the line, Tab or Escape closes the
+  window. If it is closed, new lines appear for a while as notices. What was said, isn't saved.
 - Everybody can save the game at any time, and host it again: with /Load game/ in the lobby. The others
   need the same names as in the saved game. Until they are there, computers play for them. The host
   plays for the one with the own name, or else for the one, who has saved it. If such a game
@@ -61,7 +64,8 @@ The button with three lines in the upper right corner unfolds it:
   Escape does both, too.
 - /Save/: choose a directory and a name, see [[*Saving and loading]]. Meanwhile the game
   waits. An existing file is only replaced, if the button says =Overwrite=.
-- /Options/: gray, there are none yet.
+- /Options/: how loud the sounds are, and if the game covers the whole screen. They are also at the start
+  screen, and remembered for the next time, see [[*Sounds and options]].
 - /About/: the version of the game, everything it contains and was made with, and the licenses. It is
   also at the start screen.
 - /Surrender/: go back to the start screen, but ask before: "Are you sure you want to surrender?" With
@@ -125,6 +129,8 @@ The keys for actions of the selected actors use the tile under the pointer.
 |-----------------+------------------------------------------------------------------------------|
 | Escape          | pause the game and let it go on; in dialogs: go back                         |
 | M               | send the selected actors, like the right mouse button, also with Shift       |
+| F11             | switch to the full screen and back, everywhere but in the file browser       |
+| Tab             | in a network game: talk to the allies, and close the window again            |
 | A               | attack                                                                       |
 | G               | search for gold                                                              |
 | V               | harvest                                                                      |
@@ -177,6 +183,7 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =sights.lisp=         | animals to look at, not part of the world                     |
 | =glimpses.lisp=       | short moves of idle actors, not part of the world             |
 | =effects.lisp=        | what is seen, where attacks hit, not part of the world        |
+| =sounds.lisp=         | loads and plays sounds (GUI)                                  |
 | =load-assets.lisp=    | textures and shaders (GUI)                                    |
 | =the-world.lisp=      | the class =world=, starting places, the steps of time         |
 | =movement.lisp=       | finding and following ways                                    |
@@ -190,18 +197,22 @@ They are listed in the order, in which they are loaded. Dependencies are declare
 | =economy.lisp=        | harvesting, growing and eating                                |
 | =trade.lisp=          | caravans between trading outposts, villages and cities        |
 | =orders.lisp=         | all orders                                                    |
+| =styles.lisp=         | the styles of computer players                                |
 | =computer.lisp=       | computer players                                              |
 | =computer-ships.lisp= | how they cross the sea                                        |
+| =tactics.lisp=        | how the better ones fight, settle and sail                    |
 | =game.lisp=           | who takes part in a game                                      |
 | =connection.lisp=     | sends and receives messages via TCP                           |
 | =network.lisp=        | host and guests, lobby, returning, searching for games        |
 | =session.lisp=        | one game on several computers, but without the network itself |
 | =saving.lisp=         | saving and loading the state of a game                        |
 | =gui.lisp=            | camera, input, menus and drawing                              |
+| =options.lisp=        | the options and the full screen (GUI)                         |
 | =about.lisp=          | the version, all components and their licenses (GUI)          |
 | =game-menu.lisp=      | the menu of the game: pause, save, surrender (GUI)            |
 | =file-browser/=       | a library of its own, see [[*The file browser]]                   |
 | =start-screen.lisp=   | the start screen and the main function =the-world=            |
+| =chat.lisp=           | the window to talk to allies (GUI)                            |
 | =party-view.lisp=     | what the player sees of the others in a network game (GUI)    |
 | =lobby.lisp=          | hosting and joining a game (GUI)                              |
 | =main.lisp=           | the main function of the delivered game, errors, self-test    |
@@ -341,6 +352,9 @@ libraries are =usocket= and =bordeaux-threads=.
 - The world is sent as a saved game. It can also be saved by everybody, =offer-saved-game= puts it
   into the lobby, and =start-party= continues it. Its participants have =:saved= (the first one) and
   =:absent= (whoever isn't there yet).
+- /Chat/: =say= sends a line to the host, who passes it on to all human allies of the speaker (=pass-on=), and to
+  nobody else. It is cleaned (=clean-chat=) and has at most =+chat-length+= letters. As it has nothing to do with
+  the world, it isn't an order, and it isn't saved.
 - Nothing is encrypted, and guests have the whole world, also what is in the fog.
 - =connect= has its own timeout: the one of =usocket= does nothing on Windows, and on Linux it hides,
   that the other computer has refused at once.
@@ -524,7 +538,7 @@ meanwhile, and with a =:radius= all enemies around the place, where it arrives.
   also after winning, unless another enemy is near. With an order they follow to the end and stay
   there.
 - If an enemy can't be reached, f.e. behind a river, they go back, too, and don't try it again
-  by themselves, until it moves (=given-up=).
+  by themselves, until it moves (=given-up=). To find that out doesn't take the whole land (=search-limit=).
 - Who is attacked defends itself.
 - Defence towers fire by themselves with all of their attacks. Before, an enemy has to be in reach for
   =:alert-seconds= (=alertness=). Without enemies, they calm down in the same time. Then each of
@@ -576,6 +590,11 @@ anchored beside a tile, where a harbour could be built, or in an own harbour. Wh
 on board is only in the =passengers= of the ship and not in the world. If the ship sinks,
 all of them are lost.
 
+The ones on board with distance attacks or spells fight from there, see =advance-crew= in =attacks.lisp=: at the
+target of the ship, if they reach it, otherwise at the closest enemy. They also heal each other. Only the
+first ones on board can do so, as many as the ship has =:decks=. The ship never moves for them, and they can't be
+hit, only the ship. A ship with a cannon fights by itself like any warrior, when there is nothing else to do.
+
 ** Riding
 
 Amazons can ride on dragons and colibris (=:riders=, see =riding.lisp=). The amazon waits, while the
@@ -599,9 +618,10 @@ the partner, or use the button "Trade". There has to be a way on land without mo
 
 Both directions are one task, =:trade=, after each the next one follows (=next-trade=). Its arguments
 are the partner, the outpost, and the step of time, when the caravan has left the outpost. When it is
-back, it brings =+trade-rate+= gold for each minute since then: half of what a farmer digs in a mine. So a
-long way brings as much per minute as a short one, but it is more dangerous: caravans can't defend
-themselves. Without the partner or the outpost, the trade ends. The caravan goes on by itself in a loaded
+back, it brings =+trade-rate+= gold for each minute since then: half of what a farmer digs in a mine. Far
+trade is rewarded: each tile between the outpost and the partner adds =+trade-bonus+= (=trade-factor=), so
+it is twice as much per minute for 50 tiles. The distance counts, not the way, so detours are useless. While a
+partner is chosen, the bonus is shown. But a long way is more dangerous: caravans can't defend themselves. Without the partner or the outpost, the trade ends. The caravan goes on by itself in a loaded
 game, as all of this is part of its task.
 
 The routes (=trade-routes=) are drawn with smaller dots in another tint than the other ways.
@@ -621,24 +641,31 @@ Players in the same faction are allied (=allied-p=). Before a game, the particip
 plain plists like
 
 #+begin_src lisp
-(:name "Computer 1" :color (210 40 40) :faction :other :computer t)
+(:name "Computer 1" :color (210 40 40) :faction :other :computer t :style :brutal)
 #+end_src
 
 The functions in =game.lisp= return a changed copy of the list, =start-game= makes a world
 of it. If the first participant has =:islands t=, everybody starts on another island, as long
 as there are enough.
 
+Players with the faction =:neutral= (=neutral-p=) aren't even allied with each other. Nobody attacks them by itself, and
+they attack nobody: this is decided by =at-war-p=, and =enemy-p= uses it. But with an order, they can be attacked
+(=attackable-p=), only not with the right mouse button alone, as this could happen by mistake. The first hit
+provokes them (=provoke=): the id of the attacker gets into =provoked-by=, and from now on, both are at war, but
+nobody else.
+
 What happens to a player is in its =news=: another player was found for the first time (=:found=),
-or an actor is lost (=:lost=). They are plain data with increasing numbers, written by =add-news=, and
+an actor is lost (=:lost=), or a neutral player was provoked (=:provoked=). They are plain data with increasing numbers, written by =add-news=, and
 a part of the world, so they are the same on all computers. The GUI shows the new ones as messages
 (=show-news=).
 
 ** Computer players
 
-They use the same orders as everybody else and only know, what their player knows. Every
-=+thinking-seconds+=, =think= returns a list of orders. It doesn't change anything, and
-nothing is planned ahead: what to do next always follows from the state of the world. The
-parts of it are functions called =think-of-...=:
+They use the same orders as everybody else and only know, what their player knows: also how large a land is or
+where nobody has been, they only conclude from the explored part of it (=survey=). Every
+=+thinking-seconds+=, but not all of them in the same step, =think= returns a list of orders. It doesn't change anything, and
+nothing is planned ahead: what to do next always follows from the state of the world. The better ones
+need more, see [[*Tactics]]. The parts of it are functions called =think-of-...=:
 
 1. /Farmers/: repair, build the next missing one of =wanted-buildings=, clear up,
    search for gold, and harvest, what is needed most. The wanted buildings are enough farms for
@@ -655,6 +682,47 @@ parts of it are functions called =think-of-...=:
 5. /Ships/: if no enemy is known on the own land, build a harbour and a ship. The ship
    explores the sea, brings a crew to a foreign land, and picks it up again, when nothing is
    left to do there.
+
+If a building waits for a resource, only buildings, that don't need it, are begun. So a trading outpost, that waits
+for gold, doesn't prevent the mine, that digs it.
+
+*** Styles
+
+Each computer player has a =style=, chosen at the start screen. =+styles+= in =styles.lisp= defines, what is
+special about them. All other values are the ones of the variables for computer players (=style-value=).
+
+| Style       | Name            | How it plays                                                                      |
+|-------------+-----------------+-----------------------------------------------------------------------------------|
+| =:beginner= | Beginner        | the default: eight farms, a small army, always to the closest enemy               |
+| =:settler=  | Settler         | founds up to eight colonies with towers                                           |
+| =:trader=   | Trader          | two outposts and twelve caravans to far partners, later many dragons              |
+| =:admiral=  | Admiral         | a fleet with elves, amazons and wizards on board                                  |
+| =:raider=   | Raider          | attacks early, again and again, with few warriors                                 |
+| =:fortress= | Fortress        | many defence towers, attacks late                                                 |
+| =:stealth=  | Stealth fighter | one scout, that hides from everybody, and then a large army at once               |
+| =:brutal=   | Brutal          | the strongest economy and up to half of its actors in an army, from several sides |
+
+Nobody of them cheats. A new style only needs an entry there.
+
+*** Tactics
+
+=command= in =tactics.lisp= is called after =think= and gives more orders. Other than =think= it has a memory, in the slots
+of the =computer=: =assaults=, =last-sides=, =caution=, =seeking-p= and =colonies=. All of them are plain data and saved.
+
+- /The target/ (=choose-target=): the building, that is worth most (=+target-values+=) compared with the =power= of
+  everybody known around it, and with its distance. So it spots a weakness.
+- /An assault/ goes through stages (=continue-assault=): far away, the whole army first meets on the way
+  (=:rally=), with the pace of the slowest. Then squads of =+assault-squad+= go to different sides of the target (=:march=),
+  preferably not the same ones as last time (=best-sides=). When all have arrived, they attack at once (=:strike=),
+  each the closest enemy, wizards first. Whoever meets a strong enemy on the way, fights there with the
+  others (=:skirmish=). If the enemies there are too strong, they go home (=:retreat=), and the next army is larger.
+- /The size/ of an army (=wanted-army=) depends on the style, the distance and the last defeats.
+- /At home/, only as many as necessary fight against intruders (=enough-defenders=).
+- /Seeking/: as long as no building of an enemy is known, up to half of the warriors look for it.
+- /Colonies/ (=lead-colonies=) are far from other buildings, where there is wood, stone or gold, with the
+  buildings of =+colony-plan+=.
+- /Warships/ (=lead-fleet=) get repaired in the harbour, take shooters on board there, explore the sea and attack,
+  what is weaker than the fleet.
 
 When writing such a function, never sort or change a list, that was passed to it, without
 =copy-list=: also the result of =remove-if-not= may share its end with the original.
@@ -700,6 +768,19 @@ editor:
   =restore-game=.
 - Saved games of other versions don't have to be loaded for now, so nothing is converted or tested
   for them.
+
+** Sounds and options
+
+=play-sound= plays a sound of =+sounds+=: a bling with each message (=show-message=), and a horn, when an enemy appears
+outside of the visible part of the map (=watch-out=). A message tells then, who it is, and in which
+direction, as on the compass: "Enemies in the north-east: Orc (2), Elf". It comes without the bling, unless
+the horn has to wait. The same sound has to wait for its =:gap=, so a large
+army isn't a whole orchestra. Without a device for sounds, everything is just silent. The sounds are made by
+=assets/make-sounds.py=.
+
+The options are in =options.txt=, on Linux in =~/.config/the-world/=, on Windows in the directory for the data of applications.
+They belong to the player in front of the screen, not to a game. The full screen is a window without a border, that
+covers everything, so nothing flickers, and the resolution of the screen stays as it is.
 
 ** The file browser
 
@@ -968,16 +1049,18 @@ In =connection.lisp= and =network.lisp=:
 | =+silence-seconds+=    | =15=       |   | without any message for so long, the connection is lost  |
 | =+notice-seconds+=     | =8=        |   | how long notices are shown                               |
 | =+search-seconds+=     | =1.5=      |   | how often hosts are searched                             |
+| =+chat-length+=        | =100=      |   | most letters of a line of the chat                       |
+| =+chat-size+=          | =50=       |   | how many lines of it are kept                            |
 | =+rules+=              | list       |   | all variables, that have to be the same on all computers |
 
 *** Participants
 
 In =game.lisp=:
 
-| Variable              | Default         |   | Effect                                                          |
-|-----------------------+-----------------+---+-----------------------------------------------------------------|
-| =+factions+=          | =(:own :other)= | G | the factions to choose from, the first is the one of the player |
-| =+default-computers+= | =1=             | G | how many computer players are offered first                     |
+| Variable              | Default                  |   | Effect                                                                                    |
+|-----------------------+--------------------------+---+-------------------------------------------------------------------------------------------|
+| =+factions+=          | =(:own :other :neutral)= | G | the factions to choose from, the first is the one of the player; humans are never neutral |
+| =+default-computers+= | =1=                      | G | how many computer players are offered first                                               |
 
 *** Players
 
@@ -1054,10 +1137,11 @@ In =buildings.lisp=, =tasks.lisp= and =economy.lisp=:
 
 In =trade.lisp=:
 
-| Variable           | Default            |   | Effect                                       |
-|--------------------+--------------------+---+----------------------------------------------|
-| =+trading-places+= | =(:village :city)= |   | the kinds of tiles, everybody can trade with |
-| =+trade-rate+=     | =5=                |   | gold for each minute, a caravan was away     |
+| Variable           | Default            |   | Effect                                            |
+|--------------------+--------------------+---+---------------------------------------------------|
+| =+trading-places+= | =(:village :city)= |   | the kinds of tiles, everybody can trade with      |
+| =+trade-rate+=     | =5=                |   | gold for each minute, a caravan was away          |
+| =+trade-bonus+=    | =1/50=             |   | how much more it is for each tile of the distance |
 
 *** Fighting
 
@@ -1073,6 +1157,7 @@ In =attacks.lisp=:
 | =+shot-rest+=      | =1.6=   |   | how long a hit is remembered, to show its effect                                                         |
 | =+building-top+=   | =0.35=  |   | how far above the center of the tile the shots of towers start                                           |
 | =+ways-per-step+=  | =2=     |   | how many ways to enemies are searched at most in one step; less means less stutter, but slower reactions |
+| =+search-area+=    | =6=     |   | to chase somebody, who can't be reached, that many times the square of the distance are examined at most |
 
 *** Computer players
 
@@ -1100,17 +1185,48 @@ In =computer.lisp=:
 | =+computer-tiles+=        | =5000=                             | G | how many tiles around the home are taken into account                       |
 | =+computer-repair+=       | =0.7=                              |   | buildings with less than this part of their life are repaired               |
 
+| =+computer-wealth+=   | =(:wood 450 :stone 300 :grain 500)= |   | with more than that, the better ones want further barracks                                   |
+| =+computer-barracks+= | =5=                                 |   | how many barracks they want at most then                                                     |
+| =+computer-seekers+=  | =8=                                 |   | how many warriors look for the enemies at most, as long as the better ones haven't found any |
+| =+computer-spread+=   | =15=                                |   | how far apart the goals of these are                                                         |
+
+In =styles.lisp=:
+
+| Variable            | Default |   | Effect                                                               |
+|---------------------+---------+---+----------------------------------------------------------------------|
+| =+styles+=          | /list/  |   | the styles to choose from, see [[*Styles]]; the first one is the default |
+| =+style-variables+= | /list/  |   | which variable is used, if a style doesn't tell a property           |
+
+In =tactics.lisp=:
+
+| Variable             | Default                                                 |   | Effect                                                     |
+|----------------------+---------------------------------------------------------+---+------------------------------------------------------------|
+| =+assault-distance+= | =10=                                                    |   | how far from its target an army gathers                    |
+| =+assault-rally+=    | =24=                                                    |   | how many steps before a far target the whole army meets    |
+| =+assault-seconds+=  | =150=                                                   |   | so long it waits for stragglers, and longer on a long way  |
+| =+assault-courage+=  | =1.3=                                                   |   | it retreats, if the enemies are that many times as strong  |
+| =+assault-caution+=  | =6=                                                     |   | how many warriors more the next army needs after a defeat  |
+| =+assault-way+=      | =5=                                                     |   | for that many tiles to the target, it needs one more       |
+| =+assault-squad+=    | =5=                                                     |   | how many warriors go together                              |
+| =+assault-sides+=    | =3=                                                     |   | from how many sides they attack at once                    |
+| =+assault-waves+=    | =2=                                                     |   | how many armies are on their way at once                   |
+| =+target-values+=    | /list/                                                  |   | how much they would like to destroy the kinds of buildings |
+| =+colony-plan+=      | =(:farm :sawmill :defence-tower :mine :farm :barracks)= |   | the buildings of a colony                                  |
+| =+colony-distance+=  | =15=                                                    |   | how far it is from all other buildings                     |
+| =+colony-size+=      | =5=                                                     |   | how far its buildings are from its center                  |
+
 *** Computer players at sea
 
 In =computer-ships.lisp=:
 
-| Variable                       | Default |   | Effect                                                                      |
-|--------------------------------+---------+---+-----------------------------------------------------------------------------|
-| =+computer-crew+=              | =6=     |   | how many warriors besides the guards are needed to cross the sea            |
-| =+computer-sea+=               | =500=   |   | how many tiles a sea needs to be worth a harbour                            |
-| =+computer-island+=            | =150=   |   | how many tiles a foreign land needs to be worth a visit                     |
-| =+computer-explored+=          | =0.7=   |   | a foreign land is left, if this part of it is explored and nobody was found |
-| =+computer-expedition-scouts+= | =2=     |   | how many warriors explore a foreign land at once                            |
+| Variable                       | Default |   | Effect                                                                         |
+|--------------------------------+---------+---+--------------------------------------------------------------------------------|
+| =+computer-crew+=              | =6=     |   | how many warriors besides the guards are needed to cross the sea               |
+| =+computer-sea+=               | =500=   |   | how many tiles a sea needs to be worth a harbour                               |
+| =+computer-island+=            | =150=   |   | how many tiles a foreign land needs to be worth a visit                        |
+| =+computer-explored+=          | =0.7=   |   | a foreign land is left, if this part of it is explored and nobody was found    |
+| =+computer-horizon+=           | =4=     |   | how many tiles they expect behind each explored one at the edge of the unknown |
+| =+computer-expedition-scouts+= | =2=     |   | how many warriors explore a foreign land at once                               |
 
 *** Animals
 
@@ -1200,14 +1316,35 @@ In =gui.lisp=:
 
 In =game-menu.lisp=, =+pause-paleness+= in =load-assets.lisp=:
 
-| Variable            | Default      |   | Effect                                                                                  |
-|---------------------+--------------+---+-----------------------------------------------------------------------------------------|
-| =+game-menu+=       | /list/       |   | names and texts of its entries                                                          |
-| =+missing-entries+= | =(:options)= |   | the ones, that are gray, as they don't exist yet                                        |
-| =+game-menu-width+= | =180=        |   | width of the menu                                                                       |
-| =+save-directory+=  | =nil=        |   | directory offered first to save and load, nil is the home directory; later the last one |
-| =+save-type+=       | ="world"=    |   | end of the names of saved games                                                         |
-| =+pause-paleness+=  | =0.35=       | W | how pale a paused game is, from 0 to 1                                                  |
+| Variable            | Default   |   | Effect                                                                                  |
+|---------------------+-----------+---+-----------------------------------------------------------------------------------------|
+| =+game-menu+=       | /list/    |   | names and texts of its entries                                                          |
+| =+game-menu-width+= | =180=     |   | width of the menu                                                                       |
+| =+save-directory+=  | =nil=     |   | directory offered first to save and load, nil is the home directory; later the last one |
+| =+save-type+=       | ="world"= |   | end of the names of saved games                                                         |
+| =+pause-paleness+=  | =0.35=    | W | how pale a paused game is, from 0 to 1                                                  |
+
+*** Sounds and options
+
+In =sounds.lisp=, =options.lisp= and =gui.lisp=:
+
+| Variable             | Default |   | Effect                                                                                        |
+|----------------------+---------+---+-----------------------------------------------------------------------------------------------|
+| =+sounds+=           | /list/  | W | the file of each sound, its =:volume= and the =:gap= in seconds, until it may be played again |
+| =+volume+=           | =0.7=   |   | how loud all of them are, from 0 to 1; changed in the options                                 |
+| =+sighting-seconds+= | =30=    |   | after so many seconds out of sight, an enemy lets the horn blow again                         |
+| =+full-screen-p+=    | =nil=   |   | true, if the game covers the whole screen; changed in the options                             |
+| =+options-width+=    | =560=   |   | width of the box with the options                                                             |
+| =+options-height+=   | =300=   |   | its height                                                                                    |
+
+*** Chat
+
+In =chat.lisp=:
+
+| Variable       | Default |   | Effect                  |
+|----------------+---------+---+-------------------------|
+| =+chat-width+= | =420=   |   | width of the window     |
+| =+chat-rows+=  | =8=     |   | how many lines it shows |
 
 *** Saved games
 
@@ -1388,13 +1525,15 @@ In =gui.lisp=:
 
 In =start-screen.lisp=:
 
-| Variable            | Default |   | Effect                                   |
-|---------------------+---------+---+------------------------------------------|
-| =+start-width+=     | =820=   |   | width of the panel                       |
-| =+start-margin+=    | =30=    |   | space between its border and its content |
-| =+start-tiles+=     | /list/  |   | kinds of tiles in the background         |
-| =+start-tile-size+= | =128=   |   | their size in pixels                     |
-| =+name-length+=     | =12=    |   | most letters of a name                   |
+| Variable             | Default |   | Effect                                     |
+|----------------------+---------+---+--------------------------------------------|
+| =+start-width+=      | =1000=  |   | width of the panel                         |
+| =+start-margin+=     | =30=    |   | space between its border and its content   |
+| =+style-row-height+= | =40=    |   | height of a line in the list of the styles |
+| =+style-list-width+= | =660=   |   | its width                                  |
+| =+start-tiles+=      | /list/  |   | kinds of tiles in the background           |
+| =+start-tile-size+=  | =128=   |   | their size in pixels                       |
+| =+name-length+=      | =12=    |   | most letters of a name                     |
 
 *** About
 
@@ -1422,41 +1561,45 @@ In =lobby.lisp=:
 They are no settings, but caches, tables of the implementation or states. Changing them breaks
 something.
 
-| Variable                            | Content                                                             |
-|-------------------------------------+---------------------------------------------------------------------|
-| =+tile-width+=                      | width of a tile in pixels, a constant, as the images have this size |
-| =+tile-height+=                     | its height                                                          |
-| =+unknown-tile+=                    | what =get-tile= returns outside of the map                          |
-| =+root+=                            | directory of the delivered game, nil in the REPL                    |
-| =+log-name+=                        | file for errors in the directory for data of the user               |
-| =+version+=                         | version of the game, from =the-world.asd=                           |
-| =file-browser::+windows-p+=         | true, if paths are the ones of Windows                              |
-| =+save-version+=                    | version of the format of saved games                                |
-| =+unsaved-slots+=                   | what isn't saved by itself, see [[*Saving and loading]]                 |
-| =+saved-classes+=                   | classes, whose objects are saved in place                           |
-| =+64-bits+=                         | highest number with 64 bits, a constant                             |
-| =+32-bits+=                         | highest number with 32 bits, a constant                             |
-| =+last-world+=                      | the world of the last game in the window, useful for looking at it  |
-| =+directions+=                      | the 8 neighbours                                                    |
-| =+circles+=                         | cache of =circle=                                                   |
-| =+number-keys+=                     | the keys from 0 to 9                                                |
-| =+tile-textures+=                   | textures of the tiles                                               |
-| =+actor-textures+=                  | textures of the actors                                              |
-| =+overlay-textures+=                | textures of the buildings                                           |
-| =+symbol-textures+=                 | textures of the symbols of the tasks                                |
-| =+sight-textures+=                  | textures of the animals                                             |
-| =+front-textures+=                  | hills and trees without the ground                                  |
-| =+compass+=                         | texture of the compass                                              |
-| =+ripple-shader+=                   | shader of the water                                                 |
-| =+ripple-time+=                     | its variable for the time                                           |
-| =+fog-shader+=                      | shader of the fog                                                   |
-| =+fog-time+=                        | its variable for the time                                           |
-| =+gray-shader+=                     | shader for a paused game                                            |
-| =map-generation::*tile-kinds*=      | all kinds of tiles, that can be generated                           |
-| =map-generation::*gradients*=       | directions for the noise                                            |
-| =map-generation::*4-neighbours*=    | the 4 neighbours                                                    |
-| =map-generation::*8-neighbours*=    | the 8 neighbours                                                    |
-| =map-generation::*kind-characters*= | letters for =print-map=                                             |
+| Variable                            | Content                                                                 |
+|-------------------------------------+-------------------------------------------------------------------------|
+| =+tile-width+=                      | width of a tile in pixels, a constant, as the images have this size     |
+| =+tile-height+=                     | its height                                                              |
+| =+unknown-tile+=                    | what =get-tile= returns outside of the map                              |
+| =+root+=                            | directory of the delivered game, nil in the REPL                        |
+| =+log-name+=                        | file for errors in the directory for data of the user                   |
+| =+options-name+=                    | file for the options in the directory for the configuration of the user |
+| =+borderless-flag+=                 | the flag of raylib for a window without border, that covers the screen  |
+| =+loaded-sounds+=                   | the sounds, as raylib has loaded them                                   |
+| =+played-sounds+=                   | when each of them was played last                                       |
+| =+version+=                         | version of the game, from =the-world.asd=                               |
+| =file-browser::+windows-p+=         | true, if paths are the ones of Windows                                  |
+| =+save-version+=                    | version of the format of saved games                                    |
+| =+unsaved-slots+=                   | what isn't saved by itself, see [[*Saving and loading]]                     |
+| =+saved-classes+=                   | classes, whose objects are saved in place                               |
+| =+64-bits+=                         | highest number with 64 bits, a constant                                 |
+| =+32-bits+=                         | highest number with 32 bits, a constant                                 |
+| =+last-world+=                      | the world of the last game in the window, useful for looking at it      |
+| =+directions+=                      | the 8 neighbours                                                        |
+| =+circles+=                         | cache of =circle=                                                       |
+| =+number-keys+=                     | the keys from 0 to 9                                                    |
+| =+tile-textures+=                   | textures of the tiles                                                   |
+| =+actor-textures+=                  | textures of the actors                                                  |
+| =+overlay-textures+=                | textures of the buildings                                               |
+| =+symbol-textures+=                 | textures of the symbols of the tasks                                    |
+| =+sight-textures+=                  | textures of the animals                                                 |
+| =+front-textures+=                  | hills and trees without the ground                                      |
+| =+compass+=                         | texture of the compass                                                  |
+| =+ripple-shader+=                   | shader of the water                                                     |
+| =+ripple-time+=                     | its variable for the time                                               |
+| =+fog-shader+=                      | shader of the fog                                                       |
+| =+fog-time+=                        | its variable for the time                                               |
+| =+gray-shader+=                     | shader for a paused game                                                |
+| =map-generation::*tile-kinds*=      | all kinds of tiles, that can be generated                               |
+| =map-generation::*gradients*=       | directions for the noise                                                |
+| =map-generation::*4-neighbours*=    | the 4 neighbours                                                        |
+| =map-generation::*8-neighbours*=    | the 8 neighbours                                                        |
+| =map-generation::*kind-characters*= | letters for =print-map=                                                 |
 
 ** Properties of the kinds
 
@@ -1503,6 +1646,7 @@ something.
 | =:sight=            | how far it sees, otherwise =+sight-distance+=                                               |
 | =:weight=           | without, no ship can carry it                                                               |
 | =:capacity=         | the weight, it can carry itself                                                             |
+| =:decks=            | how many of the ones on board can fight at once                                             |
 | =:riders=           | kinds of actors, one of which can ride on it                                                |
 | =:rider-attacks=    | attacks, that the rider uses from there                                                     |
 | =:cost=             | resources needed to train it                                                                |
@@ -1512,7 +1656,7 @@ something.
 | =:attacks=          | its attacks, the preferred one first                                                        |
 
 Who has attacks, but no tasks, is a warrior, see =warrior-p=. Only warriors attack by
-themselves. Dwarfs are both, warriors and miners: with nothing to do, they fight. Ships have the task =:anchor=, so they are none and need an order.
+themselves. Dwarfs are both, warriors and miners: with nothing to do, they fight. Ships with cannons, too.
 
 *** Attacks: =+attacks+= in =attacks.lisp=
 

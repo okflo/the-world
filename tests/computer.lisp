@@ -50,6 +50,27 @@ Wood and gold are enough for a long game."
       (set-stock player :wood 100 :stone 100)
       (is equal '(1 1) (fourth (assoc :build (think world computer))) "Then it goes on"))))
 
+(define-test mine-for-a-building-on-hold
+  :parent computer
+  (without-needs
+    (let* ((world (draw-world "......." "......." "...h..."))
+           (player (anna world))
+           (farmers (loop repeat 2 collect (place-actor world player :farmer '(1 1))))
+           (computer (add-computer world player))
+           (site (place-building world player :trading-outpost (tile-at world 1 1))))
+      (setf (the-world::unpaid-p site) t
+            (resource (tile-at world 3 2) :gold) 500)
+      (the-world::explore world player '(1 1) 5)
+      (order world player :search (list (id (first farmers))) '(3 2))
+      (advance world 60)
+      (true (known-resource player (tile-at world 3 2) :gold))
+      (set-stock player :wood 500 :stone 500 :grain 0 :gold 0)
+      (let ((+computer-plan+ '((:eyrie) (:mine :gold))))
+        (is equal '(:mine (3 2)) (cddr (assoc :build (think world computer)))
+            "Otherwise it would wait for the gold forever"))
+      (let ((+computer-plan+ '((:trading-outpost) (:trading-outpost))))
+        (false (assoc :build (think world computer)) "That needs gold, too")))))
+
 (define-test first-order
   :parent computer
   (without-fog
@@ -323,7 +344,7 @@ Wood and gold are enough for a long game."
       (set-stock player :wood 100 :stone 300 :grain 1000 :gold 100)
       (is = 500 (getf (saved-for-building world computer) :stone))
       (let ((actors (player-actors world player)))
-        (flet ((stock (resource &rest savings) (wanted-stock resource actors savings)))
+        (flet ((stock (resource &rest savings) (wanted-stock player resource actors savings)))
           (is = 520 (stock :stone :stone 500) "Something is left for a new sawmill")
           (is = 150 (stock :stone) "The usual stock")
           (is = 150 (stock :stone :stone 20))))
@@ -387,10 +408,10 @@ Wood and gold are enough for a long game."
         (flet ((orders () (think world computer)))
           ;; there is no wood in sight, so somebody has to look for it
           (is equal '(:move) (mapcar #'first (orders)))
-          (is equal (list (list :move (list 1) '(6 0))) (orders)
-              "The closest unknown place, by the farmer, as there is nobody else")
+          (is equal (list (list :move (list 1) '(5 0))) (orders)
+              "To the edge of the unknown, by the farmer, as there is nobody else")
           (let ((scout (place-actor world bert :swordsman '(1 0))))
-            (is equal (list (list :move (list (id scout)) '(6 0))) (orders))
+            (is equal (list (list :move (list (id scout)) '(5 0))) (orders))
             (is equal (list scout)
                 (scouts computer (player-actors world bert)))
             (loop repeat +computer-guards+

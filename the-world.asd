@@ -5,7 +5,7 @@
                                 (or *load-truename* *compile-file-truename*)))
 (asdf:defsystem
     :the-world
-  :version "0.4"
+  :version "0.5"
   :license "zlib"
   :depends-on (:cl-raylib :cffi :file-browser :usocket :bordeaux-threads :babel)
   :in-order-to ((asdf:test-op (asdf:test-op :the-world/tests)))
@@ -55,14 +55,18 @@
                 :depends-on ("packages" "features" "map" "players" "actors"
                              "the-world" "movement" "buildings" "attacks" "tasks"
                              "ships" "trade"))
+               (:file "styles" :depends-on ("packages" "players"))
                (:file "computer"
                 :depends-on ("packages" "resources" "map" "players" "actors"
                              "chance" "the-world" "movement" "exploring" "buildings"
-                             "ships" "attacks" "tasks" "economy" "orders"))
+                             "ships" "attacks" "tasks" "economy" "orders" "styles"))
                (:file "computer-ships"
                 :depends-on ("packages" "map" "players" "actors" "the-world" "ships"
                              "geography" "exploring" "attacks" "tasks" "orders"
                              "computer"))
+               (:file "tactics"
+                :depends-on ("packages" "attacks" "ships" "geography" "styles" "computer"
+                             "computer-ships"))
                (:file "game"
                 :depends-on ("packages" "players" "actors" "the-world" "computer"))
                (:file "session"
@@ -75,20 +79,24 @@
                (:file "network"
                 :depends-on ("packages" "features" "players" "actors" "computer"
                              "computer-ships" "game" "session" "saving" "connection"))
+               (:file "sounds" :depends-on ("packages" "the-world" "load-assets"))
                (:file "gui"
-                :depends-on ("packages" "features" "exploring" "sights" "glimpses" "effects" "load-assets" "map" "actors" "the-world"
+                :depends-on ("packages" "features" "sounds" "exploring" "sights" "glimpses" "effects" "load-assets" "map" "actors" "the-world"
                              "movement" "buildings" "attacks" "tasks" "economy"
                              "orders" "computer" "game" "ships" "saving" "session"
                              "network"))
-               (:file "about" :depends-on ("packages" "features" "gui"))
+               (:file "options" :depends-on ("packages" "sounds" "gui"))
+               (:file "about" :depends-on ("packages" "features" "gui" "options"))
                (:file "game-menu"
-                :depends-on ("packages" "load-assets" "saving" "gui" "about"))
+                :depends-on ("packages" "load-assets" "saving" "gui" "options" "about"))
                (:file "start-screen"
                 :depends-on ("packages" "load-assets" "players" "the-world" "game"
                              "gui" "game-menu"))
                (:file "party-view"
                 :depends-on ("packages" "session" "network" "gui" "game-menu"
                              "start-screen"))
+               (:file "chat"
+                :depends-on ("packages" "network" "sounds" "gui" "start-screen" "party-view"))
                (:file "lobby"
                 :depends-on ("packages" "game" "network" "gui" "start-screen"
                              "party-view"))
@@ -130,6 +138,10 @@
                (:file "session")
                (:file "network")
                (:file "game-menu")
+               (:file "sounds" :depends-on ("package" "helpers"))
+               (:file "options" :depends-on ("package" "helpers"))
+               (:file "chat" :depends-on ("package" "helpers" "network"))
+               (:file "styles" :depends-on ("package" "helpers"))
                (:file "about")
                (:file "lobby")
                (:file "main")

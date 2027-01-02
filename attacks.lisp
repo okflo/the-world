@@ -110,7 +110,12 @@ where they were. Then they go back.")
   (< (life object) (max-life object)))
 
 (defun enemy-p (player object)
-  "Return true, if OBJECT belongs to a player, who isn't allied with PLAYER."
+  "Return true, if OBJECT belongs to a player, who is at war with PLAYER, so it is attacked without an
+order."
+  (and (owner object) (at-war-p player (owner object))))
+
+(defun attackable-p (player object)
+  "Return true, if PLAYER may order to attack OBJECT: an enemy, or somebody neutral."
   (and (owner object) (not (allied-p player (owner object)))))
 
 (defun remove-dead (world object)
@@ -154,14 +159,17 @@ where they were. Then they go back.")
       (find-actor world target)))
 
 (defun possible-target-p (player object attack)
-  "Return true, if PLAYER may use ATTACK (nil for any one) for OBJECT."
+  "Return true, if PLAYER may use ATTACK (nil for any one) for OBJECT. Whoever is on board of a ship
+can only be healed."
   (and (alive-p object)
-       (not (and (typep object 'actor) (carrier object)))
+       (or (not (typep object 'actor))
+           (null (carrier object))
+           (and attack (healing-p attack) (capacity (carrier object)) t))
        (if (and attack (healing-p attack))
            (and (typep object 'actor)
                 (eq (owner object) player)
                 (hurt-p object))
-           (enemy-p player object))))
+           (attackable-p player object))))
 
 (defun valid-target-p (actor)
   "Return true, if ACTOR may still attack its target."
@@ -215,7 +223,7 @@ If the player hasn't ordered it, the actor remembers, where to go back to."
   (let ((next (next-target actor)))
     (setf (next-target actor) nil)
     (cond
-      ((and next (alive-p next) (enemy-p (owner actor) next))
+      ((and next (alive-p next) (attackable-p (owner actor) next))
        (set-target actor next :ordered-p t))
       (t
        (set-target actor nil)
@@ -252,9 +260,10 @@ Actors are more important than buildings."
                  with best-distance = distance
                  for object in objects
                  for its-distance = (distance (coords actor) (coords object))
-                 when (and (enemy-p (owner actor) object)
-                           (<= its-distance best-distance)
+                 ;; the cheapest question comes first, as there are many objects
+                 when (and (<= its-distance best-distance)
                            (or (null best) (< its-distance best-distance))
+                           (enemy-p (owner actor) object)
                            (worth-fighting-p actor object))
                    do
                       (setf best object
@@ -289,8 +298,17 @@ Actors are more important than buildings."
   "Return the exact position of the actor or building OBJECT in tiles."
   (if (typep object 'actor) (location object) (coords object)))
 
+(defun outermost-carrier (actor)
+  "Return the ship or the mount, that carries ACTOR, or ACTOR itself, if it is on its own feet."
+  (if (carrier actor)
+      (outermost-carrier (carrier actor))
+      actor))
+
 (defun react (actor attacker)
-  "Let ACTOR defend itself, if it has nothing more important to do."
+  "Let ACTOR defend itself, if it has nothing more important to do. Who shoots from a ship, can't be
+hit, but the ship can."
+  (when (typep attacker 'actor)
+    (setf attacker (outermost-carrier attacker)))
   (when (and (attacks actor)
              (alive-p attacker)
              (enemy-p (owner actor) attacker))
@@ -310,6 +328,8 @@ Actors are more important than buildings."
 (defun hit (world attacker attack object)
   "Let ATTACK of ATTACKER have its impact on OBJECT."
   (let ((heals (healing-p attack)))
+    (when (and (not heals) (owner attacker) (owner object))
+      (provoke (owner object) (owner attacker)))
     (if heals
         (setf (life object) (min (max-life object) (+ (life object) heals)))
         (decf (life object)
@@ -334,6 +354,8 @@ Actors are more important than buildings."
                (remove-if-not
                 (lambda (object)
                   (and (possible-target-p (owner attacker) object attack)
+                       ;; somebody neutral is only hit on purpose
+                       (enemy-p (owner attacker) object)
                        (< (distance (position-of object) (to shot))
                           (+ radius 0.5))))
                 (append (all-actors world)
@@ -545,7 +567,8 @@ nil."
     (dolist (attack (attacks actor))
       (when (and (healing-p attack) (recharged-p actor attack))
         (let ((patient
-                (loop for other in (all-actors world)
+                (loop for other in (append (when (carrier actor) (passengers (carrier actor)))
+                                           (all-actors world))
                       when (and (eq (owner other) (owner actor))
                                 (< (life other) (* +spell-need+ (max-life other)))
                                 (attack-reaches-p attack (coords actor)
@@ -598,7 +621,7 @@ The same kind on the same tile shares a way. As this takes time, there are only
                                   (setf (chased-to actor) nil)
                                   nil))))
                            actors)
-                          goal))))
+                          goal t))))
 
 (defun look-around (world actor)
   "Let ACTOR attack an enemy near, if it is a warrior without anything to do.
@@ -611,6 +634,61 @@ After a fight it does so, before it goes back."
       (when enemy
         (set-target actor enemy)))))
 
+;;; The crews of ships: the ones on board with distance attacks or spells fight from there, as many
+;;; as the ship has :DECKS. They aren't in the world, and the ship doesn't move for them.
+
+(defun distance-attacks (actor)
+  "Return the attacks of ACTOR against enemies, that aren't beside it."
+  (remove-if (lambda (attack)
+               (or (healing-p attack) (<= (attack-property attack :range 0) 1)))
+             (attacks actor)))
+
+(defun fighting-crew (ship)
+  "Return the ones on board of SHIP, who can fight from there, the first ones on board first."
+  (loop with places = (kind-property +actors+ (kind ship) :decks 0)
+        for actor in (passengers ship)
+        while (plusp places)
+        when (or (distance-attacks actor) (some #'healing-p (attacks actor)))
+          collect actor
+          and do
+            (decf places)))
+
+(defun shoot-from-board (world actor ship)
+  "Let ACTOR on board of SHIP attack the target of the ship, or else the closest enemy in its reach,
+actors first. Return true, if it did."
+  (let ((ready (remove-if-not (lambda (attack) (recharged-p actor attack))
+                              (distance-attacks actor))))
+    (flet ((attack-for (object)
+             (find-if (lambda (attack)
+                        (and (possible-target-p (owner actor) object attack)
+                             (attack-reaches-p attack (coords actor) (coords object))))
+                      ready)))
+      (when ready
+        (let ((object (if (and (target ship) (attack-for (target ship)))
+                          (target ship)
+                          (flet ((enemy-in-reach-p (object)
+                                   (and (enemy-p (owner actor) object) (attack-for object))))
+                            (or (closest-object-if #'enemy-in-reach-p (all-actors world)
+                                                   (coords actor))
+                                (closest-object-if #'enemy-in-reach-p (buildings world)
+                                                   (coords actor)))))))
+          (when object
+            (use-attack world actor (attack-for object) object)
+            t))))))
+
+(defun advance-crew (world ship seconds)
+  "Let everybody on board of SHIP fight for SECONDS, who can do it from there."
+  (dolist (actor (passengers ship))
+    ;; they are, where the ship is
+    (setf (coords actor) (coords ship)
+          (location actor) (location ship))
+    (count-down actor seconds))
+  (when (owner ship)
+    (dolist (actor (fighting-crew ship))
+      (when (<= (busy-seconds actor) 0)
+        (or (heal-somebody world actor)
+            (shoot-from-board world actor ship))))))
+
 (defun advance-fights (world seconds)
   "Let everybody fight for SECONDS."
   (advance-shots world seconds)
@@ -621,6 +699,8 @@ After a fight it does so, before it goes back."
       (when (alive-p actor)
         (count-down actor seconds)
         (recover world actor seconds)
+        (when (capacity actor)
+          (advance-crew world actor seconds))
         (when (attacks actor)
           (look-around world actor)
           (unless (and (owner actor)

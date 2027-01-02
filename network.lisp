@@ -10,6 +10,7 @@
 ;;;   (:name name) (:color color)              (:lobby participants index)
 ;;;   (:order order) (:pause t)                (:start id world paused-by)
 ;;;   (:reached step) (:different step)        (:notice text) (:waiting name)
+;;;   (:chat text)                             (:chat id text)
 ;;;   (:bye)                                   (:bye), and the ones of session.lisp
 ;;; Both send (:alive), if there is nothing else to say.
 
@@ -33,14 +34,18 @@
     +tiles+ +overlays+ +terrains+ +actors+
     +start-actors+ +seconds-per-step+ +directions+
     +sight-distance+ +watch-seconds+ +queue-max+ +actors-per-farm+ +news-size+
-    +attacks+ +alert-distance+ +chase-distance+ +healing-rate+ +spell-need+ +shot-rest+ +building-top+
-    +ways-per-step+ +tasks+ +trading-places+ +trade-rate+ +repair-rate+ +repair-cost+ +gathering+
+    +attacks+ +alert-distance+ +chase-distance+ +search-area+ +healing-rate+ +spell-need+ +shot-rest+ +building-top+
+    +ways-per-step+ +tasks+ +trading-places+ +trade-rate+ +trade-bonus+ +repair-rate+ +repair-cost+ +gathering+
     +thinking-seconds+ +computer-plan+ +computer-stock+ +computer-savings+
     +computer-farmers+ +computer-searchers+ +computer-workers+ +computer-reserve+
     +computer-guards+ +computer-army+ +computer-home+ +computer-scouts+
     +computer-surroundings+ +computer-tiles+ +computer-repair+ +computer-crew+
     +computer-farms+ +computer-dragons+ +computer-limits+ +computer-miners+
-    +computer-sea+ +computer-island+ +computer-explored+ +computer-expedition-scouts+)
+    +computer-sea+ +computer-island+ +computer-explored+ +computer-expedition-scouts+
+    +computer-wealth+ +computer-barracks+ +computer-seekers+ +computer-spread+ +computer-horizon+
+    +styles+ +style-variables+ +assault-distance+ +assault-seconds+ +assault-courage+
+    +assault-caution+ +assault-rally+ +assault-way+ +assault-squad+ +assault-sides+ +assault-waves+ +target-values+
+    +colony-plan+ +colony-distance+ +colony-size+)
   "All variables, that have to be the same on all computers during a game. The ones only
 needed to create a world are missing.")
 
@@ -68,6 +73,9 @@ needed to create a world are missing.")
                 :documentation "The name of the player, everybody has to wait for, or nil.")
    (notices :initform nil :accessor notices
             :documentation "List of (text time), what has happened recently.")
+   (chat :initform nil :accessor chat
+         :documentation "What the allies have said, the latest first: lists of a number, the id of
+the player and the text.")
    (problem :initform nil :accessor problem
             :documentation "Why the party is over, as a text for the player, or nil."))
   (:documentation "Several people, who play together via network."))
@@ -98,6 +106,42 @@ it."))
                (> (- (get-internal-real-time) (second notice))
                   (* +notice-seconds+ internal-time-units-per-second)))
              (notices party)))
+
+;;; Talking to the allies. It has nothing to do with the world, so it isn't saved either.
+
+(defparameter +chat-length+ 100
+  "The highest number of letters, that can be said at once.")
+
+(defparameter +chat-size+ 50
+  "How many of the latest lines of the chat are kept.")
+
+(defgeneric say (party text)
+  (:documentation "Tell TEXT to all allies of the player in front of the screen."))
+
+(defun clean-chat (text)
+  "Return TEXT, as it may be shown to others, or nil, if nothing is left."
+  (when (stringp text)
+    (let ((text (string-trim " " (remove-if-not #'letter-possible-p text))))
+      (when (plusp (length text))
+        (subseq text 0 (min (length text) +chat-length+))))))
+
+(defun note-chat (party id text)
+  "Remember, that the player with ID has said TEXT."
+  (let ((text (clean-chat text)))
+    (when (and text (integerp id))
+      (push (list (1+ (or (first (first (chat party))) 0)) id text) (chat party))
+      (when (nthcdr +chat-size+ (chat party))
+        (setf (chat party) (subseq (chat party) 0 +chat-size+))))))
+
+(defun human-allies (party)
+  "Return the other humans, who are allied with the player of PARTY, also the ones, for whom a computer
+plays at the moment."
+  (when (session party)
+    (remove-if-not (lambda (other)
+                     (and (human-p other)
+                          (not (eq other (player party)))
+                          (allied-p (player party) other)))
+                   (players (world (session party))))))
 
 (defun advance-party (party seconds)
   "Do everything the others have sent, and let the game go on after SECONDS."
@@ -313,6 +357,23 @@ need the name of another human in it."
               address))
        (usocket:socket-close socket)))))
 
+(defun pass-on (host speaker text)
+  "Tell TEXT of the player SPEAKER to all its allies, also to itself, and to nobody else."
+  (when (allied-p speaker (player host))
+    (note-chat host (id speaker) text))
+  (tell-guests host (list :chat (id speaker) text)
+               (remove-if-not (lambda (guest)
+                                (let ((player (find (player-id guest)
+                                                    (players (world (session host)))
+                                                    :key #'id)))
+                                  (and player (allied-p speaker player))))
+                              (greeted-guests host))))
+
+(defmethod say ((host host) text)
+  (let ((text (clean-chat text)))
+    (when (and text (session host))
+      (pass-on host (player host) text))))
+
 (defun do-guest-message (host guest message)
   "Do, what GUEST wants with MESSAGE. An error is signalled, if it is nonsense."
   (let* ((session (session host))
@@ -336,6 +397,9 @@ need the name of another human in it."
                      (submit-order session player (first arguments))))
            (:pause (when player
                      (submit-pause session player (first arguments))))
+           (:chat (let ((text (clean-chat (first arguments))))
+                    (when (and player text)
+                      (pass-on host player text))))
            (:reached (let ((step (first arguments)))
                        (check-type step integer)
                        (setf (reached-step guest)
@@ -480,6 +544,12 @@ isn't there, a computer plays, until the player with this name joins."
   (when (clean-name name)
     (send-message (connection visit) (list :name name))))
 
+(defmethod say ((visit visit) text)
+  ;; the host sends it to everybody, also back to this one
+  (let ((text (clean-chat text)))
+    (when (and text (session visit))
+      (send-message (connection visit) (list :chat text)))))
+
 (defun split-address (text)
   "Return the host and the port in TEXT, f.e. 10.0.0.5 or somewhere.net:4000, or nil."
   (let* ((text (string-trim " " text))
@@ -544,6 +614,7 @@ once: later there is a PROBLEM, or the lobby, or the game."
                         (told-step visit) (step-number world)
                         (player visit) (find id (players world) :key #'id)))))
       (:notice (add-notice visit (first arguments)))
+      (:chat (note-chat visit (first arguments) (second arguments)))
       (:waiting (setf (waiting-for visit) (first arguments)))
       (:bye (setf (problem visit) "The host has ended the game"))
       (t (when (session visit)

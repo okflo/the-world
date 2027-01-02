@@ -79,7 +79,8 @@
       (set-difference
        (loop for name in '("resources" "map" "players" "actors" "the-world" "movement"
                            "exploring" "buildings" "attacks" "tasks" "ships" "geography"
-                           "economy" "computer" "computer-ships")
+                           "economy" "trade" "computer" "computer-ships" "styles"
+                           "tactics")
              append (with-open-file (in (asdf:component-pathname
                                          (asdf:find-component :the-world name)))
                       (loop with *package* = (find-package :the-world)

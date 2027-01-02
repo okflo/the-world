@@ -2,15 +2,15 @@
 
 ;;; Preparing a new game: who takes part, in which color and in which faction. The
 ;;; participants are plain data, a list of plists like
-;;; (:name "Computer 1" :color (210 40 40) :faction :other :computer t).
+;;; (:name "Computer 1" :color (210 40 40) :faction :other :computer t :style :brutal).
 ;;; The first one is the player in front of the screen. How to choose them is shown
 ;;; in start-screen.lisp. In a network game, the other humans have a :GUEST, the number of
 ;;; their connection. They come before the computer players. If the first one has
 ;;; :ISLANDS t, everybody starts on another island.
 
-(defparameter +factions+ '(:own :other)
+(defparameter +factions+ '(:own :other :neutral)
   "The factions to choose from: the one of the player and the other one. Everybody
-in the same faction is allied, see ALLIED-P.")
+in the same faction is allied, see ALLIED-P. Computer players can also be neutral, see AT-WAR-P.")
 
 (defparameter +default-computers+ 1
   "The number of computer players, that is offered first.")
@@ -26,6 +26,16 @@ in the same faction is allied, see ALLIED-P.")
   "Return the highest number of computer players beside HUMANS: everybody needs an own
 color."
   (- (length +player-colors+) humans))
+
+(defun change-style (participants index style)
+  "Return PARTICIPANTS, in which the computer player at INDEX plays in STYLE, one of +STYLES+."
+  (if (and (computer-at-p participants index) (assoc style +styles+))
+      (change-participant participants index :style style)
+      participants))
+
+(defun computer-at-p (participants index)
+  "Return true, if the one at INDEX of PARTICIPANTS is a computer player."
+  (getf (nth index participants) :computer))
 
 (defun free-color (participants)
   "Return the first color, that none of PARTICIPANTS has."
@@ -82,11 +92,14 @@ If somebody else has it already, they swap their colors."
 (defun switch-faction (participants index)
   "Return PARTICIPANTS, in which the computer player or guest at INDEX is in the next faction."
   (let* ((participant (nth index participants))
-         (faction (getf participant :faction)))
+         (faction (getf participant :faction))
+         (factions (if (getf participant :computer)
+                       +factions+
+                       (remove :neutral +factions+))))
     (if (or (getf participant :computer) (getf participant :guest))
         (change-participant participants index :faction
-                            (or (second (member faction +factions+))
-                                (first +factions+)))
+                            (or (second (member faction factions))
+                                (first factions)))
         participants)))
 
 (defun unique-name (participants name)
@@ -163,7 +176,7 @@ are absent."
                         (cond
                           ((eq other player) nil)
                           ((human-player-p world other) (list :absent t))
-                          (t (list :computer t))))))
+                          (t (list :computer t :style (style other)))))))
 
 (defun host-index (participants)
   "Return the index of the host in PARTICIPANTS."

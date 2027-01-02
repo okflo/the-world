@@ -190,3 +190,83 @@
     (is equal '() (passengers ship))
     (handle-number view 1)
     (is equal (list elf) (selected-actors view))))
+
+(defun ship-with (world player kind &rest passengers)
+  "Return a new ship of KIND at 1 0 with PASSENGERS, a list of kinds, on board, and a list of them."
+  (let* ((ship (place-actor world player kind '(1 0)))
+         (crew (loop for passenger in passengers
+                     collect (place-actor world player passenger '(0 0)))))
+    (dolist (actor crew)
+      (the-world::board world ship actor))
+    (values ship crew)))
+
+(define-test fighting-crews
+  :parent ships
+  (let ((world (draw-world ".~~~~~~~")))
+    (multiple-value-bind (ship crew)
+        (ship-with world (anna world) :paper-ship :swordsman :amazon)
+      (is equal (rest crew) (the-world::fighting-crew ship) "Swords are useless on board")
+      (let ((enemy (place-actor world (bert world) :paper-ship '(4 0))))
+        (advance world 2)
+        (false (the-world::alive-p enemy) "The amazon shoots")
+        (is equal '(1 0) (coords ship) "The ship stays")
+        (is equal crew (passengers ship)))))
+  (let ((world (draw-world ".~~~~~~~")))
+    (multiple-value-bind (ship crew)
+        (ship-with world (anna world) :paper-ship :elf :elf)
+      (is = 1 (length (the-world::fighting-crew ship)) "There is only one deck")
+      (place-actor world (bert world) :paper-ship '(7 0))
+      (advance world 3)
+      (is equal '(0 0) (mapcar #'the-world::attacks-made crew) "Too far away")))
+  (let ((world (draw-world ".~~~~~~~")))
+    (multiple-value-bind (ship crew)
+        (apply #'ship-with world (anna world) :ship (make-list 6 :initial-element :elf))
+      (declare (ignore crew))
+      (is = 4 (length (the-world::fighting-crew ship))))))
+
+(define-test crew-aims-at-the-target
+  :parent ships
+  (let ((world (draw-world ".~~~~~" "..~~~~")))
+    (multiple-value-bind (ship crew) (ship-with world (anna world) :ship :elf)
+      (let ((close (place-actor world (bert world) :orc '(0 1)))
+            (near (place-actor world (bert world) :paper-ship '(3 0)))
+            (far (place-actor world (bert world) :paper-ship '(5 0))))
+        (order world (anna world) :attack (list (id ship)) (id far))
+        (advance world 0.1)
+        (let ((shot (find (first crew) (the-world::shots world) :key #'the-world::attacker)))
+          (true shot)
+          (is eq far (the-world::target shot) "Not the closer ones")
+          (isnt eq near (the-world::target shot))
+          (isnt eq close (the-world::target shot)))))))
+
+(define-test healing-on-board
+  :parent ships
+  (let ((world (draw-world ".~~~")))
+    (multiple-value-bind (ship crew) (ship-with world (anna world) :ship :swordsman :wizard)
+      (let ((patient (first crew)))
+        (setf (life patient) 20)
+        (advance world 1)
+        (is = 45 (life patient))
+        (false (the-world::possible-target-p (bert world) patient nil))
+        (false (the-world::possible-target-p (bert world) patient :heal))
+        (is equal crew (passengers ship))))))
+
+(define-test shooting-back-at-ships
+  :parent ships
+  (let ((world (draw-world ".~~...")))
+    (multiple-value-bind (ship) (ship-with world (anna world) :paper-ship :elf)
+      (let ((enemy (place-actor world (bert world) :elf '(4 0))))
+        (the-world::react enemy (first (passengers ship)))
+        (is eq ship (the-world::target enemy) "Not the one on board")
+        (advance world 3)
+        (false (the-world::alive-p ship))))))
+
+(define-test ships-look-around
+  :parent ships
+  (let* ((world (draw-world "~~~~~~~"))
+         (ship (place-actor world (anna world) :ship '(0 0)))
+         (enemy (place-actor world (bert world) :paper-ship '(4 0))))
+    (advance world 2)
+    (false (the-world::alive-p enemy) "Without an order")
+    (advance world 1)
+    (true (the-world::alive-p ship))))

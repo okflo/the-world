@@ -50,9 +50,14 @@
   :parent game
   (let ((two (default-participants 1)))
     (true (opponents-p two))
-    (is equal '(:own :own) (factions (switch-faction two 1)))
-    (false (opponents-p (switch-faction two 1)))
-    (is equal '(:own :other) (factions (switch-faction (switch-faction two 1) 1)))
+    (is equal '(:own :neutral) (factions (switch-faction two 1)))
+    (true (opponents-p (switch-faction two 1)) "It is possible to play only with them")
+    (let ((allies (switch-faction (switch-faction two 1) 1)))
+      (is equal '(:own :own) (factions allies))
+      (false (opponents-p allies))
+      (is equal two (switch-faction allies 1)))
+    (let ((three (add-guest two 1 "Eva")))
+      (is equal three (switch-faction (switch-faction three 1) 1) "Humans are never neutral"))
     (is equal two (switch-faction two 0) "The player always stays")))
 
 (define-test allies
@@ -95,7 +100,7 @@
 
 (define-test start-full-game
   :parent game
-  (let* ((participants (switch-faction (default-participants 5) 2))
+  (let* ((participants (switch-faction (switch-faction (default-participants 5) 2) 2))
          (world (start-game participants 3))
          (starts (loop for player in (players world)
                        for actors = (player-actors world player)
@@ -130,3 +135,76 @@
     (is string= "Bert (ally)" (player-list-text view (bert world)))
     (remove-actor world orc)
     (is string= "Bert (defeated)" (player-list-text view (bert world)))))
+
+(defun neutral-world ()
+  "Return a world with Anna and the neutral Bert and Cleo."
+  (let ((world (draw-world "........" "........")))
+    (setf (players world)
+          (the-world::make-players '((:name "Anna" :faction :own) (:name "Bert" :faction :neutral)
+                                     (:name "Cleo" :faction :neutral))))
+    world))
+
+(define-test neutral-players
+  :parent game
+  (let* ((world (neutral-world))
+         (anna (anna world))
+         (bert (bert world))
+         (cleo (third (players world)))
+         (view (make-view world))
+         (elf (place-actor world anna :elf '(0 0)))
+         (orc (place-actor world bert :orc '(3 0)))
+         (other (place-actor world cleo :orc '(7 1))))
+    (false (allied-p bert cleo) "Neutral players are no allies")
+    (false (the-world::at-war-p bert cleo))
+    (false (the-world::at-war-p anna bert))
+    (is equal '() (the-world::find-players world))
+    (advance world 5)
+    (is = (max-life orc) (life orc) "Nobody attacks")
+    (is = (max-life elf) (life elf))
+    (is equal '(3 0) (coords orc))
+    (is string= "Bert (neutral)" (owner-text view bert))
+    (is eq nil (result-text view))
+    ;; the right button doesn't start a war by mistake
+    (setf (selected-actors view) (list elf))
+    (send-to-tile view (tile-at world 3 0))
+    (is eq nil (the-world::target elf))
+    (is string= "Attack a neutral player" (action-text view '(:attack) (tile-at world 3 0)))
+    (true (the-world::order-attack view (tile-at world 3 0)))
+    (is eq orc (the-world::target elf))
+    (advance world 3)
+    (true (the-world::at-war-p anna bert))
+    (true (the-world::at-war-p bert anna))
+    (is eq elf (the-world::target orc) "It strikes back")
+    (false (the-world::at-war-p anna cleo) "For the others, nothing has changed")
+    (false (the-world::at-war-p bert cleo))
+    (is equal (list (id anna)) (the-world::provoked-by bert))
+    (show-news view)
+    (true (member "Player \"Bert\" isn't neutral any more" (message-texts view) :test #'string=))
+    (is string= "Bert (enemy)" (owner-text view bert))
+    (the-world::remove-dead world orc)
+    (is string= "You have won" (result-text view) "Cleo doesn't matter")
+    (true (the-world::alive-p other))))
+
+(define-test neutral-neighbours-of-a-target
+  :parent game
+  (let* ((world (neutral-world))
+         (anna (anna world))
+         (wizard (place-actor world anna :wizard '(0 0)))
+         (neutral (place-actor world (bert world) :orc '(4 0))))
+    (push (id anna) (the-world::provoked-by (third (players world))))
+    (let ((enemy (place-actor world (third (players world)) :farmer '(3 0))))
+      (order world anna :attack (list (id wizard)) (id enemy) :fireball)
+      (advance world 2)
+      (false (the-world::alive-p enemy))
+      (is = (max-life neutral) (life neutral) "The explosion spares it")
+      (false (the-world::at-war-p anna (bert world))))))
+
+(define-test neutral-computers
+  :parent game
+  (let* ((world (start-game (switch-faction (default-participants 1) 1) 5))
+         (computer (first (computers world))))
+    (true (the-world::neutral-p (the-world::player computer)))
+    (without-fog
+      (is equal '() (the-world::reachable-enemies world computer))
+      (setf (the-world::provoked-by (the-world::player computer)) '(1))
+      (true (the-world::reachable-enemies world computer)))))

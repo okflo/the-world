@@ -51,7 +51,7 @@
       (is equal '(0 0) (coords caravan))
       (is = 0 (resource player :gold) "It is still unloading")
       (advance world 3.5)
-      (let ((profit (* +trade-rate+ 28/60)))
+      (let ((profit (* +trade-rate+ (trade-factor '(5 0) '(0 0)) 28/60)))
         (true (< (abs (- (resource player :gold) profit)) 0.05) "Paid for 28 seconds")
         (advance world 28)
         (true (< (abs (- (resource player :gold) (* 2 profit))) 0.1) "It goes on and on"))
@@ -172,7 +172,7 @@
       (setf (selected-actors view) (list caravan))
       (is equal '((:trade)) (actions view) "They aren't armed")
       (is eq nil (action-problem view '(:trade) village))
-      (is string= "Trade with this village" (action-text view '(:trade) village))
+      (is string= "Trade with this village  +8 % gold" (action-text view '(:trade) village))
       (true (stringp (action-problem view '(:trade) (tile-at world 2 0))))
       ;; a right click at a village is enough
       (send-to-tile view village)
@@ -256,3 +256,22 @@
     (is = 0 (scrollbar-first 400 10 -50))
     (is = last (scrollbar-first 400 10 1000))
     (is = 0 (scrollbar-first 400 (length +legend+) 30) "Nothing to scroll")))
+
+(define-test far-trade
+  :parent trade
+  (is = 1 (trade-factor '(3 3) '(3 3)))
+  (is = 2 (trade-factor '(50 0) '(0 0)))
+  (let ((world (draw-world "...")))
+    (setf (step-number world) 1200)
+    (true (> (trade-profit world '(80 0) '(0 0) 0)
+             (* 1.5 (trade-profit world '(20 0) '(0 0) 0)))
+          "More for the same time"))
+  (let* ((world (draw-trading-world ".....v" "......"))
+         (player (anna world))
+         (view (make-instance 'view :world world :player player))
+         (caravan (place-actor world player :caravan '(0 0))))
+    (finished-building world player :trading-outpost 0 0)
+    (setf (selected-actors view) (list caravan))
+    (is string= "Trade with this village  +10 % gold"
+        (action-text view '(:trade) (tile-at world 5 0)))
+    (is string= "Trade" (action-text view '(:trade) (tile-at world 3 0)))))

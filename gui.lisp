@@ -172,7 +172,15 @@ of the text, how often it has happened, the time and the color.")
                :documentation "Number of the latest news of the player, that was shown.")
    (dialog :initform nil :accessor dialog
            :documentation "What interrupts the game with the next frame, :PAUSE, :SAVE,
-:ABOUT, :SURRENDER or :LEAVE, or nil.")
+:OPTIONS, :ABOUT, :SURRENDER or :LEAVE, or nil.")
+   (chat-text :initform nil :accessor chat-text
+              :documentation "While the chat is open: the text typed until now. Otherwise nil, see
+chat.lisp.")
+   (shown-chat :initform 0 :accessor shown-chat
+               :documentation "Number of the latest line of the chat, that was shown.")
+   (sighted :initform nil :accessor sighted
+            :documentation "Hash-table: id of an enemy -> time in seconds, when it was seen the last
+time, or nil at the beginning, see NEW-ENEMIES.")
    (resting :initform (make-hash-table :test 'eq) :accessor resting
             :documentation "Actor -> time, since when it is idle, see SHOWN-GLIMPSE.")
    (poses :initform (make-hash-table :test 'eq) :accessor poses
@@ -910,6 +918,7 @@ Moving actors may reach into the window from the tiles around."
       (mouse-over-legend-p view)
       (mouse-over-result-p view)
       (mouse-over-pause-p view)
+      (mouse-over-chat-p view)
       (mouse-over-actors-menu-p view)
       (mouse-over-submenu-p view)
       (mouse-over-work-choice-p view)
@@ -1172,9 +1181,10 @@ MISSING-NEEDS. Their order is +BUILD-ORDER+."
                   (* +message-seconds+ internal-time-units-per-second)))
              (messages view)))
 
-(defun show-message (view text &key count-p (color :maroon))
+(defun show-message (view text &key count-p (color :maroon) (sound :message))
   "Show TEXT in COLOR to the player for some seconds. If it is already there, it is replaced, with
-COUNT-P it tells then, how often it has happened."
+COUNT-P it tells then, how often it has happened. There is a SOUND as well, or the usual one, if it was played only just before."
+  (or (play-sound sound) (play-sound :message))
   (let* ((messages (current-messages view))
          (before (find text messages :key #'first :test #'string=))
          (number (if (and before count-p) (1+ (second before)) 1)))
@@ -1188,8 +1198,60 @@ COUNT-P it tells then, how often it has happened."
   (loop for (text number) in (current-messages view)
         collect (format nil "~A~[~;~:;~:* (~D)~]" text number)))
 
+(defparameter +sighting-seconds+ 30
+  "If an enemy wasn't seen for so many seconds, it counts as a new one again.")
+
+(defun new-enemies (view &optional (time (/ (get-internal-real-time) internal-time-units-per-second)))
+  "Return the actors of enemies, that are in sight since now, TIME in seconds. At the beginning of a game,
+nobody is new."
+  (let* ((player (player view))
+         (first-p (null (sighted view)))
+         (sighted (or (sighted view)
+                      (setf (sighted view) (make-hash-table)))))
+    (loop for actor in (all-actors (world view))
+          for before = (gethash (id actor) sighted)
+          when (and (enemy-p player actor) (in-sight-p player (coords actor)))
+            do
+               (setf (gethash (id actor) sighted) time)
+            and when (and (not first-p)
+                          (or (null before) (> (- time before) +sighting-seconds+)))
+                  collect actor)))
+
+(defun outside (view actors width height)
+  "Return the ones of ACTORS, that are outside of a window of WIDTH and HEIGHT."
+  (remove-if (lambda (actor)
+               (multiple-value-bind (x y) (actor-center view actor)
+                 (in-view-p view (list x y) width height)))
+             actors))
+
+(defun direction-name (dx dy)
+  "Return the name of the direction DX to the right and DY down on the map, f.e. \"north-east\"."
+  (nth (mod (round (atan dy dx) (/ pi 4)) 8)
+       '("east" "south-east" "south" "south-west" "west" "north-west" "north" "north-east")))
+
+(defun enemies-text (view actors width height)
+  "Return the message for the enemies ACTORS, f.e. \"Enemies in the north-east: Orc (2), Elf\". The
+direction is seen from the middle of the window of WIDTH and HEIGHT to the first of them."
+  (let ((middle (raylib:get-screen-to-world-2d (vec (/ width 2) (/ height 2)) (camera view)))
+        (kinds (mapcar #'kind actors)))
+    (multiple-value-bind (x y) (actor-center view (first actors))
+      (format nil "Enem~:[y~;ies~] in the ~A: ~{~A~^, ~}"
+              (rest actors)
+              (direction-name (- x (vx middle)) (- y (vy middle)))
+              (loop for kind in (remove-duplicates kinds :from-end t)
+                    for number = (count kind kinds)
+                    collect (format nil "~A~[~;~:;~:* (~D)~]" (kind-name kind) number))))))
+
+(defun watch-out (view &optional (width (raylib:get-screen-width)) (height (raylib:get-screen-height)))
+  "Blow the horn and show a message, if enemies come in sight somewhere outside of the window of WIDTH
+and HEIGHT."
+  (let ((new (outside view (new-enemies view) width height)))
+    (when new
+      (show-message view (enemies-text view new width height) :sound :horn))))
+
 (defun show-news (view)
-  "Show, what has happened to the player since the last time: who was found, and who is lost."
+  "Show, what has happened to the player since the last time: who was found, who is an enemy now,
+and who is lost."
   (let ((player (player view)))
     (loop for (nil name argument) in (news-since player (shown-news view))
           do
@@ -1200,6 +1262,10 @@ COUNT-P it tells then, how often it has happened."
                                 (format nil "Player \"~A\" found (~A)" (name other)
                                         (relation-text view other))
                                 :color :black)))
+               (:provoked
+                (let ((other (find argument (players (world view)) :key #'id)))
+                  (show-message view (format nil "Player \"~A\" isn't neutral any more"
+                                             (name other)))))
                (:lost
                 (show-message view (format nil "~A lost" (kind-name argument)) :count-p t))))
     (setf (shown-news view) (news-number player))))
@@ -1661,12 +1727,6 @@ that were selected with the rubber band, as long as they are there."
           (acons number (copy-list (selected-actors view))
                  (remove number (groups view) :key #'first)))))
 
-(defun outermost-carrier (actor)
-  "Return the one on the map, who carries ACTOR, or ACTOR itself."
-  (if (carrier actor)
-      (outermost-carrier (carrier actor))
-      actor))
-
 (defun with-mounts (actors)
   "Return ACTORS, but the mounts instead of their riders."
   (remove-duplicates (mapcar (lambda (actor)
@@ -1984,7 +2044,8 @@ the window."
 
 (defun attack-target (view tile &optional attack)
   "Return the actor or building at TILE to use ATTACK for, or nil.
-Warriors come first, buildings last. A healing spell is for the one hurt most."
+Enemies come first, then the ones of neutral players, among them warriors first and buildings last. A
+healing spell is for the one hurt most."
   (let* ((actors (shown-actors view tile))
          (objects (append (remove-if-not #'warrior-p actors)
                           (remove-if #'warrior-p actors)
@@ -1999,7 +2060,8 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
        (first (sort (copy-list possible) #'<
                     :key (lambda (actor) (/ (life actor) (max-life actor))))))
       (t
-       (first possible)))))
+       (or (find-if (lambda (object) (enemy-p (player view) object)) possible)
+           (first possible))))))
 
 (defun order-attack (view tile &optional attack)
   "Let the selected actors attack, what is on TILE. Return true, if they do."
@@ -2031,11 +2093,15 @@ Warriors come first, buildings last. A healing spell is for the one hurt most."
       (give-order view :trade (mapcar #'id caravans) (coords tile)))))
 
 (defun send-to-tile (view tile)
-  "Send the selected actors to TILE or let them attack, if an enemy is there. If it is
+  "Send the selected actors to TILE or let them attack, if an enemy is there. Somebody neutral is only
+attacked with the button or the key for it. If it is
 an own anchored ship, they get on board, unless ships are selected as well. If all of them can
 ride on somebody there, they do so, and caravans trade with villages and cities."
   (setf (chosen-action view) nil)
-  (or (order-attack view tile)
+  (or (let ((object (attack-target view tile)))
+        (and object
+             (enemy-p (player view) object)
+             (order-attack view tile)))
       (and (null (selected-ships view))
            (order-boarding view tile))
       (and (every (lambda (actor) (able-p actor :mount)) (selected-actors view))
@@ -2252,6 +2318,17 @@ itself, they stay there."
   "Return, how to call gathering RESOURCE by hand, f.e. \"Gather wood\"."
   (format nil "Gather ~(~A~)" (kind-name resource)))
 
+(defun trade-bonus-percent (view tile)
+  "Return, how many percent more gold the first selected caravan gets for trading with TILE, as it is
+farther away, or nil, if it can't trade there."
+  (let* ((caravan (first (able-actors view :trade)))
+         (player (player view))
+         (coords (coords tile))
+         (home (when (and caravan (trading-partner-p player tile))
+                 (home-outpost (world view) player caravan coords))))
+    (when home
+      (round (* 100 (1- (trade-factor coords (coords home))))))))
+
 (defun action-text (view action tile)
   "Return, what clicking TILE would do, f.e. \"Build sawmill\"."
   (destructuring-bind (name &optional kind) action
@@ -2264,11 +2341,12 @@ itself, they stay there."
                 (format nil "Go on board~@[  ~A~]"
                         (when ship (load-text (list ship))))))
       (:mount "Ride")
-      (:trade (format nil "Trade~@[ with this ~(~A~)~]"
+      (:trade (format nil "Trade~@[ with this ~(~A~)~]~@[  +~D % gold~]"
                       (when (trading-partner-p (player view) tile)
                         (kind-name (if (trading-outpost-p (overlay tile))
                                        :trading-outpost
-                                       (kind tile))))))
+                                       (kind tile))))
+                      (trade-bonus-percent view tile)))
       (:clear (format nil "Clear up~@[  ~A~]"
                       ;; the first one pays
                       (when (and (garbage-p (overlay tile))
@@ -2279,7 +2357,10 @@ itself, they stay there."
                     (format nil "Finish ~(~A~)" (kind-name (kind (overlay tile))))
                     (format nil "~:[Work here~;Harvest ~:*~(~A~)~]" (and kind (kind-name kind)))))
       (:gather (gather-text kind))
-      (:attack (if kind (kind-name kind) "Attack"))
+      (:attack (let ((object (unless (and kind (healing-p kind))
+                               (attack-target view tile kind))))
+                 (format nil "~A~:[~; a neutral player~]" (if kind (kind-name kind) "Attack")
+                         (and object (not (enemy-p (player view) object))))))
       (:build
        ;; if it is possible, although there is a building, it is unfinished
        (format nil "~:[Build~;Continue~] ~(~A~)"
@@ -2327,6 +2408,7 @@ ones do something."
        (click-game-menu view))
       ((mouse-over-pause-p view)
        (click-pause view))
+      ((mouse-over-chat-p view))
       ;; and the popup above the rest
       ((mouse-over-popup-p view)
        (when entry
@@ -2368,6 +2450,8 @@ ones do something."
   (let ((wheel (raylib:get-mouse-wheel-move))
         (key (raylib:get-key-pressed))
         scale)
+    (handle-window-keys)
+    (setf key (handle-chat-key view key))
     ;; the tile to describe, it stays the same, while the mouse is over the menu
     (unless (mouse-over-menu-p view)
       (let ((tile (tile-under-pointer view)))
@@ -2448,7 +2532,9 @@ ones do something."
     ;; mouse-button-middle
     (when (or (and (mouse-button-down-p :mouse-button-middle)
                    (not (mouse-over-menu-p view)))
-              (raylib:is-key-down :key-space))
+              (and (raylib:is-key-down :key-space)
+                   ;; else it is a letter
+                   (not (chat-text view))))
       (let ((delta (raylib:get-mouse-delta)))
         (setf delta (v* (apply #'vec (map-place view (vx delta) (vy delta)))
                         (/ -1 (raylib:camera2d-zoom (camera view)))))
@@ -3707,9 +3793,10 @@ the world."
       (draw-shot view shot))))
 
 (defun result-text (view)
-  "Return \"You have lost\" or \"You have won\" or nil, if it isn't decided."
-  (let ((others (remove-if (lambda (player) (allied-p (player view) player))
-                           (players (world view)))))
+  "Return \"You have lost\" or \"You have won\" or nil, if it isn't decided. Neutral players, who were never
+attacked, don't matter."
+  (let ((others (remove-if-not (lambda (player) (at-war-p (player view) player))
+                               (players (world view)))))
     (cond
       ((defeated-p (world view) (player view)) "You have lost")
       ((and others
@@ -3754,6 +3841,7 @@ the world."
   (cond
     ((eq player (player view)) "you")
     ((allied-p (player view) player) "ally")
+    ((not (at-war-p (player view) player)) "neutral")
     (t "enemy")))
 
 (defun owner-text (view player)
@@ -4734,6 +4822,7 @@ building is selected."
     (draw-target-label view (current-action view) (target-tile view)))
   (draw-menu view)
   (draw-messages view)
+  (draw-chat view)
   (draw-result view)
   (when (party view)
     (draw-party view))
@@ -4800,6 +4889,8 @@ to the start screen."
                       (t
                        (handle-input view)
                        (show-news view)
+                       (watch-out view)
+                       (show-chat view)
                        (cond
                          (party
                           (advance-party party (raylib:get-frame-time))
@@ -4841,10 +4932,13 @@ to the start screen."
 (defun the-world (&optional participants)
   "Open the window and play. Without PARTICIPANTS (see game.lisp), the player can
 choose them at the start screen, or load a saved game."
+  (read-options)
   (raylib:set-config-flags 4)
   (raylib:set-target-fps 50)
   (with-game-window (1024 1024)
     (load-sheets)
+    (load-sounds)
+    (adapt-window)
     (loop with saved-game = nil
           with party = nil
           for chosen = (or participants
@@ -4853,4 +4947,5 @@ choose them at the start screen, or load a saved game."
             then (multiple-value-setq (participants saved-game party)
                    (choose-participants chosen))
           while (and chosen (play chosen saved-game party)))
+    (unload-sounds)
     (unload-sheets)))

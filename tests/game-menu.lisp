@@ -11,8 +11,7 @@
     (place-actor world (bert world) :farmer '(2 0))
     (setf (game-menu-open-p view) t)
     (choose-in-game-menu view :options)
-    (true (game-menu-open-p view) "There are none yet")
-    (is eq nil (dialog view))
+    (is eq :options (dialog view))
     (choose-in-game-menu view :pause)
     (is eq :pause (dialog view))
     (false (game-menu-open-p view))
@@ -74,8 +73,6 @@
 
 (define-test game-menu-entries
   :parent game-menu
-  (dolist (name +missing-entries+)
-    (true (assoc name +game-menu+)))
   (multiple-value-bind (x y width height) (hamburger-area)
     (declare (ignore x width))
     (multiple-value-bind (menu-x menu-y menu-width menu-height) (game-menu-area)

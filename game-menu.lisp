@@ -8,8 +8,6 @@
   '((:pause "Pause") (:save "Save") (:options "Options") (:about "About")
     (:surrender "Surrender"))
   "The entries of the menu for the game: their names and texts.")
-(defparameter +missing-entries+ '(:options)
-  "The ones of them, that don't exist yet. They are gray.")
 (defparameter +game-menu-width+ 180
   "The width of the unfolded menu.")
 (defparameter +save-directory+ nil
@@ -61,18 +59,17 @@ the game is running, it is always the one used last.")
 (defun choose-in-game-menu (view name)
   "Do, what the entry NAME is for. Pausing and saving begin with the next frame, see
 RUN-DIALOG. In a network game, everybody has to pause, see party-view.lisp. Before surrendering,
-the player is asked, unless the game is over anyway. A missing entry does nothing."
-  (unless (member name +missing-entries+)
-    (setf (game-menu-open-p view) nil)
-    (ecase name
-      (:pause (if (party view)
-                  (submit-pause (session (party view)) (player view) t)
-                  (setf (dialog view) :pause)))
-      ((:save :about) (setf (dialog view) name))
-      (:surrender (cond
-                    ((others-there-p view) (setf (dialog view) :leave))
-                    ((result-text view) (setf (leaving-p view) t))
-                    (t (setf (dialog view) :surrender)))))))
+the player is asked, unless the game is over anyway."
+  (setf (game-menu-open-p view) nil)
+  (ecase name
+    (:pause (if (party view)
+                (submit-pause (session (party view)) (player view) t)
+                (setf (dialog view) :pause)))
+    ((:save :options :about) (setf (dialog view) name))
+    (:surrender (cond
+                  ((others-there-p view) (setf (dialog view) :leave))
+                  ((result-text view) (setf (leaving-p view) t))
+                  (t (setf (dialog view) :surrender))))))
 
 (defun toggle-pause (view)
   "Pause the game of VIEW, or let a paused network game go on. Without a network, the dialog
@@ -105,12 +102,12 @@ PAUSE-GAME waits for the end of the pause."
     (multiple-value-call #'draw-box (game-menu-area))
     (map-game-menu
      (lambda (name text x y width height)
-       (let ((missing-p (member name +missing-entries+)))
-         (when (and (not missing-p) (mouse-over-area-p x y width height))
-           (raylib:draw-rectangle (+ x 4) y (- width 8) height :lightgray))
-         (raylib:draw-text text (+ x +menu-padding+)
-                           (+ y (floor (- height +menu-font-size+) 2))
-                           +menu-font-size+ (if missing-p :lightgray :black)))))))
+       (declare (ignore name))
+       (when (mouse-over-area-p x y width height)
+         (raylib:draw-rectangle (+ x 4) y (- width 8) height :lightgray))
+       (raylib:draw-text text (+ x +menu-padding+)
+                         (+ y (floor (- height +menu-font-size+) 2))
+                         +menu-font-size+ :black)))))
 
 ;;; Saving and loading, see saving.lisp
 
@@ -252,6 +249,7 @@ of the button, or nil, if the window was closed."
   (loop with clicked = nil
         until (or clicked (raylib:window-should-close))
         do
+           (handle-window-keys)
            (let ((areas (button-areas (length buttons))))
              (when (mouse-button-pressed-p :mouse-button-left)
                (setf clicked (loop for area in areas
@@ -294,7 +292,7 @@ pressed."
                 background))
 
 (defun run-dialog (view)
-  "Do the dialog of VIEW: pause or save the game, tell about it, or ask, before the player leaves.
+  "Do the dialog of VIEW: pause or save the game, show the options, tell about it, or ask, before the player leaves.
 Meanwhile, no time passes, except in a network game. There, who is asked still sees, what happens."
   (let ((dialog (dialog view))
         ;; the host may send the whole world again
@@ -317,6 +315,7 @@ Meanwhile, no time passes, except in a network game. There, who is asked still s
         (ecase dialog
           (:pause (pause-game #'background))
           (:save (browse-to-save view #'background))
+          (:options (show-options #'background))
           (:about (show-about #'background))
           (:surrender (ask-to-surrender view #'background))
           (:leave (leave-as-host view #'background)))))

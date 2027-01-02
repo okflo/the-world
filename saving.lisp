@@ -32,7 +32,8 @@ the new ones. Since 2, the source of chance is saved.")
   '((world playfield players actors  ; they have an own place in the file
      actor-list                      ; the same again
      geography)                      ; computed again from the map
-    (computer land warrior-steps))   ; the same, see EXPLORE-LAND
+    (computer land warrior-steps     ; the same, see EXPLORE-LAND
+     surveys))                       ; see SURVEY
   "Class -> its slots, that are not saved as they are.")
 
 (defparameter +map-letters+

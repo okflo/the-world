@@ -30,11 +30,11 @@ is no other."
 (defun near-home-p (world player kind coords)
   "Return true, if COORDS are close enough to the oldest building of PLAYER for a building of KIND, see
 :NEAR-HOME in +OVERLAYS+."
-  (let ((limit (kind-property +overlays+ kind :near-home))
-        (oldest (oldest-building world player)))
+  (let ((limit (kind-property +overlays+ kind :near-home)))
     (or (null limit)
-        (and oldest
-             (<= (distance coords (coords oldest)) limit)))))
+        (let ((oldest (oldest-building world player)))
+          (and oldest
+               (<= (distance coords (coords oldest)) limit))))))
 
 (defun trainable-kinds (building)
   "Return the kinds of actors, that can be trained in BUILDING."

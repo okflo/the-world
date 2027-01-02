@@ -161,10 +161,11 @@ no window is opened for it, that somebody has to close."
 
 (defun self-test (&optional picture)
   "Open the window and use everything, that could be missing in a package: images,
-shaders, saving and loading. Return true, if it was fine, else there is an error. PICTURE is
+sounds, shaders, saving and loading. Return true, if it was fine, else there is an error. PICTURE is
 the name of a file in the current directory for a screenshot or nil."
   (with-game-window (1024 768)
     (load-sheets)
+    (load-sounds)
     (let* ((world (start-game (default-participants) 42))
            (view (make-game-view world (first (players world)))))
       (loop repeat 20
@@ -186,7 +187,12 @@ the name of a file in the current directory for a screenshot or nil."
         (loop for texture being the hash-values of table
               do
                  (assert (plusp (raylib:texture-width texture)) ()
-                         "Images are missing."))))
+                         "Images are missing.")))
+      ;; maybe there are no loudspeakers
+      (when (raylib:is-audio-device-ready)
+        (assert (= (hash-table-count +loaded-sounds+) (length +sounds+)) ()
+                "Sounds are missing.")))
+    (unload-sounds)
     (unload-sheets))
   t)
 

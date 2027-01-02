@@ -166,3 +166,16 @@
                                                   (accessible-p world actor
                                                                 coords))))
                      "~S only takes legal steps" (kind actor))))))
+
+(define-test limited-search
+  :parent movement
+  (let* ((world (draw-world "...~..." "...~..." "...~..." "......."))
+         (actor (place-actor world (anna world) :swordsman '(0 0))))
+    (is equal '(6 0) (first (last (find-way world actor '(6 0)))))
+    (let ((way (find-way world actor '(6 0) '(0 0) 4)))
+      (true way "As close as possible after a few tiles")
+      (true (< (length way) 4)))
+    (is eq nil (the-world::search-limit world actor '(6 0)) "Somebody there can be reached")
+    (true (< (the-world::search-limit world actor '(3 0)) 400) "But not a ship")
+    (the-world::send-actors world (list actor) '(3 0) t)
+    (is equal '(2 0) (first (last (way actor))) "It goes to the coast")))

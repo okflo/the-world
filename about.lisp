@@ -101,6 +101,7 @@ also with Escape."
   (loop with closed-p = nil
         until (or closed-p (raylib:window-should-close))
         do
+           (handle-window-keys)
            (setf closed-p (or (eq (raylib:get-key-pressed) :key-escape)
                               (and (mouse-button-pressed-p :mouse-button-left)
                                    (multiple-value-call #'mouse-over-area-p

@@ -31,11 +31,21 @@ squeezes through between two obstacles or cuts the corner of one."
            (and (funcall accessible-p (list (first from) (second to)))
                 (funcall accessible-p (list (first to) (second from)))))))
 
-(defun find-way (world actor target &optional (start (coords actor)))
+(defparameter +search-area+ 6
+  "If a target can't be entered, that many times the square of the distance to it are examined at most to
+chase it, and 300 tiles more.")
+
+(defun search-limit (world actor target)
+  "Return, how many tiles to examine at most for the way of ACTOR to the coords TARGET, or nil. Nobody can
+reach a ship on foot, and to find that out otherwise takes the whole land."
+  (unless (accessible-p world actor target)
+    (+ 300 (ceiling (* +search-area+ (expt (distance (coords actor) target) 2))))))
+
+(defun find-way (world actor target &optional (start (coords actor)) limit)
   "Return the fastest way for ACTOR from START to TARGET as list of coords.
 If TARGET is not reachable, the way ends at the reachable tile closest to it.
 START, normally the tile the actor is on, is not part of the way, so it is nil, if the actor
-can't get any closer. (This is the A*-algorithm.)"
+can't get any closer. LIMIT is, how many tiles are examined at most, or nil. (This is the A*-algorithm.)"
   (let* ((field (field (playfield world)))
          (width (array-dimension field 0))
          ;; the least time for one tile, to never overestimate the rest
@@ -85,9 +95,11 @@ can't get any closer. (This is the A*-algorithm.)"
             when (zerop (aref done index))
               do
                  (setf (aref done index) 1)
+                 (when limit
+                   (decf limit))
                  (when (closer-p coords closest)
                    (setf closest coords))
-            until (equal coords target)
+            until (or (equal coords target) (and limit (minusp limit)))
             do
                (loop for (dx dy) in +directions+
                      for next = (list (+ (first coords) dx)
@@ -135,9 +147,10 @@ can't get any closer. (This is the A*-algorithm.)"
         (status actor) :moving)
   (pushnew actor (moving-actors world)))
 
-(defun send-actors (world actors target)
+(defun send-actors (world actors target &optional chasing-p)
   "Let ACTORS move to the coords TARGET.
-If it is not reachable, they go as close to it as possible."
+If it is not reachable, they go as close to it as possible. CHASING-P is true, if the target
+moves, so the way is searched often: then see SEARCH-LIMIT."
   (let ((ways nil))
     (loop for actor in actors
           ;; the way is the same for the same kind on the same tile
@@ -145,7 +158,9 @@ If it is not reachable, they go as close to it as possible."
           for known = (assoc key ways :test #'equal)
           do
              (unless known
-               (setf known (cons key (find-way world actor target)))
+               (setf known (cons key (find-way world actor target (coords actor)
+                                                     (when chasing-p
+                                                       (search-limit world actor target)))))
                (push known ways))
              (follow-way world actor (rest known)))))
 

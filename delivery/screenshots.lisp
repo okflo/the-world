@@ -90,7 +90,13 @@
       (the-world::load-sheets)
       (loop repeat 3
             do
-               (the-world::draw-start-screen (default-participants 3)))
+               (the-world::draw-start-screen
+                (loop for choice in '((:style 1 :brutal) (:style 2 :admiral) (:style 3 :trader)
+                                      (:faction 3))
+                      for participants = (the-world::choose (or participants (default-participants 3))
+                                                            choice)
+                      finally
+                         (return participants))))
       (picture "start-screen")
       (raylib:set-window-size 1600 1000)
       (let* ((world (battle))

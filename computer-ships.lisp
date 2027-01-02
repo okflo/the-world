@@ -40,33 +40,67 @@
                  (append (all-actors world)
                          (buildings world))))
 
-(defun explored-part (world player land)
-  "Return, which part of LAND is explored by PLAYER, from 0 to 1."
-  (loop with lands = (lands (world-geography world))
-        with number = 0
-        for x below (array-dimension lands 0)
-        do
-           (loop for y below (array-dimension lands 1)
-                 when (and (eql land (aref lands x y))
-                           (known-p player (list x y)))
-                   do
-                      (incf number))
-        finally
-           (return (/ number (land-size world land)))))
+(defparameter +computer-horizon+ 4
+  "How many tiles of a land or a sea a computer player expects behind each explored one at the edge of the
+unknown.")
 
-(defun closest-unknown (player numbers number from)
-  "Return the coords closest to FROM, that PLAYER hasn't explored, or nil.
-They have to be in the part with NUMBER of NUMBERS, an array of lands or seas."
-  (let ((best nil)
-        (best-steps nil))
-    (dotimes (x (array-dimension numbers 0) best)
+(defun numbers-of (world part)
+  "Return the array with the numbers of the lands or the seas, if PART is :LAND or :SEA."
+  (ecase part
+    (:land (lands (world-geography world)))
+    (:sea (seas (world-geography world)))))
+
+(defun count-known (world player part)
+  "Return a hash-table for the lands or seas, see NUMBERS-OF: number -> list of how many of its tiles
+PLAYER knows, and how many of them are at the edge of the unknown."
+  (let ((numbers (numbers-of world part))
+        (counts (make-hash-table)))
+    (dotimes (x (array-dimension numbers 0) counts)
       (dotimes (y (array-dimension numbers 1))
-        (when (eql number (aref numbers x y))
-          (let ((steps (max (abs (- x (first from))) (abs (- y (second from))))))
-            (when (and (or (null best) (< steps best-steps))
-                       (not (known-p player (list x y))))
-              (setf best (list x y)
-                    best-steps steps))))))))
+        (let ((number (aref numbers x y)))
+          (when number
+            (let ((place (list x y)))
+              (when (known-p player place)
+                (let ((count (or (gethash number counts)
+                                 (setf (gethash number counts) (list 0 0)))))
+                  (incf (first count))
+                  (when (and (feature-p :fog-of-war) (frontier-p player place))
+                    (incf (second count))))))))))))
+
+(defun survey (world computer part number)
+  "Return, how many tiles of the land or sea with NUMBER (PART is :LAND or :SEA) COMPUTER knows, and as
+second value, how large it seems to be. Nobody can know its real size before."
+  (let* ((player (player computer))
+         (key (list (explored-number player) (and (feature-p :fog-of-war) t)
+                    (world-geography world))))
+    ;; only count again, when something new was explored
+    (unless (equal key (first (surveys computer)))
+      (setf (surveys computer) (list key (count-known world player :land)
+                                     (count-known world player :sea))))
+    (destructuring-bind (lands seas) (rest (surveys computer))
+      (destructuring-bind (known edge) (gethash number (if (eq part :land) lands seas) '(0 0))
+        (values known (+ known (* +computer-horizon+ edge)))))))
+
+(defun explored-part (world computer land)
+  "Return, which part of LAND seems to be explored by COMPUTER, from 0 to 1."
+  (multiple-value-bind (known size) (survey world computer :land land)
+    (if (zerop size) 0 (/ known size))))
+
+(defun closest-unknown (world player part number from)
+  "Return the coords closest to FROM, where PLAYER can look at something unexplored, or nil. They are in
+the land or sea with NUMBER, see NUMBERS-OF."
+  (let ((numbers (numbers-of world part))
+        (best nil)
+        (best-steps nil))
+    (when (feature-p :fog-of-war)
+      (dotimes (x (array-dimension numbers 0) best)
+        (dotimes (y (array-dimension numbers 1))
+          (when (eql number (aref numbers x y))
+            (let ((steps (max (abs (- x (first from))) (abs (- y (second from))))))
+              (when (and (or (null best) (< steps best-steps))
+                         (frontier-p player (list x y)))
+                (setf best (list x y)
+                      best-steps steps)))))))))
 
 ;;; Harbour and ship
 
@@ -77,9 +111,9 @@ They have to be in the part with NUMBER of NUMBERS, an array of lands or seas."
 (defun sea-needed-p (world computer actors)
   "Return true, if COMPUTER has to look for enemies on the other side of the sea."
   (and (null (reachable-enemies world computer))
-       (>= (length (warriors actors)) +computer-guards+)
+       (>= (length (warriors actors)) (style-value (player computer) :guards))
        (or (null (missing-buildings world (player computer)))
-           (>= (length (warriors actors)) (+ +computer-guards+ +computer-crew+)))))
+           (>= (length (warriors actors)) (+ (style-value (player computer) :guards) +computer-crew+)))))
 
 (defun find-harbour-site (world computer)
   "Return the best tile for a harbour at a large sea or nil."
@@ -88,7 +122,8 @@ They have to be in the part with NUMBER of NUMBERS, an array of lands or seas."
                (when (and (null (overlay tile))
                           (landing-ground-p tile)
                           (beside-p world (coords tile) '(:sea))
-                          (>= (sea-size world (sea-at world (coords tile)))
+                          (>= (nth-value 1 (survey world computer :sea
+                                                   (sea-at world (coords tile))))
                               +computer-sea+))
                  1))))
 
@@ -147,13 +182,14 @@ A land with known enemies is the best, otherwise the closest unknown one."
           with best-coast = nil
           for land from 0 below (length (land-sizes (world-geography world)))
           for coast = (unless (or (eql land home) (eql land left-land)
-                                  (< (land-size world land) +computer-island+))
+                                  (< (nth-value 1 (survey world computer :land land))
+                                     +computer-island+))
                         (find-coast world computer sea land (coords ship)))
           when (and coast
                     (or (null best-coast)
                         (< (distance coast (coords ship))
                            (distance best-coast (coords ship))))
-                    (< (explored-part world (player computer) land)
+                    (< (explored-part world computer land)
                        +computer-explored+))
             do
                (setf best-land land
@@ -176,7 +212,7 @@ At home, the guards stay, among them the scouts."
                               (and land
                                    (not (eql land home))
                                    (null (known-enemies world computer land))
-                                   (>= (explored-part world (player computer) land)
+                                   (>= (explored-part world computer land)
                                        +computer-explored+))))
                           idle)))
     (flet ((on-land (land)
@@ -188,7 +224,7 @@ At home, the guards stay, among them the scouts."
           ;; the scouts are guards, who walk around all the time
           (let* ((scouts (scouts computer actors))
                  (at-home (set-difference (on-land home) scouts))
-                 (guards (max 0 (- +computer-guards+ (length scouts)))))
+                 (guards (max 0 (- (style-value (player computer) :guards) (length scouts)))))
             (when (and (>= (length at-home) (+ guards +computer-crew+))
                        (null (reachable-enemies world computer)))
               (nthcdr guards (sort (copy-list at-home) #'< :key #'id))))))))
@@ -245,8 +281,7 @@ At home, the guards stay, among them the scouts."
               (coast
                (list :anchor (list (id ship)) coast))
               (t
-               (let ((unknown (closest-unknown (player computer)
-                                               (seas (world-geography world))
+               (let ((unknown (closest-unknown world (player computer) :sea
                                                (sea-at world (coords ship))
                                                (coords ship))))
                  (when unknown
@@ -274,9 +309,8 @@ They attack the closest enemy there. If they don't know any, some explore the la
            (attack-order (remove-if-not #'idle-p group)
                          (closest-object enemies (coords first))))
           ((and (< (count-if #'way group) +computer-expedition-scouts+)
-                (< (explored-part world (player computer) land) +computer-explored+))
-           (let ((unknown (closest-unknown (player computer)
-                                           (lands (world-geography world))
+                (< (explored-part world computer land) +computer-explored+))
+           (let ((unknown (closest-unknown world (player computer) :land
                                            land (coords first))))
              (when unknown
                (list :move (list (id first)) unknown)))))))))

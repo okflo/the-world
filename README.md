@@ -31,12 +31,15 @@ computer players, or **with your friends via network**.
 - **Riders.** Amazons ride on dragons, and on colibris, whose wings beat so fast, that you hardly see
   them. From up there, they shoot farther and hit harder.
 - **Dwarfs.** Nobody digs faster for stone and gold, and nobody swears more.
-- **Ships.** Build a harbour, take your army on board, and land where nobody expects you.
-  Or bring cannons.
-- **Trade.** Send caravans to villages, cities and allies, and they come home with gold. If nobody
-  robs them on their way.
+- **Ships.** Build a harbour, take your army on board, and land where nobody expects you. Elves,
+  amazons and wizards also shoot from the deck. Or bring cannons.
+- **Trade.** Send caravans to villages, cities and allies, and they come home with gold: the farther,
+  the more. If nobody robs them on their way.
 - **Opponents who play fair.** The computer players follow the same rules as you, and only
-  know what they have seen themselves. Ally with some of them, or take on all five.
+  know what they have seen themselves. Ally with some of them, leave the neutral ones in peace, or
+  take on all five.
+- **And with character.** [Eight kinds](#your-opponents) to choose from, from the beginner to the
+  brutal one, who looks for your weakness and comes from several sides at once.
 - **Friends and rivals.** Up to six people play together via network, on Linux and Windows, with
   and against each other. Computers fill the empty places. [This is how it
   works.](#playing-with-others)
@@ -65,6 +68,23 @@ computer players, or **with your friends via network**.
 They are trained in farms, barracks, mines, the wizards' tower, eyries, honey trees, harbours
 and trading outposts.
 Sawmills and mines bring in what you need for them, and defence towers watch over it all.
+
+## Your opponents
+
+Choose for each computer player, how it plays:
+
+| | |
+|---|---|
+| **Beginner** | builds a bit, and attacks now and then |
+| **Settler** | spreads over the whole land, with colonies and towers |
+| **Trader** | loves gold, caravans and far markets, and buys dragons |
+| **Admiral** | rules the waves, and lands at your coast |
+| **Raider** | comes early, with few but fast warriors |
+| **Fortress** | hides behind towers, and waits for dragons |
+| **Stealth fighter** | stays unseen, until it is too late |
+| **Brutal** | finds your weakness, and comes from behind |
+
+None of them cheats. A **neutral** one doesn't attack anybody, until somebody attacks it.
 
 ## What needs what
 
@@ -102,7 +122,8 @@ Choose your colour and your opponents, and press **Start**. Then:
 5. Find your enemies, and leave them neither people nor buildings.
 
 You win some, you lose some: games can be saved at any time in the menu in the upper right
-corner.
+corner. There are also the options: how loud the sounds are, and the full screen. If you hear a horn, an
+enemy has appeared somewhere, where you aren't looking: a message tells, who and in which direction.
 
 ### Controls
 
@@ -121,6 +142,8 @@ corner.
 | **H** | home, to your oldest building |
 | **C** | back to your people |
 | **Escape** | pause, and go on |
+| **F11** | full screen, and back |
+| **Tab** | talk to your allies in a network game |
 
 Everything else is in the menu on the left, when somebody is selected. All keys are listed in the
 [documentation](documentation.org).

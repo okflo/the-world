@@ -12,8 +12,8 @@ prepare() { # directory
     SOURCES=$1/sources LICENSES=$1/licenses \
         sbcl --non-interactive --load "$here/sources.lisp" > "$1/sources.log" 2>&1 \
         || { tail -40 "$1/sources.log"; exit 1; }
-    # the game itself only needs the images
-    cp "$here"/../assets/*.png "$1/assets/"
+    # the game itself only needs the images and sounds
+    cp "$here"/../assets/*.png "$here"/../assets/*.wav "$1/assets/"
     rm -f "$1/assets/tilset-mono.png"
     cp "$here/build.lisp" "$here/README.txt" "$here/icon.png" "$1/"
     cp "$here/../LICENSE" "$1/LICENSE.txt"
